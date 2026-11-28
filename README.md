@@ -63,7 +63,7 @@ fully containerized stack (backend image included) and is meant for CI / normal-
 environments where the image can build.
 
 ### Use it by hand
-- **Browsable API:** http://localhost:8010/api/incidents/ — log in (top-right) as
+- **Browsable API:** http://localhost:8010/api/cases/ — log in (top-right) as
   `t1` / `t2` / `t3` (password `watch`), or `admin` / `admin` for the Django admin.
 - **Act on an incident:** open an incident, then `POST` to its `ack` / `escalate` /
   `resolve` action. Authz is tier-or-above (ADR-008); `expected_tier` guards against
@@ -86,8 +86,9 @@ notifications or contacting external systems. Log in as `t2a` to manage the exam
 Machine intake: `POST /api/assessments/intake`, authenticated with the existing
 `X-Watch-Webhook-Secret` header, accepts `title`, `source`, `signal`, optional
 `source_event_id`, `customer`, `service`, `supplier`, `signal_at`, and object `payload`.
-Delivery dedupe is source-scoped and persists after closure. Authenticated reads are
-under `/api/assessments/`, including `/<id>/history/`.
+It opens a case at the assessing stage (ADR-069). Delivery dedupe is source-scoped and covers
+open cases. Authenticated reads are under `/api/cases/` (filter with `?stage=`), including
+`/<id>/history/`.
 
 `make seed-operations` adds fictional supplier/customer assessment scenarios and a
 resolved incident with specialist handoff, curated RCA and owned corrective action.

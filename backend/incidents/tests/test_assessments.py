@@ -10,7 +10,8 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from incidents import assessments, services
-from incidents.models import Assessment, AssessmentEvent, Incident
+from incidents.tests.factories import incidents
+from incidents.models import Case
 
 pytestmark = pytest.mark.django_db
 
@@ -44,18 +45,24 @@ def conclusion(record, verdict="degraded"):
                                 reason="The recorded checks support this conclusion.")
 
 
-def test_dedupe_is_source_scoped_and_survives_closure(assessment):
-    evidence(assessment)
-    conclusion(assessment, "no_issue")
-    assessments.dispose(assessment.pk, actor="responder", outcome="no_issue", reason="No impact found.")
+def test_dedupe_is_source_scoped_and_covers_open_cases(assessment):
+    """ADR-069 §7: a retried delivery while the case is open is a no-op; after the case closed,
+    the same delivery opens a new case."""
     retry, created = assessments.receive(title="Retry", source="customer", signal="Redelivery", source_event_id="signal-1")
     assert not created
     assert retry.pk == assessment.pk
-    assert retry.status == "no_issue"
+    evidence(assessment)
+    conclusion(assessment, "no_issue")
+    assessments.dispose(assessment.pk, actor="responder", outcome="no_issue", reason="No impact found.")
+    assessment.refresh_from_db()
+    assert (assessment.stage, assessment.outcome) == ("closed", "no_issue")
+    after, created = assessments.receive(title="Retry", source="customer", signal="Redelivery", source_event_id="signal-1")
+    assert created
+    assert after.pk != assessment.pk
     other, created = assessments.receive(title="Different source", source="supplier", signal="New source", source_event_id="signal-1")
     assert created
     assert other.pk != assessment.pk
-    assert not Incident.objects.exists()
+    assert not incidents().exists()
 
 
 def test_payload_identity_is_stable_without_external_id():
@@ -86,9 +93,9 @@ def test_new_evidence_invalidates_previous_conclusion(assessment):
 def test_monitoring_keeps_assessment_out_of_incident_counts(assessment):
     assessments.dispose(assessment.pk, actor="responder", outcome="monitoring", reason="Need a longer window.")
     assessment.refresh_from_db()
-    assert assessment.status == "monitoring"
+    assert assessment.assessment_status == "monitoring"
     assert assessment.closed_at is None
-    assert not Incident.objects.exists()
+    assert not incidents().exists()
     with pytest.raises(ValueError, match="no-issue conclusion"):
         assessments.dispose(assessment.pk, actor="responder", outcome="no_issue", reason="Close prematurely")
 
@@ -104,7 +111,7 @@ def test_no_issue_is_terminal_but_allows_audited_comments(assessment):
     with pytest.raises(assessments.AssessmentConflict):
         assessments.promote(assessment.pk, actor="responder", reason="Stale browser")
     assert assessments.comment(assessment.pk, actor="responder", body="Follow-up note").kind == "comment"
-    assert not Incident.objects.exists()
+    assert not incidents().exists()
 
 
 def test_promotion_is_idempotent_and_retains_one_history(assessment, responder, django_capture_on_commit_callbacks):
@@ -120,19 +127,21 @@ def test_promotion_is_idempotent_and_retains_one_history(assessment, responder, 
         assert repeated.pk == incident.pk
         assert start.call_count == 1
     assessment.refresh_from_db()
-    assert assessment.status == "promoted"
-    assert assessment.promoted_at == incident.created_at
-    assert assessment.signal_at < incident.created_at
-    assert Incident.objects.count() == 1
+    assert assessment.assessment_status == "promoted"
+    assert incident.pk == assessment.pk  # one case: promotion is a stage change (ADR-069)
+    assert assessment.stage == "incident"
+    assert assessment.signal_at < assessment.promoted_at
+    assert incidents().count() == 1
     services.add_note(incident, actor=responder.username, body="T2 investigation")
     services.acknowledge(incident.pk, actor=str(responder.pk), reason="Taking ownership")
     services.escalate(incident.pk, actor=str(responder.pk), reason="Specialist authority needed")
     services.resolve(incident.pk, actor=str(responder.pk), reason="Journey restored")
     history = services.timeline(incident)
     assert first.pk in [e["obj"].pk for e in history]
-    assert any("Taking ownership" in e["obj"].body for e in history)
-    assert any("Specialist authority needed" in e["obj"].body for e in history)
-    assert any("Journey restored" in e["obj"].body for e in history)
+    said = [e["obj"].reason if e["kind"] == "transition" else e["obj"].body for e in history]
+    assert any("Taking ownership" in text for text in said)
+    assert any("Specialist authority needed" in text for text in said)
+    assert any("Journey restored" in text for text in said)
     exported = services.rca_markdown(incident)
     assert "A customer reports failures." in exported
     assert "sample window 15 minutes" in exported
@@ -194,7 +203,7 @@ def test_invalid_decisions_leave_history_unchanged(assessment, function, kwargs)
     with pytest.raises(ValueError):
         function(assessment.pk, actor="responder", **kwargs)
     assert assessment.history.count() == count
-    assert not Incident.objects.exists()
+    assert not incidents().exists()
 
 
 def test_intake_api_creates_assessments_without_incidents_and_protects_reads():
@@ -206,9 +215,9 @@ def test_intake_api_creates_assessments_without_incidents_and_protects_reads():
     assert client.post(url, data, format="json", HTTP_X_WATCH_WEBHOOK_SECRET="test-secret").status_code == 200
     bad = {**data, "payload": []}
     assert client.post(url, bad, format="json", HTTP_X_WATCH_WEBHOOK_SECRET="test-secret").status_code == 400
-    assert Assessment.objects.count() == 1
-    assert not Incident.objects.exists()
-    assert client.get("/api/assessments/").status_code in (401, 403)
+    assert Case.objects.count() == 1
+    assert not incidents().exists()
+    assert client.get("/api/cases/").status_code in (401, 403)
 
 
 def test_ui_auth_roles_and_filtering(assessment, responder):
@@ -254,14 +263,13 @@ def test_ui_promoted_history_api_and_annotation(assessment, responder, django_ca
     with django_capture_on_commit_callbacks(execute=True):
         response = client.post(f"/ui/assessments/{assessment.pk}/", {"action": "promote", "promote-reason": "Real degradation"})
     assessment.refresh_from_db()
-    incident = assessment.incident
+    incident = assessment
     assert response.url == f"/ui/incidents/{incident.pk}/"
-    assert b"Continues from" in client.get(response.url).content
-    assert b"Open incident" in client.get(f"/ui/assessments/{assessment.pk}/").content
+    assert b"Incident since" in client.get(response.url).content
     api = APIClient()
     api.force_authenticate(responder)
-    assert api.get(f"/api/assessments/{assessment.pk}/").status_code == 200
-    assert api.get(f"/api/assessments/{assessment.pk}/history/").status_code == 200
+    assert api.get(f"/api/cases/{assessment.pk}/").status_code == 200
+    assert api.get(f"/api/cases/{assessment.pk}/history/").status_code == 200
     target = assessment.history.filter(kind="evidence_added").first()
     response = client.post(f"/ui/incidents/{incident.pk}/annotate/",
                            {"target": f"case_event:{target.pk}", "tag": "root-cause", "body": "Important evidence"})
@@ -278,10 +286,10 @@ def test_generic_demo_is_repeatable_and_has_no_external_side_effects(settings):
          patch("incidents.escalation.start_escalation", side_effect=AssertionError("No execution")):
         call_command("seed_assessments", stdout=StringIO())
         call_command("seed_assessments", stdout=StringIO())
-    assert Assessment.objects.count() == 4
-    assert Incident.objects.count() == 1
-    assert Assessment.objects.get(status="no_issue").incident is None
-    assert Assessment.objects.get(status="monitoring").verdict == "unknown"
+    assert Case.objects.count() == 4
+    assert incidents().count() == 1
+    assert Case.objects.get(assessment_status="no_issue").promoted_at is None
+    assert Case.objects.get(assessment_status="monitoring").verdict == "unknown"
 
 
 def test_ui_creates_a_signal_and_preserves_duplicate_submit(responder):
@@ -294,8 +302,8 @@ def test_ui_creates_a_signal_and_preserves_duplicate_submit(responder):
     again = client.post("/ui/assessments/new/", body)
     assert first.status_code == 302
     assert first.url == again.url
-    assert Assessment.objects.count() == 1
-    assert not Incident.objects.exists()
+    assert Case.objects.count() == 1
+    assert not incidents().exists()
 
 
 def test_ui_retry_is_visible_and_recovers_dispatch(assessment, responder, django_capture_on_commit_callbacks):
@@ -310,7 +318,7 @@ def test_ui_retry_is_visible_and_recovers_dispatch(assessment, responder, django
     assert b"Retry escalation start" in client.get(url).content
     assert client.post(url, {"action": "retry_engine", "retry_engine-reason": "Provider recovered"}).status_code == 302
     assessment.refresh_from_db()
-    assert assessment.incident.escalation_execution_arn.startswith("local:")
+    assert assessment.escalation_execution_arn.startswith("local:")
     assert b"Retry escalation start" not in client.get(url).content
 
 

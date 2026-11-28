@@ -12,7 +12,7 @@ A raw message becomes one of three things:
   (the email routes, set up in the admin). Supplier mail fans out like any supplier signal.
   Attachments become evidence.
 - **A reply on an existing assessment.** It's recognized from its headers (a reply to one of our
-  messages, to the original email, or to an earlier reply) or an `[ASM-0042]` tag in the subject.
+  messages, to the original email, or to an earlier reply) or an `[CASE-0042]` tag in the subject.
   The quoted original is dropped.
 - **Ignored, with a reason.** Out-of-office replies, bounces, bulk mail, our own mail, a repeat.
 

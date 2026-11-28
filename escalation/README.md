@@ -24,7 +24,7 @@ SLA. **ASL orchestrates, Python decides** (ADR-001/007/010).
 
 The API writes no state in real mode — only the commit Lambda does, so manual and
 automatic transitions share one idempotent path (ADR-001). Each `Tn_Wait` sets
-`ResultPath: $.decision` so the task output never clobbers `$.incidentId`.
+`ResultPath: $.decision` so the task output never clobbers `$.caseId`.
 
 ## Running the real engine locally (ADR-010)
 This sandbox can't build Lambda images, so the handlers run on the host behind a Lambda

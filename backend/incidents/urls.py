@@ -5,7 +5,7 @@ from . import operations_api
 from .api_common import MeView
 from .health import HealthView, StatusView, status_stream_view
 from .assessment_api import (
-    AlertmanagerView, AssessmentIntakeView, AssessmentViewSet, EmailIntakeView, HeartbeatListView,
+    AlertmanagerView, AssessmentIntakeView, CaseViewSet, EmailIntakeView, HeartbeatListView,
     HeartbeatView, SignalIntakeView, StatuspageView, UptimeRobotView,
 )
 from .views import (
@@ -13,7 +13,6 @@ from .views import (
     DigestListView,
     EnvStatusIngestView,
     EnvStatusReadView,
-    IncidentViewSet,
     IntakeWebhookView,
     ReportCheckView,
     ReportIncidentView,
@@ -22,8 +21,7 @@ from .views import (
 )
 
 router = DefaultRouter()
-router.register("incidents", IncidentViewSet, basename="incident")
-router.register("assessments", AssessmentViewSet, basename="assessment")
+router.register("cases", CaseViewSet, basename="case")
 
 urlpatterns = [
     path("", include(router.urls)),

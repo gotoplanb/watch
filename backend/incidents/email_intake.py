@@ -4,7 +4,7 @@ Lambda and `wt email-in` both hand over the same raw RFC 822 bytes.
   new message      → a signal through the routing path (`automation.receive_signal`), scoped by
                      EmailRoute, so a supplier's mail fans out like any supplier signal
   reply            → appended to the assessment it answers (In-Reply-To/References against our
-                     outbound Message-IDs and earlier inbound ones, else an [ASM-0042] subject token)
+                     outbound Message-IDs and earlier inbound ones, else a [CASE-0042] subject token)
   auto-reply, bounce, list mail, our own mail, a repeat → ignored, with the reason
 """
 import hashlib
@@ -21,13 +21,13 @@ from django.conf import settings
 from django.db import transaction
 
 from . import assessments, automation, evidence_capture, operations
-from .models import Assessment, AssessmentEvent, EmailRoute, EvidenceAttachment, OutboxMessage
+from .models import Case, CaseEvent, EmailRoute, EvidenceAttachment, OutboxMessage
 
 SOURCE = "email"
 INTAKE_USERNAME = "email-intake"  # uploader of record for attachments; inactive, can't log in
 MAX_ATTACHMENTS = 8
 MAX_TEXT = 10000
-TOKEN = re.compile(r"\[(ASM-\d+)\]", re.IGNORECASE)
+TOKEN = re.compile(r"\[(CASE-\d+)\]", re.IGNORECASE)
 AUTH = re.compile(r"\b(spf|dkim|dmarc)=(\w+)", re.IGNORECASE)
 QUOTE_START = re.compile(r"^(On .+wrote:|-{2,}\s*Original Message\s*-{2,}|From: .+)$", re.IGNORECASE)
 BULK_PRECEDENCE = {"bulk", "junk", "list", "auto_reply"}
@@ -38,7 +38,7 @@ SYSTEM_SENDERS = {"mailer-daemon", "postmaster"}
 class Result:
     outcome: str  # "signal" | "reply" | "ignored"
     reason: str = ""
-    assessments: list = field(default_factory=list)  # [(Assessment, created)]
+    assessments: list = field(default_factory=list)  # [(Case, created)]
 
 
 # --- reading the message -------------------------------------------------------------------------
@@ -129,26 +129,26 @@ def _referenced_ids(message) -> list[str]:
     return ids
 
 
-def thread_target(message) -> Assessment | None:
+def thread_target(message) -> Case | None:
     """The assessment this message answers, if any."""
     ids = _referenced_ids(message)
     ours = f"@{settings.WATCH_EMAIL_DOMAIN.lower()}"
     receipt_ids = [i.rsplit("@", 1)[0] for i in ids if i.lower().endswith(ours)]
     for receipt_id in receipt_ids:
         receipt = OutboxMessage.objects.filter(pk=receipt_id).select_related(
-            "communication__assessment").first() if _is_uuid(receipt_id) else None
+            "communication__case").first() if _is_uuid(receipt_id) else None
         if receipt:
-            return receipt.communication.assessment
+            return receipt.communication.case
     if ids:
-        original = Assessment.objects.filter(payload__email__message_id__in=ids).order_by("created_at").first()
+        original = Case.objects.filter(payload__email__message_id__in=ids).order_by("created_at").first()
         if original:
             return original
-        earlier = AssessmentEvent.objects.filter(data__email__message_id__in=ids).select_related(
-            "assessment").first()
+        earlier = CaseEvent.objects.filter(data__email__message_id__in=ids).select_related(
+            "case").first()
         if earlier:
-            return earlier.assessment
+            return earlier.case
     token = TOKEN.search(str(message.get("Subject", "")))
-    return Assessment.objects.filter(number=token.group(1).upper()).first() if token else None
+    return Case.objects.filter(number=token.group(1).upper()).first() if token else None
 
 
 def _is_uuid(value: str) -> bool:
@@ -167,7 +167,7 @@ class _Part(BytesIO):
         self.name = name
 
 
-def store_attachments(row: Assessment, message) -> tuple[list[dict], list[str]]:
+def store_attachments(row: Case, message) -> tuple[list[dict], list[str]]:
     """Keep what evidence rules allow; report what was skipped and why (nothing silently dropped)."""
     kept, skipped = [], []
     parts = list(message.iter_attachments())
@@ -183,7 +183,7 @@ def store_attachments(row: Assessment, message) -> tuple[list[dict], list[str]]:
             skipped.append(f"{name}: {exc}")
             continue
         item = EvidenceAttachment.objects.create(
-            assessment=row, uploaded_by=_intake_user(), filename=filename, content_type=content_type,
+            case=row, uploaded_by=_intake_user(), filename=filename, content_type=content_type,
             sha256=hashlib.sha256(content).hexdigest(), content=content)
         kept.append({"attachment_id": str(item.pk), "filename": filename,
                      "content_type": content_type, "sha256": item.sha256, "bytes": len(content)})
@@ -216,10 +216,10 @@ def _signal_at(message):
 
 
 @transaction.atomic
-def _reply(row: Assessment, message, envelope: dict) -> Result:
-    if AssessmentEvent.objects.filter(assessment=row, data__email__message_id=envelope["message_id"]).exists():
+def _reply(row: Case, message, envelope: dict) -> Result:
+    if CaseEvent.objects.filter(case=row, data__email__message_id=envelope["message_id"]).exists():
         return Result("ignored", "already received", [(row, False)])
-    locked = Assessment.objects.select_for_update().get(pk=row.pk)
+    locked = Case.objects.select_for_update().get(pk=row.pk)
     attachments, skipped = store_attachments(locked, message)
     body = _note(without_quoted_reply(text_of(message)), envelope["authentication"], skipped)
     data = {"email": envelope, **({"attachments": attachments} if attachments else {})}

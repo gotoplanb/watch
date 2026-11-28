@@ -13,9 +13,11 @@ from django.test import Client
 from django.utils import timezone
 
 from incidents import assessments, automation, cadence, communications, diagnostics, operations, reporting, services
+from incidents.tests.factories import incidents
 from incidents.models import (
-    Assessment, AssessmentPolicy, Communication, CommunicationRevision, CuratedEvent, DiagnosticRule,
-    DiagnosticRun, Incident, OperationsHeartbeat, OutboxMessage, Page, RemediationTask, ServiceDependency,
+    Case,
+    AssessmentPolicy, Communication, CommunicationRevision, CuratedEvent, DiagnosticRule,
+    DiagnosticRun, OperationsHeartbeat, OutboxMessage, Page, RemediationTask, ServiceDependency,
     SubjectArea, Transition,
 )
 from incidents.operations_forms import DiagnosticRuleForm, PolicyForm
@@ -184,7 +186,7 @@ def test_bad_or_missing_diagnostic_data_is_not_healthy(row, rule, settings, chan
     settings.DEBUG = True
     for key, value in change.items():
         setattr(rule, key, value)
-    run = DiagnosticRun.objects.create(assessment=row, rule=rule)
+    run = DiagnosticRun.objects.create(case=row, rule=rule)
     result = diagnostics.execute(row, rule, run_id=run.pk)
     assert result.state == "failed"
     assert error in result.error
@@ -255,7 +257,7 @@ def test_supplier_fanout_is_scoped_and_idempotent(policy):
     assert all(created for _, created in rows)
     assert sum(created for _, created in automation.receive_signal(**args)) == 0
     assert {row.customer for row, _ in rows} == {"Example Customer", "Example Customer B"}
-    assert not Incident.objects.exists()
+    assert not incidents().exists()
     assert automation.receive_signal(**{**args, "customer": "Example Customer", "service": "Catalog"})[0][1] is False
     assert not automation.schedule(assessments.receive(title="Other", signal="Other", source="operator")[0])
 
@@ -273,24 +275,24 @@ def test_automatic_assessment_end_to_end(row, rule, policy, settings, django_cap
         automation.run(row.pk)
     row.refresh_from_db()
     assert row.verdict == verdict
-    assert row.status == status
+    assert row.assessment_status == status
     assert row.automation_state == "complete"
     assert row.communications.count() == 1
     if scenario == "degraded":
-        assert row.incident_id
-        assert row.promoted_at == row.incident.created_at
+        assert row.stage == "incident"
+        assert row.promoted_at
         policy.route_to_t2 = True; policy.save()
         with django_capture_on_commit_callbacks(execute=True):
             cadence.tick()
         row.refresh_from_db()
-        assert row.incident.current_tier == "T2"
-        assert Page.objects.filter(incident=row.incident, topic="local:in-app:T2").exists()
+        assert row.current_tier == "T2"
+        assert Page.objects.filter(case=row, topic="local:in-app:T2").exists()
     elif scenario == "healthy":
         due(row.communications.get()); cadence.tick(); row.refresh_from_db()
-        assert row.status == "no_issue"
-        assert not row.incident_id
+        assert row.assessment_status == "no_issue"
+        assert not row.promoted_at
     else:
-        assert not row.incident_id
+        assert not row.promoted_at
     automation.run(row.pk)
     assert row.communications.count() == 1
 
@@ -302,7 +304,7 @@ def test_policy_precedence_intervention_failure_and_no_mail_closure(row, rule, p
     rule.fixture_result["value"] = 0; rule.save()
     policy.recipients = []; policy.save()
     automation.schedule(row); automation.run(row.pk); row.refresh_from_db()
-    assert row.status == "no_issue"
+    assert row.assessment_status == "no_issue"
     other = assessments.receive(title="Human intervention", signal="Check", source="test", customer=row.customer, service=row.service, supplier=row.supplier, payload={"fixture": True})[0]
     automation.schedule(other)
     original = diagnostics.execute
@@ -313,19 +315,19 @@ def test_policy_precedence_intervention_failure_and_no_mail_closure(row, rule, p
     with patch("incidents.automation.diagnostics.execute", side_effect=intervening):
         automation.run(other.pk)
     other.refresh_from_db()
-    assert other.status == "investigating"
+    assert other.assessment_status == "investigating"
     assert other.verdict == "unknown"
     assert other.history.filter(kind="automation_review_required").exists()
     missing = assessments.receive(title="No policy rules", signal="Check", source="test", customer="Other", service="Catalog")[0]
     automation.schedule(missing); automation.run(missing.pk); missing.refresh_from_db()
     assert missing.automation_state == "failed"
-    assert not missing.incident_id
+    assert not missing.promoted_at
 
 
 def test_stale_worker_jobs_are_visible_and_recoverable(row, rule, policy):
     old = timezone.now() - timedelta(hours=2)
-    Assessment.objects.filter(pk=row.pk).update(automation_state="running", updated_at=old)
-    run = DiagnosticRun.objects.create(assessment=row, rule=rule, state="running", started_at=old)
+    Case.objects.filter(pk=row.pk).update(automation_state="running", updated_at=old)
+    run = DiagnosticRun.objects.create(case=row, rule=rule, state="running", started_at=old)
     cadence.tick(); row.refresh_from_db(); run.refresh_from_db()
     assert row.automation_state == run.state == "failed"
     assert "lease" in run.error
@@ -337,8 +339,8 @@ def test_specialist_handoff_retains_context_without_changing_tier_clock(row, act
     specialist = User.objects.create_user("specialist")
     area = SubjectArea.objects.create(name="Database"); area.members.add(specialist)
     event = row.history.filter(kind="evidence_added").get()
-    row.incident.refresh_from_db()
-    before = (row.incident.current_tier, row.incident.current_task_token, row.incident.sla_deadline_at)
+    row.refresh_from_db()
+    before = (row.current_tier, row.current_task_token, row.sla_deadline_at)
     args = dict(user=actor, area=area, reason="Inspect connection saturation", selected=[event.pk], request_id=uuid.uuid4())
     handoff = operations.engage(row.pk, **args)
     assert operations.engage(row.pk, **args).pk == handoff.pk
@@ -352,8 +354,8 @@ def test_specialist_handoff_retains_context_without_changing_tier_clock(row, act
     operations.respond_engagement(handoff.pk, user=specialist, action="ack")
     operations.respond_engagement(handoff.pk, user=specialist, action="complete", body="Reduced churn; pool saturation recovered.")
     operations.respond_engagement(handoff.pk, user=specialist, action="complete", body="Repeated submit")
-    row.incident.refresh_from_db()
-    assert before == (row.incident.current_tier, row.incident.current_task_token, row.incident.sla_deadline_at)
+    row.refresh_from_db()
+    assert before == (row.current_tier, row.current_task_token, row.sla_deadline_at)
     assert row.history.get(kind="sme_acknowledged").data["late"] is True
     assert row.history.filter(kind="sme_action").count() == 1
     uploaded = operations.upload(row.pk, user=specialist, file=SimpleUploadedFile("pool.txt", b"Pool recovered"), description="Specialist evidence")
@@ -423,7 +425,7 @@ def test_reports_do_not_mix_assessments_with_confirmed_incident_clocks(row, acto
     # Create the first ACK at +2m, a subsequent ACK at +5m, resolution at +10m.
     base = row.promoted_at
     for seconds, status in [(120, "OPEN"), (300, "OPEN"), (600, "RESOLVED")]:
-        transition = Transition.objects.create(incident=incident, from_tier="T1", to_tier="T1", from_status="OPEN", to_status=status, actor=str(actor.pk), reason="Example")
+        transition = Transition.objects.create(case=incident, from_tier="T1", to_tier="T1", from_status="OPEN", to_status=status, actor=str(actor.pk), reason="Example")
         Transition.objects.filter(pk=transition.pk).update(at=base + timedelta(seconds=seconds))
     other = assessments.receive(title="Healthy concern", signal="Check", source="customer", customer="Example Customer", service="Catalog")[0]
     assessments.add_evidence(other.pk, actor="system", summary="Healthy", result="Healthy sample")
@@ -481,14 +483,14 @@ def test_operations_ui_and_api_full_flow(row, actor, rule, django_capture_on_com
     assert client.get(url + f"?event={row.history.first().pk}").status_code == 200
     with django_capture_on_commit_callbacks(execute=True):
         promote(row, actor)
-    assert client.get(f"/ui/incidents/{row.incident_id}/").status_code == 200
+    assert client.get(f"/ui/incidents/{row.pk}/").status_code == 200
     assert client.post(url, {"action": "evidence", "evidence-summary": "After promotion", "evidence-source": "operator", "evidence-result": "New observation"}).status_code == 302
     action_url = url + "incident-action/"
     assert client.post(action_url, {"action": "ack", "expected_tier": "T2"}).status_code == 409
     assert client.post(action_url, {"action": "bad", "expected_tier": "T1"}).status_code == 400
     assert client.post(action_url, {"action": "ack", "expected_tier": "T1"}).status_code == 302
     assert client.post(action_url, {"action": "escalate", "expected_tier": "T1"}).status_code == 302
-    row.refresh_from_db(); assert row.incident.current_tier == "T2"
+    row.refresh_from_db(); assert row.current_tier == "T2"
     assert client.post(action_url, {"action": "resolve", "expected_tier": "T2", "reason": "Recovery verified"}).status_code == 302
     event = row.history.filter(kind="evidence_added").first()
     assert client.post(url, {"action": "curate", "curate-event": event.pk, "curate-section": "recovery"}).status_code == 302
@@ -572,7 +574,7 @@ def test_deadline_escalates_tiers_without_browser(row, actor, django_capture_on_
     with django_capture_on_commit_callbacks(execute=True):
         incident = promote(row, actor)
     for expected in ("T2", "T3", "T3"):
-        Incident.objects.filter(pk=incident.pk).update(sla_deadline_at=timezone.now()-timedelta(seconds=1))
+        incidents().filter(pk=incident.pk).update(sla_deadline_at=timezone.now()-timedelta(seconds=1))
         with django_capture_on_commit_callbacks(execute=True):
             cadence.tick()
         incident.refresh_from_db(); assert incident.current_tier == expected
@@ -588,24 +590,24 @@ def test_local_scenarios_are_repeatable_and_do_not_send_external_notifications(s
     with patch("incidents.notify.send", side_effect=AssertionError("external notification")):
         call_command("seed_operations", stdout=StringIO())
         call_command("seed_operations", stdout=StringIO())
-    assert Assessment.objects.count() == 4
-    assert Incident.objects.count() == 2
-    assert Assessment.objects.filter(status="no_issue").count() == 1
+    assert Case.objects.count() == 4
+    assert incidents().count() == 2
+    assert Case.objects.filter(assessment_status="no_issue").count() == 1
     assert RemediationTask.objects.count() == 1
     assert OutboxMessage.objects.count() == 1
 
 
 def test_append_only_history_cannot_be_overwritten_through_explicit_primary_key_or_upsert(row):
     from django.db import IntegrityError, transaction
-    from incidents.models import AssessmentEvent
+    from incidents.models import CaseEvent
     event = row.history.get()
-    forged = AssessmentEvent(pk=event.pk, assessment=row, kind="forged", actor="operator", body="Overwrite")
+    forged = CaseEvent(pk=event.pk, case=row, kind="forged", actor="operator", body="Overwrite")
     with pytest.raises(IntegrityError), transaction.atomic():
         forged.save()
     event.refresh_from_db(); assert event.kind == "signal_received"
-    upsert = [AssessmentEvent(pk=event.pk, assessment=row, kind="forged", actor="operator", body="Overwrite")]
+    upsert = [CaseEvent(pk=event.pk, case=row, kind="forged", actor="operator", body="Overwrite")]
     with pytest.raises(ValueError, match="upserted"):
-        AssessmentEvent.objects.bulk_create(upsert, update_conflicts=True, update_fields=["body"], unique_fields=["pk"])
+        CaseEvent.objects.bulk_create(upsert, update_conflicts=True, update_fields=["body"], unique_fields=["pk"])
     item = mail(row)
     revision = item.current
     overwrite = CommunicationRevision(pk=revision.pk, communication=item, version=1, subject="Overwrite", body="Overwrite", recipients=[])

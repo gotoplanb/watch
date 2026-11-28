@@ -51,7 +51,7 @@ def bridge_check(check: SessionCheck):
     if not flags.is_enabled(BRIDGE_FLAG, default=False):
         return None
 
-    incident, created = intake.create_incident_idempotent(
+    incident, created = intake.open_incident(
         source="check",
         payload={
             "check_id": str(check.id),
@@ -63,9 +63,6 @@ def bridge_check(check: SessionCheck):
         dedupe_key=check_dedupe_key(check),
     )
     if created:
-        # One Standard execution per incident, started at creation (ADR-001/007) — same as intake.
-        incident.escalation_execution_arn = escalation.start_escalation(incident)
-        incident.save(update_fields=["escalation_execution_arn", "updated_at"])
         services.link_records(incident, check, kind=LinkKind.CREATED_FROM, actor=BRIDGE_ACTOR)
         run_triage(incident, check)
     else:
@@ -147,7 +144,7 @@ def run_triage(incident, check: SessionCheck) -> TriageDecision | None:
         result.responsibility, result.fault_domain, result.verdict, mode
     )
     decision = TriageDecision.objects.create(
-        incident=incident,
+        case=incident,
         actor=TriageDecision.ASSISTANT_ACTOR,
         responsibility=result.responsibility,
         fault_domain=result.fault_domain,
@@ -178,8 +175,8 @@ def run_triage(incident, check: SessionCheck) -> TriageDecision | None:
         actor=TriageDecision.ASSISTANT_ACTOR,
         data={"decision_id": str(decision.id), "disposition": disposition, "mode": mode},
     )
-    events.emit("incident.triaged", {
-        "incident_id": str(incident.id), "verdict": result.verdict,
+    events.emit("case.triaged", {
+        "case_id": str(incident.id), "number": incident.number, "verdict": result.verdict,
         "responsibility": result.responsibility, "fault_domain": result.fault_domain,
         "disposition": str(disposition), "mode": str(mode),
     })

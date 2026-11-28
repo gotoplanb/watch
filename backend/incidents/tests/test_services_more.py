@@ -3,13 +3,14 @@ record_tier_token (ADR-007/010) and the resolved-incident no-ops (ADR-001)."""
 import pytest
 
 from incidents import services
-from incidents.models import Incident, Status, Tier
+from incidents.tests.factories import make_incident
+from incidents.models import Status, Tier
 
 
 def _incident(**kw):
     data = dict(source="sumo", payload={}, title="t", dedupe_key="rt", current_tier=Tier.T1)
     data.update(kw)
-    return Incident.objects.create(**data)
+    return make_incident(**data)
 
 
 @pytest.mark.django_db

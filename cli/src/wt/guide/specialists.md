@@ -4,7 +4,7 @@ ADR-052. **Escalating buys authority; engaging a specialist buys knowledge.** Ne
 engineer who knows the payments integration is not a reason to escalate.
 
     wt --as t1a areas                                         # subject areas and their members
-    wt --as t1a do ASM-0007 engage area=1 reason="processor expertise"
+    wt --as t1a do CASE-0007 engage area=1 reason="processor expertise"
     wt --as t3a sme-respond <id> ack
     wt --as t3a sme-respond <id> complete --body "failed over the processor"
 

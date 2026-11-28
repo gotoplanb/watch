@@ -2,8 +2,8 @@
 {% block title %}Review communication · Watch{% endblock %}
 {% block content %}
 <div data-live-url="{% url 'ui:communication_state' communication.pk %}" data-live-version="{{ communication.state }}:{{ communication.revision }}">
-<a class="watch-link text-sm" href="{% url 'ui:assessment_detail' communication.assessment_id %}?tab=communications">← {{ communication.assessment.number }} · Communications</a>
-<header class="my-6"><div class="flex flex-wrap items-center gap-3 mb-3"><span class="watch-badge {% if communication.state == 'sent' %}watch-badge-green{% else %}watch-badge-amber{% endif %}">{{ communication.get_state_display }}</span><span class="watch-muted">Revision {{ communication.revision }} · {{ communication.get_purpose_display }}</span></div><h1 class="text-2xl font-semibold">Review communication</h1><p class="watch-muted mt-2">{{ communication.assessment.title }}</p></header>
+<a class="watch-link text-sm" href="{% url 'ui:assessment_detail' communication.case_id %}?tab=communications">← {{ communication.case.number }} · Communications</a>
+<header class="my-6"><div class="flex flex-wrap items-center gap-3 mb-3"><span class="watch-badge {% if communication.state == 'sent' %}watch-badge-green{% else %}watch-badge-amber{% endif %}">{{ communication.get_state_display }}</span><span class="watch-muted">Revision {{ communication.revision }} · {{ communication.get_purpose_display }}</span></div><h1 class="text-2xl font-semibold">Review communication</h1><p class="watch-muted mt-2">{{ communication.case.title }}</p></header>
 {% if error %}<p role="alert" class="watch-notice border-rose-600 text-rose-200">{{ error }}</p>{% endif %}
 <div class="watch-grid-two">
 <section class="space-y-5">

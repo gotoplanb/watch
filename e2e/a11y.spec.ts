@@ -24,7 +24,6 @@ const PAGES = [
   "/ui/schedule/",
   "/ui/checks/",
   "/ui/problems/",
-  "/ui/rcas/",
   "/ui/webhooks/",
   "/ui/environments/",
   "/ui/settings/",
@@ -75,7 +74,7 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
     // detail type that exists in the environment; skip cleanly when the list is empty.
     await page.setViewportSize(viewport);
     await login(page);
-    for (const list of ["/ui/incidents/", "/ui/checks/", "/ui/problems/", "/ui/rcas/"]) {
+    for (const list of ["/ui/incidents/", "/ui/checks/", "/ui/problems/"]) {
       await page.goto(`${BASE}${list}`);
       const first = page.locator(`a[href^="${list}"][href$="/"]:not([href="${list}"])`).first();
       if ((await first.count()) === 0) continue;

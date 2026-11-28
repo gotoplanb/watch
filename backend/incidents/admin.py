@@ -8,7 +8,7 @@ from .models import (
     EmailRoute, EvidenceCapture, MaintenanceWindow, MonitoredSource, StatusPage,
     Annotation,
     ErrorSpan,
-    Incident,
+    Case,
     OAuthClient,
     OAuthToken,
     OnCallShift,
@@ -29,17 +29,17 @@ class TransitionInline(admin.TabularInline):
     can_delete = False  # append-only audit (spec §3)
 
 
-@admin.register(Incident)
-class IncidentAdmin(admin.ModelAdmin):
-    list_display = ["id", "title", "status", "current_tier", "acknowledged_at", "created_at"]
-    list_filter = ["status", "current_tier", "source"]
-    search_fields = ["id", "title", "dedupe_key"]
+@admin.register(Case)
+class CaseAdmin(admin.ModelAdmin):
+    list_display = ["number", "title", "stage", "current_tier", "acknowledged_at", "created_at"]
+    list_filter = ["stage", "current_tier", "source", "needs_review"]
+    search_fields = ["number", "title", "dedupe_key"]
     inlines = [TransitionInline]
 
 
 @admin.register(Transition)
 class TransitionAdmin(admin.ModelAdmin):
-    list_display = ["incident", "from_tier", "to_tier", "to_status", "actor", "at"]
+    list_display = ["case", "from_tier", "to_tier", "to_status", "actor", "at"]
     list_filter = ["to_status", "to_tier", "actor"]
 
 
@@ -115,7 +115,7 @@ class OperatingModeWindowAdmin(admin.ModelAdmin):
 class TriageDecisionAdmin(admin.ModelAdmin):
     """Append-only (ADR-036) — the escalation-correctness audit trail; read-only in admin."""
     list_display = [
-        "incident", "verdict", "responsibility", "fault_domain", "disposition", "mode",
+        "case", "verdict", "responsibility", "fault_domain", "disposition", "mode",
         "actor", "provider", "created_at",
     ]
     list_filter = ["verdict", "responsibility", "fault_domain", "disposition", "provider"]

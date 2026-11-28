@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from incidents import automation, cadence, heartbeats
-from incidents.models import Assessment, MonitoredSource
+from incidents.models import Case, MonitoredSource
 
 pytestmark = pytest.mark.django_db
 
@@ -40,7 +40,7 @@ def test_silence_opens_one_assessment_and_a_beat_records_recovery(robot, django_
     _age(robot, 20)
     counts = _tick(django_capture_on_commit_callbacks)
     assert counts["silent"] == 1
-    row = Assessment.objects.get(source="watch")
+    row = Case.objects.get(source="watch")
     assert row.title == "uptimerobot has gone quiet"
     assert "never heard from" in row.signal
     assert _tick(django_capture_on_commit_callbacks)["silent"] == 0  # flagged once per silence
@@ -49,7 +49,7 @@ def test_silence_opens_one_assessment_and_a_beat_records_recovery(robot, django_
     assert (robot.silent_since, robot.last_seen_at is not None) == (None, True)
     resolved = row.history.get(kind="signal_resolved")
     assert "reporting again (heartbeat)" in resolved.body
-    assert Assessment.objects.count() == 1
+    assert Case.objects.count() == 1
 
 
 def test_recent_or_inactive_sources_are_not_flagged(robot, django_capture_on_commit_callbacks):
@@ -73,7 +73,7 @@ def test_a_second_silence_after_recovery_reuses_the_open_assessment(robot, djang
     heartbeats.seen("uptimerobot")
     MonitoredSource.objects.filter(pk=robot.pk).update(last_seen_at=timezone.now() - timedelta(minutes=30))
     _tick(django_capture_on_commit_callbacks)
-    row = Assessment.objects.get(source="watch")
+    row = Case.objects.get(source="watch")
     assert row.history.filter(kind="signal_repeated").exists()
     assert "last heard from at" in row.history.get(kind="signal_repeated").body
 

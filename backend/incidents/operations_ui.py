@@ -12,8 +12,8 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from . import assessments, automation, communications, operations, reporting, services
 from .assessment_forms import ConclusionForm, EvidenceForm, PromotionForm, ReasonForm
 from .models import (
-    Assessment, AssessmentPolicy, Communication, DiagnosticRule, DiagnosticRun, EvidenceAttachment,
-    OperationsHeartbeat, OutboxMessage, RcaProjection, RemediationTask, ServiceDependency,
+    Case, AssessmentPolicy, Communication, DiagnosticRule, DiagnosticRun, EvidenceAttachment,
+    OperationsHeartbeat, OutboxMessage, RemediationTask, ServiceDependency,
     SmeEngagement, SubjectArea,
 )
 from .operations_forms import (
@@ -62,9 +62,9 @@ def _forms(row, data=None, files=None, action=None):
     return forms
 
 
-def _can_manage_case(user, assessment):
-    if assessment.incident_id:
-        return can_act_on(user, assessment.incident)
+def _can_manage_case(user, case):
+    if case.promoted_at:
+        return can_act_on(user, case)
     return user_tier_rank(user) >= 0
 
 
@@ -81,7 +81,7 @@ def _handle_comment(request, pk, row, data, actor):
 
 
 def _handle_evidence(request, pk, row, data, actor):
-    if row.incident_id:
+    if row.promoted_at:
         assessments.append(row, "evidence_added", data["summary"], actor,
                            {"query": data["query"], "result": data["result"], "source": data["source"], "execution": "operator_recorded"})
     else:
@@ -101,14 +101,14 @@ def _handle_no_issue(request, pk, row, data, actor):
 
 
 def _handle_promote(request, pk, row, data, actor):
-    incident, _ = assessments.promote(pk, actor=actor, **data)
-    return redirect("ui:incident_detail", pk=incident.pk)
+    assessments.promote(pk, actor=actor, **data)
+    return redirect("ui:incident_detail", pk=pk)
 
 
 def _handle_retry_automation(request, pk, row, data, actor):
     with transaction.atomic():
         current = operations.lock_case(pk, request.user)
-        if current.status in CLOSED_STATUSES or current.automation_state != "failed":
+        if current.assessment_status in CLOSED_STATUSES or current.automation_state != "failed":
             raise ValueError("Only failed, open automated assessments can be retried.")
         current.automation_state = "manual"
         current.save(update_fields=["automation_state", "updated_at"])
@@ -118,7 +118,7 @@ def _handle_retry_automation(request, pk, row, data, actor):
 
 
 def _handle_retry_engine(request, pk, row, data, actor):
-    operations.authorize(Assessment.objects.select_related("incident").get(pk=pk), request.user)
+    operations.authorize(Case.objects.get(pk=pk), request.user)
     assessments.comment(pk, actor=actor, body=f"Requested escalation retry: {data['reason']}")
     assessments.start_engine(pk, force=True)
 
@@ -141,9 +141,9 @@ def _handle_attachment(request, pk, row, data, actor):
 
 def _handle_query(request, pk, row, data, actor):
     with transaction.atomic():
-        current = Assessment.objects.select_for_update().get(pk=pk)
+        current = Case.objects.select_for_update().get(pk=pk)
         assessments.invalidate_conclusion(current)
-        run = DiagnosticRun.objects.create(assessment=current, rule=data["rule"])
+        run = DiagnosticRun.objects.create(case=current, rule=data["rule"])
         assessments.append(current, "query_queued", f"Queued saved check: {data['rule'].name}", actor, {"run_id": str(run.pk)})
 
 
@@ -177,9 +177,6 @@ def _handle_claim(request, pk, row, data, actor):
         claimed = operations.lock_case(pk, request.user)
         claimed.assignee = request.user
         claimed.save(update_fields=["assignee", "updated_at"])
-        if claimed.incident_id:
-            claimed.incident.assignee = request.user
-            claimed.incident.save(update_fields=["assignee"])
         assessments.append(claimed, "ownership_changed", f"{request.user.username} took ownership: {data['reason']}", actor)
 
 
@@ -246,7 +243,7 @@ def _workspace_context(request, row, forms, action, can_manage, can_participate,
     projection = getattr(row, "rca_projection", None)
     current_action = action or request.GET.get("compose", "comment")
     return {
-        "assessment": row, "history": events, "forms": forms, "current_form": forms.get(current_action, forms["comment"]),
+        "assessment": row, "case": row, "history": events, "forms": forms, "current_form": forms.get(current_action, forms["comment"]),
         "older_cursor": events[0].pk if len(events) == HISTORY_PAGE else None, "before": before,
         "history_version": row.history.order_by("-pk").values_list("pk", flat=True).first() or 0,
         "case_tabs": CASE_TABS,
@@ -254,14 +251,14 @@ def _workspace_context(request, row, forms, action, can_manage, can_participate,
         "assessment_decisions": ASSESSMENT_DECISIONS,
         "compose": current_action if current_action in forms else "comment", "tab": tab, "lens": lens,
         "error": error, "can_manage": can_manage, "can_participate": can_participate,
-        "is_open": row.status not in CLOSED_STATUSES, "source_event": source_event,
+        "is_open": row.assessment_status not in CLOSED_STATUSES, "source_event": source_event,
         "evidence_count": row.history.filter(Q(kind__in=["evidence_added", "evidence_attached", "evidence_captured"]) | Q(kind="comment", data__has_key="attachments")).count(),
         "communications": row.communications.prefetch_related("revisions"),
         "engagements": row.engagements.select_related("target", "area", "acknowledged_by").prefetch_related("evidence"),
         "projection": projection,
         "selections": projection.selections.select_related("event").order_by("event__occurred_at") if projection else [],
         "remediations": row.remediations.select_related("owner"),
-        "engine_pending": bool(row.incident_id and row.incident.status == "OPEN" and not row.incident.escalation_execution_arn),
+        "engine_pending": bool(row.is_incident and not row.escalation_execution_arn),
         "pending_communications": row.communications.filter(state__in=["review", "expired"]),
     }
 
@@ -269,7 +266,7 @@ def _workspace_context(request, row, forms, action, can_manage, can_participate,
 @login_required
 @require_http_methods(["GET", "POST"])
 def workspace(request, pk):
-    row = get_object_or_404(Assessment.objects.select_related("assignee", "incident"), pk=pk)
+    row = get_object_or_404(Case.objects.select_related("assignee"), pk=pk)
     action = request.POST.get("action") if request.method == "POST" else None
     forms = _forms(row, request.POST if action else None, request.FILES if action else None, action)
     can_manage = _can_manage_case(request.user, row)
@@ -305,7 +302,7 @@ def _communication_post(request, pk, row, form):
     """Apply a communication POST under the case lock. Returns (response, error, status)."""
     try:
         with transaction.atomic():
-            operations.lock_case(row.assessment_id, request.user)
+            operations.lock_case(row.case_id, request.user)
             _apply_communication_action(request, pk, form)
         return redirect("ui:communication_detail", pk=pk), "", 200
     except PermissionError as exc:
@@ -319,13 +316,13 @@ def _communication_post(request, pk, row, form):
 @login_required
 @require_http_methods(["GET", "POST"])
 def communication_detail(request, pk):
-    row = get_object_or_404(Communication.objects.select_related("assessment"), pk=pk)
+    row = get_object_or_404(Communication.objects.select_related("case"), pk=pk)
     current = row.current
     initial = {"subject": current.subject, "body": current.body, "recipients": ", ".join(current.recipients),
                "auto_send": row.auto_send, "expected_version": row.revision}
     form = RevisionForm(request.POST if request.POST.get("action") == "edit" else None, prefix="draft", initial=initial)
     error, code = "", 200
-    allowed = _can_manage_case(request.user, row.assessment)
+    allowed = _can_manage_case(request.user, row.case)
     if request.method == "POST":
         if not allowed:
             return HttpResponseForbidden("Incident tier permissions are required to send, edit, or suppress this communication.")
@@ -356,7 +353,7 @@ def engagement_action(request, pk):
     item = get_object_or_404(SmeEngagement, pk=pk)
     try:
         operations.respond_engagement(pk, user=request.user, action=request.POST.get("action"), body=request.POST.get("body", ""))
-        return redirect(reverse(ASSESSMENT_DETAIL, args=[item.assessment_id]) + "?tab=sme")
+        return redirect(reverse(ASSESSMENT_DETAIL, args=[item.case_id]) + "?tab=sme")
     except PermissionError as exc:
         return HttpResponseForbidden(str(exc))
     except ValueError as exc:
@@ -369,7 +366,7 @@ def remediation_action(request, pk):
     task = get_object_or_404(RemediationTask, pk=pk)
     try:
         operations.update_remediation(pk, user=request.user, state=request.POST.get("state"), verification=request.POST.get("verification", ""))
-        return redirect(reverse(ASSESSMENT_DETAIL, args=[task.assessment_id]) + "?tab=rca")
+        return redirect(reverse(ASSESSMENT_DETAIL, args=[task.case_id]) + "?tab=rca")
     except PermissionError as exc:
         return HttpResponseForbidden(str(exc))
     except ValueError as exc:
@@ -379,7 +376,7 @@ def remediation_action(request, pk):
 @login_required
 @require_GET
 def rca_export(request, pk):
-    row = get_object_or_404(Assessment, pk=pk)
+    row = get_object_or_404(Case, pk=pk)
     response = HttpResponse(operations.rca_markdown(row), content_type="text/markdown; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="{row.number}-rca.md"'
     return response
@@ -388,7 +385,7 @@ def rca_export(request, pk):
 @login_required
 @require_GET
 def outbox(request):
-    return render(request, "operations/outbox.html", {"receipts": OutboxMessage.objects.select_related("revision", "communication__assessment").order_by("-delivered_at")[:100]})
+    return render(request, "operations/outbox.html", {"receipts": OutboxMessage.objects.select_related("revision", "communication__case").order_by("-delivered_at")[:100]})
 
 
 @login_required
@@ -433,9 +430,9 @@ def reports(request):
     filters = {key: request.GET.get(key, "")[:128] for key in ("customer", "service", "supplier", "severity")}
     report = reporting.summarize(days=days, include_examples=request.GET.get("examples") == "1", **filters)
     return render(request, "operations/reports.html", {"report": report, "filters": filters,
-        "customers": Assessment.objects.exclude(customer="").order_by("customer").values_list("customer", flat=True).distinct(),
-        "suppliers": Assessment.objects.exclude(supplier="").order_by("supplier").values_list("supplier", flat=True).distinct(),
-        "services": Assessment.objects.exclude(service="").order_by("service").values_list("service", flat=True).distinct(),
+        "customers": Case.objects.exclude(customer="").order_by("customer").values_list("customer", flat=True).distinct(),
+        "suppliers": Case.objects.exclude(supplier="").order_by("supplier").values_list("supplier", flat=True).distinct(),
+        "services": Case.objects.exclude(service="").order_by("service").values_list("service", flat=True).distinct(),
     })
 
 
@@ -451,37 +448,27 @@ def reports_data(request):
 
 
 def _apply_incident_action(request, row):
-    """Act on the linked incident under its row lock. Returns an error response, or None on success."""
-    from . import escalation
-    from django.conf import settings
+    """Act on the case's incident stage under its row lock. Returns an error response, or None."""
     kind = request.POST.get("action")
-    incident = type(row.incident).objects.select_for_update().get(pk=row.incident_id)
-    if not can_act_on(request.user, incident):
+    case = Case.objects.select_for_update().get(pk=row.pk)
+    if not can_act_on(request.user, case):
         return HttpResponseForbidden("Incident tier permissions changed; refresh before acting.")
-    if request.POST.get("expected_tier") != incident.current_tier:
+    if request.POST.get("expected_tier") != case.current_tier:
         return HttpResponse("The incident moved tier; refresh before acting.", status=409)
-    reason = request.POST.get("reason", "").strip()[:512]
-    actor = str(request.user.pk)
-    if kind == "ack":
-        services.acknowledge(incident.pk, actor=actor, reason=reason)
-        return None
-    if kind not in {"escalate", "resolve"}:
-        return HttpResponse("Choose acknowledge, escalate, or resolve.", status=400)
-    if not incident.escalation_execution_arn:
+    if kind in {"escalate", "resolve"} and not case.escalation_execution_arn:
         return HttpResponse("Escalation has not started. Retry the engine first.", status=409)
-    escalating = kind == "escalate"
-    escalation.send_outcome(incident, escalation.OUTCOME_ESCALATE if escalating else escalation.OUTCOME_RESOLVE,
-                            actor=actor, reason=reason)
-    if settings.ESCALATION_LOCAL_MODE:
-        (services.escalate if escalating else services.resolve)(incident.pk, actor=actor, reason=reason)
+    try:
+        services.act(case, kind, actor=str(request.user.pk), reason=request.POST.get("reason", "").strip()[:512])
+    except services.ActionError as exc:
+        return HttpResponse(str(exc), status=exc.status)
     return None
 
 
 @login_required
 @require_POST
 def incident_action(request, pk):
-    row = get_object_or_404(Assessment.objects.select_related("incident"), pk=pk)
-    if not row.incident or not can_act_on(request.user, row.incident):
+    row = get_object_or_404(Case, pk=pk)
+    if not row.is_incident or not can_act_on(request.user, row):
         return HttpResponseForbidden("Incident tier permissions are required.")
     with transaction.atomic():
         response = _apply_incident_action(request, row)
@@ -493,7 +480,7 @@ def incident_action(request, pk):
 @login_required
 @require_http_methods(["GET"])
 def case_state(request, pk):
-    row = get_object_or_404(Assessment, pk=pk)
+    row = get_object_or_404(Case, pk=pk)
     return JsonResponse({"version": row.history.order_by("-pk").values_list("pk", flat=True).first() or 0})
 
 

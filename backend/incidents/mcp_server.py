@@ -26,8 +26,8 @@ from django.contrib.auth.models import User
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
-from . import authentication, checks, escalation, oauth, permissions, services
-from .models import Incident, Status, Tier
+from . import authentication, checks, oauth, permissions, services
+from .models import OPEN_STAGES, Case, CaseStage, Tier
 
 # Set per-request by the auth middleware; read by the tools.
 _principal: contextvars.ContextVar[int | None] = contextvars.ContextVar("mcp_user_id", default=None)
@@ -75,83 +75,84 @@ def _user() -> User:
     return user
 
 
-def _summary(incident: Incident) -> dict:
+def _summary(case: Case) -> dict:
     return {
-        "number": incident.number,
-        "title": incident.title,
-        "status": incident.status,
-        "tier": incident.current_tier,
-        "acknowledged": incident.acknowledged_at is not None,
-        "assignee": incident.assignee.username if incident.assignee else None,
-        "source": incident.source,
-        "sla_deadline_at": incident.sla_deadline_at.isoformat() if incident.sla_deadline_at else None,
+        "number": case.number,
+        "title": case.title,
+        "stage": case.stage,
+        "outcome": case.outcome,
+        "tier": case.current_tier if case.promoted_at else None,
+        "acknowledged": case.acknowledged_at is not None,
+        "needs_review": case.needs_review,
+        "assignee": case.assignee.username if case.assignee else None,
+        "source": case.source,
+        "customer": case.customer,
+        "service": case.service,
+        "assessment_status": case.assessment_status,
+        "sla_deadline_at": case.sla_deadline_at.isoformat() if case.sla_deadline_at else None,
         "triage": {
-            "responsibility": incident.triage_responsibility,
-            "fault_domain": incident.triage_fault_domain,
-            "verdict": incident.triage_verdict,
+            "responsibility": case.triage_responsibility,
+            "fault_domain": case.triage_fault_domain,
+            "verdict": case.triage_verdict,
         },
-        "created_at": incident.created_at.isoformat(),
+        "created_at": case.created_at.isoformat(),
+        "link": f"{settings.WATCH_PUBLIC_BASE_URL.rstrip('/')}/ui/cases/{case.id}/",
     }
 
 
-def _get(number: str) -> Incident | None:
-    return Incident.objects.filter(number=number.strip().upper()).first()
+def _get(number: str) -> Case | None:
+    return services.record_for_number(number) if number.strip().upper().startswith("CASE") else None
 
 
-def _denied(user, incident) -> dict:
+def _denied(user, case) -> dict:
     tier = permissions.user_tier_rank(user)
     held = f"you hold {['T1', 'T2', 'T3'][tier]}" if tier >= 0 else "you hold no tier role"
-    return {"error": f"acting on {incident.number} requires {incident.current_tier}-or-higher; "
+    return {"error": f"acting on {case.number} requires {case.current_tier}-or-higher; "
                      f"{held}. Ask someone at that tier, or escalate from your own tier."}
 
 
-def _act(number: str, outcome: str, actor_user, reason: str) -> dict:
-    """Shared ack-path validation + the engine outcome/local-mode pattern the UI uses."""
-    incident = _get(number)
-    if incident is None:
-        return {"error": f"no incident {number!r}"}
-    if not permissions.can_act_on(actor_user, incident):
-        return _denied(actor_user, incident)
-    if incident.status != Status.OPEN:
-        return {"error": f"{incident.number} is already resolved"}
-    actor = str(actor_user.pk)
-    if outcome == "ack":
-        services.acknowledge(incident.id, actor=actor, reason=reason)
-    else:
-        escalation.send_outcome(incident, outcome, actor=actor, reason=reason)
-        if settings.ESCALATION_LOCAL_MODE:
-            if outcome == escalation.OUTCOME_RESOLVE:
-                services.resolve(incident.id, actor=actor, reason=reason)
-            else:
-                services.escalate(incident.id, actor=actor, reason=reason)
-    incident.refresh_from_db()
-    return _summary(incident)
+def _act(number: str, action: str, actor_user, reason: str) -> dict:
+    """The incident actions, through the one implementation every caller shares (services.act)."""
+    case = _get(number)
+    if case is None:
+        return {"error": f"no case {number!r}"}
+    if not permissions.can_act_on(actor_user, case):
+        return _denied(actor_user, case)
+    try:
+        case = services.act(case, action, actor=str(actor_user.pk), reason=reason)
+    except services.ActionError as exc:
+        return {"error": str(exc)}
+    return _summary(case)
 
 
 # --- tools: read ---
 
 @_tool
-def list_incidents(status: str = "OPEN", tier: str = "", limit: int = 20) -> list[dict]:
-    """List incidents, newest first. status: OPEN | RESOLVED | ALL. tier: T1 | T2 | T3 to filter."""
+def list_cases(stage: str = "open", tier: str = "", limit: int = 20) -> list[dict]:
+    """List cases, newest first. stage: open (assessing or incident) | assessing | incident |
+    review | closed | all. tier: T1 | T2 | T3 to filter incidents."""
     _user()
-    qs = Incident.objects.order_by("-created_at")
-    if status.upper() != "ALL":
-        qs = qs.filter(status=status.upper())
+    qs = Case.objects.select_related("assignee").order_by("-created_at")
+    stage = stage.lower()
+    if stage == "open":
+        qs = qs.filter(stage__in=OPEN_STAGES)
+    elif stage in CaseStage.values:
+        qs = qs.filter(stage=stage)
     if tier:
-        qs = qs.filter(current_tier=tier.upper())
-    return [_summary(i) for i in qs[: max(1, min(limit, 100))]]
+        qs = qs.filter(current_tier=tier.upper(), promoted_at__isnull=False)
+    return [_summary(c) for c in qs[: max(1, min(limit, 100))]]
 
 
 @_tool
-def get_incident(number: str) -> dict:
-    """Full detail for one incident (e.g. INC-0042): summary, transitions, timeline, triage
+def get_case(number: str) -> dict:
+    """Full detail for one case (e.g. CASE-0042): summary, history, tier transitions, triage
     decisions, and linked records."""
     _user()
-    incident = _get(number)
-    if incident is None:
-        return {"error": f"no incident {number!r}"}
-    detail = _summary(incident)
-    transitions = list(incident.transitions.all())
+    case = _get(number)
+    if case is None:
+        return {"error": f"no case {number!r}"}
+    detail = _summary(case)
+    transitions = list(case.transitions.all())
     names = services.actor_labels(t.actor for t in transitions)
     detail["transitions"] = [
         {"from": f"{t.from_status}/{t.from_tier}", "to": f"{t.to_status}/{t.to_tier}",
@@ -159,20 +160,20 @@ def get_incident(number: str) -> dict:
          "at": t.at.isoformat()}
         for t in transitions
     ]
-    detail["timeline"] = [
-        {"type": e.type, "actor": e.actor, "body": e.body, "at": e.occurred_at.isoformat()}
-        for e in incident.events.all()[:50]
+    detail["history"] = [
+        {"kind": e.kind, "actor": e.actor, "body": e.body, "at": e.occurred_at.isoformat()}
+        for e in case.history.order_by("-occurred_at", "-pk")[:50]
     ]
     detail["triage_decisions"] = [
         {"verdict": d.verdict, "responsibility": d.responsibility, "fault_domain": d.fault_domain,
          "disposition": d.disposition, "mode": d.mode, "confidence": d.confidence,
          "provider": d.provider, "rationale": d.rationale, "actor": d.actor,
          "at": d.created_at.isoformat()}
-        for d in incident.triage_decisions.all()
+        for d in case.triage_decisions.all()
     ]
     detail["links"] = [
         {"kind": row["kind_label"], "direction": row["direction"], "other": row["other_label"]}
-        for row in services.links_for(incident)
+        for row in services.links_for(case)
     ]
     return detail
 
@@ -189,27 +190,57 @@ def get_operating_mode() -> dict:
 
 @_tool
 def acknowledge(number: str, reason: str = "") -> dict:
-    """Acknowledge an incident at its current tier. Does NOT stop the SLA clock (ADR-007)."""
+    """Acknowledge a case's incident at its current tier. Does NOT stop the SLA clock (ADR-007)."""
     return _act(number, "ack", _user(), reason)
 
 
 @_tool
 def escalate(number: str, reason: str = "") -> dict:
-    """Escalate an incident one tier (requires the incident's current tier or higher)."""
-    return _act(number, escalation.OUTCOME_ESCALATE, _user(), reason)
+    """Escalate a case's incident one tier (needs the current tier or higher). Reaching T3 marks
+    the case for review."""
+    return _act(number, "escalate", _user(), reason)
 
 
 @_tool
 def resolve(number: str, reason: str = "") -> dict:
-    """Resolve an incident (requires the incident's current tier or higher)."""
-    return _act(number, escalation.OUTCOME_RESOLVE, _user(), reason)
+    """Resolve a case's incident (needs the current tier or higher). A case marked for review moves
+    to review; otherwise it closes."""
+    return _act(number, "resolve", _user(), reason)
+
+
+@_tool
+def add_note(number: str, body: str) -> dict:
+    """Add a note to a case's history, at any stage."""
+    user = _user()
+    case = _get(number)
+    if case is None:
+        return {"error": f"no case {number!r}"}
+    if not body.strip():
+        return {"error": "write the note first"}
+    services.add_note(case, actor=user.username, body=body.strip())
+    return _summary(case)
+
+
+@_tool
+def mark_for_review(number: str, needed: bool = True, reason: str = "") -> dict:
+    """Mark (or clear) a case for RCA review (ADR-069 §4). T2 or T3; a mark set by escalation to
+    T3 can only be cleared by T3. A closed, resolved case marked later moves to review."""
+    user = _user()
+    case = _get(number)
+    if case is None:
+        return {"error": f"no case {number!r}"}
+    try:
+        case = services.set_review(case.pk, user=user, needed=needed, reason=reason)
+    except (PermissionError, ValueError) as exc:
+        return {"error": str(exc)}
+    return _summary(case)
 
 
 @_tool
 def run_session_check(session_id: str = "", user_id: str = "") -> dict:
     """Run a Session Check (ADR-022): look for error spans for a session correlation id (or a
-    customer/user id) in the trace backend. A failing check may open an incident via the T0
-    bridge (ADR-036)."""
+    customer/user id) in the trace backend. A failing check may open a case at the incident stage
+    via the T0 bridge (ADR-036)."""
     _user()
     if not session_id and not user_id:
         return {"error": "provide session_id or user_id"}
@@ -218,11 +249,11 @@ def run_session_check(session_id: str = "", user_id: str = "") -> dict:
         subject_kind=kind, subject_raw=session_id or user_id, source="manual"
     )
     result = {"check_id": str(check.id), "status": check.status, "verdict": check.verdict}
-    bridged = Incident.objects.filter(
-        dedupe_key=f"check:{check.subject_kind}:{check.subject_hash}", status=Status.OPEN
+    bridged = Case.objects.filter(
+        dedupe_key=f"check:{check.subject_kind}:{check.subject_hash}", stage__in=OPEN_STAGES
     ).first()
     if bridged:
-        result["incident"] = _summary(bridged)
+        result["case"] = _summary(bridged)
     return result
 
 

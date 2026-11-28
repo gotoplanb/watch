@@ -1,4 +1,4 @@
-"""Human record numbers (ADR-031): INC-0142 / PRB-0007 / RCA-0003 from a per-prefix monotonic
+"""Human record numbers (ADR-031, ADR-069): CASE-0151 / PRB-0007 from a per-prefix monotonic
 counter. Incremented under `select_for_update` so concurrent creators can't collide (a no-op on
 sqlite, which serializes writes anyway). Gaps are fine — ServiceNow-style."""
 from django.db import transaction

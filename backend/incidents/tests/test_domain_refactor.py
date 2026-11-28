@@ -54,8 +54,8 @@ def test_breached_rejects_invalid_comparator_or_baseline(comparator, baseline):
 def test_incident_clocks_counts_negative_and_missing_clocks():
     promoted = datetime(2026, 1, 1, tzinfo=dt_timezone.utc)
     common = {"promoted_at": promoted, "severity": "P2", "recurrence_key": ""}
-    rows = [SimpleNamespace(incident_id=1, supplier="", **common),
-            SimpleNamespace(incident_id=2, supplier="Acme", **common)]
+    rows = [SimpleNamespace(pk=1, supplier="", **common),
+            SimpleNamespace(pk=2, supplier="Acme", **common)]
     acks = {1: promoted - timedelta(seconds=5), 2: promoted + timedelta(seconds=60)}
     resolutions = {2: promoted + timedelta(seconds=120)}
     by_supplier, *_ = reporting._incident_counts(rows)

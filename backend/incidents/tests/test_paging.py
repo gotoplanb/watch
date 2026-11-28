@@ -8,7 +8,8 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from incidents import flags, notify, services
-from incidents.models import Incident, OnCallShift, Page, PageStatus, Status, Tier
+from incidents.tests.factories import make_incident
+from incidents.models import OnCallShift, Page, PageStatus, Status, Tier
 
 
 class FakeNotifier:
@@ -46,7 +47,7 @@ def _paging(mode="on"):
 
 
 def _incident(tier=Tier.T1):
-    return Incident.objects.create(title="disk full", source="sumo", dedupe_key="d1", current_tier=tier)
+    return make_incident(title="disk full", source="sumo", dedupe_key="d1", current_tier=tier)
 
 
 @pytest.mark.django_db
@@ -77,11 +78,24 @@ def test_falls_back_to_tier_topic_on_rota_gap(settings, notifier):
 
 
 @pytest.mark.django_db
-def test_no_page_when_rollout_off(notifier):
+def test_no_page_when_rollout_off(notifier, settings):
     _paging("off")
+    settings.ESCALATION_LOCAL_MODE = False
     services._page(_incident(), "T1")
     assert notifier.sent == []
     assert Page.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_rollout_off_locally_records_an_in_app_page(notifier, settings):
+    """Locally, with paging off, the workspace still shows who would have been notified."""
+    _paging("off")
+    settings.ESCALATION_LOCAL_MODE = True
+    inc = _incident()
+    services._page(inc, "T1")
+    assert notifier.sent == []
+    assert Page.objects.get().topic == "local:in-app:T1"
+    assert inc.history.filter(kind="tier_paged").exists()
 
 
 @pytest.mark.django_db
@@ -110,10 +124,10 @@ def test_records_failed_audit_when_notify_fails(settings):
 def test_escalate_pages_new_tier(settings, notifier, django_capture_on_commit_callbacks):
     settings.PAGING_ENV = "test"
     _paging("on")
-    inc = Incident.objects.create(title="x", source="s", dedupe_key="e1", current_tier=Tier.T1, status=Status.OPEN)
+    inc = make_incident(title="x", source="s", dedupe_key="e1", current_tier=Tier.T1, status=Status.OPEN)
     with django_capture_on_commit_callbacks(execute=True):
         services.escalate(inc.id, actor="alice", reason="test")
-    assert Page.objects.filter(incident=inc, tier="T2").exists()
+    assert Page.objects.filter(case=inc, tier="T2").exists()
 
 
 def test_paging_topic_plain_without_secret(settings):
@@ -157,7 +171,7 @@ def test_page_uses_secret_suffixed_topic(settings, notifier):
 @pytest.mark.django_db
 def test_acknowledge_does_not_page(notifier, django_capture_on_commit_callbacks):
     _paging("on")
-    inc = Incident.objects.create(title="x", source="s", dedupe_key="a1", current_tier=Tier.T1, status=Status.OPEN)
+    inc = make_incident(title="x", source="s", dedupe_key="a1", current_tier=Tier.T1, status=Status.OPEN)
     with django_capture_on_commit_callbacks(execute=True):
         services.acknowledge(inc.id, actor="alice")
     assert Page.objects.count() == 0
@@ -187,7 +201,7 @@ def test_irm_page_carries_the_alert_and_audits_its_uid(settings, irm):
     services._page(inc, "T2")
     alert = irm.sent[0]["alert"]
     assert alert == {"uid": f"watch-test-{inc.id}-T2", "tier": "T2", "incident": inc.number,
-                     "assignee": "", "link": f"https://watch.example/ui/incidents/{inc.id}/"}
+                     "assignee": "", "link": f"https://watch.example/ui/cases/{inc.id}/"}
     assert Page.objects.get().topic == f"grafana_irm:watch-test-{inc.id}-T2"
 
 
@@ -195,7 +209,7 @@ def test_irm_page_carries_the_alert_and_audits_its_uid(settings, irm):
 def test_escalate_clears_the_previous_tiers_page(settings, irm, django_capture_on_commit_callbacks):
     settings.PAGING_ENV = "test"
     _paging("on")
-    inc = Incident.objects.create(title="x", source="s", dedupe_key="c1", current_tier=Tier.T1, status=Status.OPEN)
+    inc = make_incident(title="x", source="s", dedupe_key="c1", current_tier=Tier.T1, status=Status.OPEN)
     services._page(inc, "T1")
     with django_capture_on_commit_callbacks(execute=True):
         services.escalate(inc.id, actor="alice")
@@ -207,9 +221,9 @@ def test_escalate_clears_the_previous_tiers_page(settings, irm, django_capture_o
 
 @pytest.mark.django_db
 def test_nothing_is_cleared_without_a_sent_page(irm, django_capture_on_commit_callbacks):
-    inc = Incident.objects.create(title="x", source="s", dedupe_key="c2", current_tier=Tier.T1, status=Status.OPEN)
-    Page.objects.create(incident=inc, tier="T1", topic="local:in-app:T1", status=PageStatus.SENT)
-    Page.objects.create(incident=inc, tier="T1", topic="grafana_irm:x", status=PageStatus.FAILED)
+    inc = make_incident(title="x", source="s", dedupe_key="c2", current_tier=Tier.T1, status=Status.OPEN)
+    Page.objects.create(case=inc, tier="T1", topic="local:in-app:T1", status=PageStatus.SENT)
+    Page.objects.create(case=inc, tier="T1", topic="grafana_irm:x", status=PageStatus.FAILED)
     with django_capture_on_commit_callbacks(execute=True):
         services.acknowledge(inc.id, actor="alice")  # same tier: nothing to clear
         services.resolve(inc.id, actor="alice")

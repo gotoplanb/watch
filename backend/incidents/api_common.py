@@ -1,5 +1,5 @@
 """Shared API plumbing for the `wt` CLI surface (ADR-056): records addressed by their human
-number (INC-0042, ASM-0007) as well as their UUID, simple list filters, and who-am-I."""
+number (CASE-0042) as well as their UUID, simple list filters, and who-am-I."""
 import uuid
 
 from django.shortcuts import get_object_or_404
@@ -18,7 +18,7 @@ def _is_uuid(value: str) -> bool:
 
 
 class NumberLookupMixin:
-    """`/api/incidents/INC-0042/` resolves like `/api/incidents/<uuid>/`. Object permissions still
+    """`/api/cases/CASE-0042/` resolves like `/api/cases/<uuid>/`. Object permissions still
     run, so authz is unchanged."""
 
     def get_object(self):

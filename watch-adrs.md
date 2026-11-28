@@ -1430,3 +1430,14 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - A wide `Case` row: the null incident columns are the price of no joins. If the review fields grow large they can move to a one-to-one `CaseReview` without changing the model's meaning.
 - Every local database is wiped once.
 
+**As built (2026-11-28, branch `case-model`).**
+- **Model:** `Case` (`incidents/models.py`) with `stage`, `outcome`, `assessment_status` (the assessing sub-state), the incident fields, and `needs_review` / `review_marked_by_t3_escalation`. Migrations were rewritten as one `0001_initial`.
+- **History:** `CaseEvent` replaces `AssessmentEvent`. `Transition` points at the case; each one also writes a `lifecycle_transition` history line, which `services.timeline()` folds into the Transition. A handoff brief is a pending entry answered by a `handoff_ready` or `handoff_failed` entry (the history stays append-only).
+- **One action path:** `services.act()` is the single acknowledge / escalate / resolve implementation for the API, the UI and MCP. `services.set_review()` applies the §4 review rules.
+- **One intake path:** direct intake (`intake.open_incident`) and promotion both start the engine through `assessments.start_engine`, which also pages T1.
+- **Paging:** when paging is off locally, every case gets an in-app page record.
+- **API:** `/api/cases/` with `ack`, `escalate`, `resolve` and `review` actions, plus filters `stage` (including `open`), `current_tier`, `assessment_status` and `outcome`. Intake endpoints keep their paths and return `cases`.
+- **Events:** `case.opened`, `case.promoted`, `case.escalated`, `case.resolved`, `case.triaged`. The ASL and Lambdas use `caseId`; the deployed copy in platform must follow before the next deploy.
+- **Clients:** MCP tools `list_cases`, `get_case`, `acknowledge`, `escalate`, `resolve`, `add_note`, `mark_for_review`; the rest of the ADR-068 case surface follows. `wt` has `cases`, `review` and `wait --stage`, plus `incidents` and `assessments` as stage shortcuts.
+- **UI:** until #75, `/ui/cases/<id>/` opens the assessment workspace (for cases that began from a signal) or the incident page (direct intake). The standalone RCA pages are gone.
+

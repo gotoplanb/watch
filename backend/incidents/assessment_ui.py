@@ -8,30 +8,31 @@ from django.views.decorators.http import require_http_methods
 
 from . import assessments, automation
 from .assessment_forms import SignalForm
-from .models import Assessment, AssessmentStatus, SmeEngagement
+from .models import AssessmentStatus, Case, CaseStage, SmeEngagement
 from .permissions import user_tier_rank
 
 
 @login_required
 @require_http_methods(["GET"])
 def inbox(request):
-    qs = Assessment.objects.select_related("assignee", "incident")
+    qs = Case.objects.select_related("assignee").exclude(signal="")
     query = request.GET.get("q", "").strip()
     state = request.GET.get("status", "active")
     if query:
         qs = qs.filter(Q(title__icontains=query) | Q(number__icontains=query) | Q(customer__icontains=query))
     if state == "active":
-        qs = qs.exclude(status__in=[AssessmentStatus.NO_ISSUE, AssessmentStatus.PROMOTED])
+        qs = qs.exclude(assessment_status__in=[AssessmentStatus.NO_ISSUE, AssessmentStatus.PROMOTED])
     elif state in AssessmentStatus.values:
-        qs = qs.filter(status=state)
-    counts = dict(Assessment.objects.order_by().values_list("status").annotate(total=Count("pk")))
+        qs = qs.filter(assessment_status=state)
+    counts = dict(Case.objects.exclude(signal="").order_by().values_list("assessment_status")
+                  .annotate(total=Count("pk", distinct=True)))
     return render(request, "assessments/inbox.html", {
         "assessments": qs[:100], "query": query, "state": state, "states": AssessmentStatus.choices,
         "counts": {"active": sum(counts.get(s, 0) for s in ["new", "investigating", "monitoring"]),
                    "no_issue": counts.get("no_issue", 0), "promoted": counts.get("promoted", 0)},
         "can_manage": user_tier_rank(request.user) >= 0,
-        "my_handoffs": SmeEngagement.objects.filter(Q(target=request.user) | Q(area__members=request.user)).exclude(state="completed").select_related("assessment").distinct(),
-        "response_queue": Assessment.objects.filter(incident__status="OPEN", incident__acknowledged_at__isnull=True).select_related("incident")[:10] if user_tier_rank(request.user) >= 0 else [],
+        "my_handoffs": SmeEngagement.objects.filter(Q(target=request.user) | Q(area__members=request.user)).exclude(state="completed").select_related("case").distinct(),
+        "response_queue": Case.objects.filter(stage=CaseStage.INCIDENT, acknowledged_at__isnull=True)[:10] if user_tier_rank(request.user) >= 0 else [],
     })
 
 

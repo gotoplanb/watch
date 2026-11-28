@@ -5,7 +5,8 @@ from django.contrib.auth.models import Group, User
 from django.test import Client
 
 from incidents import services
-from incidents.models import Annotation, AnnotationTag, Incident, Status, TimelineEvent, Tier
+from incidents.tests.factories import incidents, make_incident
+from incidents.models import Annotation, AnnotationTag, Status, TimelineEvent, Tier
 
 
 @pytest.fixture
@@ -22,9 +23,9 @@ def _user(username, *tiers):
 
 def _incident(tier=Tier.T1, **kw):
     data = dict(source="sumo", payload={}, title="disk full",
-                dedupe_key=f"ui-{tier}-{Incident.objects.count()}", current_tier=tier)
+                dedupe_key=f"ui-{tier}-{incidents().count()}", current_tier=tier)
     data.update(kw)
-    return Incident.objects.create(**data)
+    return make_incident(**data)
 
 
 @pytest.mark.django_db
@@ -215,8 +216,8 @@ def test_list_htmx_returns_rows_partial_with_filters(client):
 @pytest.mark.django_db
 def test_list_search_filters_by_title_and_number(client):
     """The q box matches either human key: free text on the title, INC-… on the number (#47)."""
-    a = Incident.objects.create(source="t", title="Checkout latency spike", dedupe_key="q1")
-    b = Incident.objects.create(source="t", title="Login errors", dedupe_key="q2")
+    a = make_incident(source="t", title="Checkout latency spike", dedupe_key="q1")
+    b = make_incident(source="t", title="Login errors", dedupe_key="q2")
     client.force_login(User.objects.create(username="searcher"))
     html = client.get("/ui/incidents/?q=checkout").content.decode()
     assert a.title in html
@@ -242,7 +243,7 @@ def test_add_note_appends_to_timeline(client):
     resp = client.post(f"/ui/incidents/{inc.id}/note/", {"body": "looking into it"})
     assert resp.status_code == 200
     assert b"looking into it" in resp.content
-    ev = inc.events.get()
+    ev = inc.history.get(kind="comment")
     assert ev.type == "note"
     assert ev.actor == "commenter"
 
@@ -253,7 +254,7 @@ def test_empty_note_is_noop(client):
     client.force_login(_user("commenter2"))
     resp = client.post(f"/ui/incidents/{inc.id}/note/", {"body": "   "})
     assert resp.status_code == 200
-    assert inc.events.count() == 0
+    assert not inc.history.filter(kind="comment").exists()
 
 
 @pytest.mark.django_db
@@ -267,7 +268,7 @@ def test_annotate_transition_and_event_with_tag(client):
     r1 = client.post(f"/ui/incidents/{inc.id}/annotate/",
                      {"target": f"transition:{t.id}", "tag": "unexpected", "body": "should not have fired"})
     r2 = client.post(f"/ui/incidents/{inc.id}/annotate/",
-                     {"target": f"event:{ev.id}", "tag": "root-cause", "body": "here"})
+                     {"target": f"case_event:{ev.id}", "tag": "root-cause", "body": "here"})
     assert r1.status_code == 200
     assert r2.status_code == 200
     assert t.annotations.count() == 1
@@ -327,7 +328,7 @@ def test_ack_escalate_resolve_authorized(client):
     assert inc.current_tier == Tier.T2
     client.post(f"/ui/incidents/{inc.id}/resolve/")
     inc.refresh_from_db()
-    assert inc.status == Status.RESOLVED
+    assert inc.engine_status == Status.RESOLVED
 
 
 @pytest.mark.django_db
@@ -375,7 +376,7 @@ def test_transition_poller_stops_once_the_commit_lands(client, settings):
 def test_escalate_emits_system_event():
     inc = _incident(Tier.T1)
     services.escalate(inc.id, actor="7")
-    sys_ev = inc.events.get(type="system")
+    sys_ev = inc.history.get(kind="system_event")
     assert "Escalated T1→T2" in sys_ev.body
     assert sys_ev.data["to_tier"] == "T2"
 
@@ -385,7 +386,7 @@ def test_auto_escalate_narrative_and_ai_post():
     inc = _incident(Tier.T1)
     from incidents.models import Transition
     services.escalate(inc.id, actor=Transition.SYSTEM_ACTOR)
-    sys_ev = inc.events.get(type="system")
+    sys_ev = inc.history.get(kind="system_event")
     assert "Auto-escalated (SLA breach)" in sys_ev.body
     assert sys_ev.data["auto"] is True
     ai = services.post_ai_event(inc, body="likely OOM in worker", data={"confidence": 0.7})

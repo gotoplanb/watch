@@ -10,7 +10,7 @@
         <div class="flex items-center justify-between gap-3">
           <span class="font-mono text-xs text-slate-400">{{ inc.number }}</span>
           <span class="flex gap-1.5">
-            {% if inc.status == 'RESOLVED' %}
+            {% if inc.engine_status == 'RESOLVED' %}
               <span class="px-2 py-0.5 rounded text-xs bg-emerald-500/15 text-emerald-300">Resolved</span>
             {% else %}
               <span class="px-2 py-0.5 rounded text-xs bg-amber-500/15 text-amber-300">Open</span>
@@ -49,7 +49,7 @@
             <a class="text-indigo-400 hover:text-indigo-300" href="{% url 'ui:incident_detail' inc.id %}">{{ inc.title }}</a>
           </td>
           <td class="p-3">
-            {% if inc.status == 'RESOLVED' %}
+            {% if inc.engine_status == 'RESOLVED' %}
               <span class="px-2 py-0.5 rounded text-xs bg-emerald-500/15 text-emerald-300">Resolved</span>
             {% else %}
               <span class="px-2 py-0.5 rounded text-xs bg-amber-500/15 text-amber-300">Open</span>

@@ -3,7 +3,8 @@ import pytest
 from rest_framework.test import APIClient
 
 from incidents import services
-from incidents.models import Incident, Tier
+from incidents.tests.factories import incidents, make_incident
+from incidents.models import Tier
 
 
 @pytest.fixture
@@ -13,9 +14,9 @@ def client():
 
 def _incident(tier=Tier.T1, **kw):
     data = dict(source="sumo", payload={}, title="t",
-                dedupe_key=f"st-{tier}-{Incident.objects.count()}", current_tier=tier)
+                dedupe_key=f"st-{tier}-{incidents().count()}", current_tier=tier)
     data.update(kw)
-    return Incident.objects.create(**data)
+    return make_incident(**data)
 
 
 @pytest.mark.django_db

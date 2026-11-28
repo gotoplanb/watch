@@ -9,7 +9,8 @@ from rest_framework.test import APIClient
 from incidents import automation, email_intake, evidence_capture
 from incidents.management.commands import operations_tick
 from incidents.models import (
-    Assessment, AssessmentCorrelation, EmailRoute, EvidenceAttachment, EvidenceCapture,
+    Case,
+    AssessmentCorrelation, EmailRoute, EvidenceAttachment, EvidenceCapture,
     ServiceDependency, StatusPage,
 )
 
@@ -47,7 +48,7 @@ def test_supplier_signal_attaches_to_the_open_scope_and_opens_the_rest(square):
     assert routed["B"].how == "created"
     related = ours.history.get(kind="related_signal")
     assert related.body.startswith("statuspage (Square): Square degraded")
-    assert AssessmentCorrelation.objects.filter(assessment=ours, source="statuspage",
+    assert AssessmentCorrelation.objects.filter(case=ours, source="statuspage",
                                                 key="sq-incident-1").exists()
 
 
@@ -65,7 +66,7 @@ def test_a_retried_delivery_is_a_duplicate_not_a_second_attachment(square):
     sumo()  # A/checkout already open (from Square), so our alert attaches to it
     again = square_signal()
     assert {r.how for r in again} == {"correlated"}  # same key: a re-fire, recorded once each
-    row = Assessment.objects.get(customer="A")
+    row = Case.objects.get(customer="A")
     assert row.history.filter(kind="related_signal").count() == 1
 
 
@@ -100,7 +101,7 @@ def test_host_is_normalized():
 def test_link_queues_one_capture_for_the_whole_fan_out(square):
     rows = [r[0] for r in square_signal(evidence_url=STATUS)]
     capture = EvidenceCapture.objects.get()
-    assert set(capture.assessments.all()) == set(rows)
+    assert set(capture.cases.all()) == set(rows)
     assert all(r.history.filter(kind="evidence_linked").exists() for r in rows)
     evidence_capture.link(STATUS, rows[:1])  # a burst reuses the queued capture
     assert EvidenceCapture.objects.count() == 1
@@ -203,7 +204,7 @@ def test_signal_api_takes_an_evidence_url(square, settings):
         "title": "Square degraded", "source": "statuspage", "signal": "payments",
         "supplier": "Square", "customer": "A", "service": "checkout", "evidence_url": STATUS},
         format="json").json()
-    assert (reply["outcome"], reply["assessments"][0]["how"]) == ("attached", "attached")
+    assert (reply["outcome"], reply["cases"][0]["how"]) == ("attached", "attached")
     assert EvidenceCapture.objects.filter(url=STATUS).exists()
     single = client.post("/api/assessments/intake", {
         "title": "x", "source": "s", "signal": "y", "evidence_url": STATUS}, format="json")
@@ -221,9 +222,9 @@ def test_supplier_email_links_its_status_page_and_attaches_to_open_scope(square)
     message.add_attachment(JPEG, maintype="image", subtype="jpeg", filename="banner.jpg")
     result = email_intake.receive(bytes(message))
     assert result.reason == "new signal"  # B/checkout is new; A/checkout attached
-    row_a = Assessment.objects.get(customer="A")
+    row_a = Case.objects.get(customer="A")
     assert row_a.history.filter(kind="related_signal").exists()
-    assert EvidenceAttachment.objects.filter(assessment=row_a, filename="banner.jpg").exists()
+    assert EvidenceAttachment.objects.filter(case=row_a, filename="banner.jpg").exists()
     assert EvidenceCapture.objects.get().url == STATUS
 
 

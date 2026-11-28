@@ -59,7 +59,7 @@ def link(url: str, rows) -> EvidenceCapture | None:
         capture = (EvidenceCapture.objects.filter(url=url, state__in=["queued", "running"],
                                                   requested_at__gte=recent).first()
                    or EvidenceCapture.objects.create(url=url))
-        capture.assessments.add(*rows)
+        capture.cases.add(*rows)
     note = ("Status page linked; a screenshot is being taken." if ok else
             "Status page linked. Not captured: its host isn't on the status-page allow-list.")
     for row in rows:
@@ -124,9 +124,9 @@ def _file(capture, image: bytes):
     filename = f"{_host(capture.final_url)}-{stamp}.jpg"
     digest = hashlib.sha256(image).hexdigest()
     uploader = operations.system_user("evidence-capture")
-    for row in capture.assessments.all():
+    for row in capture.cases.all():
         item = EvidenceAttachment.objects.create(
-            assessment=row, uploaded_by=uploader, filename=filename, content_type="image/jpeg",
+            case=row, uploaded_by=uploader, filename=filename, content_type="image/jpeg",
             sha256=digest, content=image)
         body = (f"Screenshot of {capture.url} at {capture.captured_at.isoformat()}"
                 + (f" (landed on {capture.final_url})" if capture.final_url != capture.url else ""))
@@ -140,7 +140,7 @@ def _file(capture, image: bytes):
 def _fail(capture, reason: str):
     capture.state, capture.error = "failed", reason
     capture.save(update_fields=["state", "error"])
-    for row in capture.assessments.all():
+    for row in capture.cases.all():
         assessments.append(row, "evidence_capture_failed", f"Screenshot of {capture.url} failed: {reason}",
                            CAPTURE_ACTOR, {"url": capture.url, "capture_id": str(capture.pk)})
 

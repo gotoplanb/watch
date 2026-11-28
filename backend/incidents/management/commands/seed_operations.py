@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from incidents import assessments, automation, communications, operations, services
-from incidents.models import AssessmentPolicy, DiagnosticRule, ServiceDependency, SubjectArea
+from incidents.models import AssessmentPolicy, Case, DiagnosticRule, ServiceDependency, SubjectArea
 
 SUPPLIER = "Supplier A"
 EXAMPLE_ACTOR = "system:example"
@@ -35,7 +35,9 @@ class Command(BaseCommand):
             policy.rules.set([rule])
         live, _ = DiagnosticRule.objects.get_or_create(name="Watchtower · Prometheus scrape availability", defaults={"provider": "prometheus", "query": 'up{job="prometheus"}', "sample_query": 'count(up{job="prometheus"})', "minimum_samples": 1, "comparator": "below", "threshold": 0.5})
         self.stdout.write(f"Saved live diagnostic: {live.name} (observability only, not checkout health).")
-        results = automation.receive_signal(title="Supplier A advisory · customer-specific impact", source="supplier", signal="Fictional advisory: supplier reports degraded orders. Verify each customer's actual impact independently.", supplier=SUPPLIER, payload={"fixture": True}, source_event_id="operations-supplier-example-v1")
+        # Examples are preserved across reruns even once closed: delivery dedupe only covers open
+        # cases (ADR-069 §7), so skip any example that already exists.
+        results = [] if Case.objects.filter(source="supplier", payload__fixture=True).exists() else automation.receive_signal(title="Supplier A advisory · customer-specific impact", source="supplier", signal="Fictional advisory: supplier reports degraded orders. Verify each customer's actual impact independently.", supplier=SUPPLIER, payload={"fixture": True}, source_event_id="operations-supplier-example-v1")
         for row, created in results:
             if created:
                 automation.run(row.pk)
@@ -45,7 +47,8 @@ class Command(BaseCommand):
                     communications.send(mail.pk, actor=EXAMPLE_ACTOR)
                     automation.finalize_no_issue(row.pk)
             self.stdout.write(f"{row.number} → /ui/assessments/{row.pk}/")
-        row, created = assessments.receive(title="Example recovery · processing backlog", source="monitor", signal="Synthetic elevated order failures in one region.", customer="Example Customer", service="Checkout", supplier=SUPPLIER, source_event_id="operations-rca-example-v1", payload={"fixture": True})
+        existing = Case.objects.filter(source="monitor", payload__fixture=True, title="Example recovery · processing backlog").first()
+        row, created = (existing, False) if existing else assessments.receive(title="Example recovery · processing backlog", source="monitor", signal="Synthetic elevated order failures in one region.", customer="Example Customer", service="Checkout", supplier=SUPPLIER, source_event_id="operations-rca-example-v1", payload={"fixture": True})
         if created:
             event = assessments.add_evidence(row.pk, actor=EXAMPLE_ACTOR, summary="Regional errors confirmed", query='order failures grouped by region; 15-minute window', result='Example region: 3.7% failures, baseline 0.2%, 640 requests. Other regions healthy.')
             assessments.conclude(row.pk, actor=EXAMPLE_ACTOR, verdict="degraded", confidence="high", reason="Regional request failures exceed the configured threshold.")

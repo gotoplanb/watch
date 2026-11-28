@@ -4,7 +4,8 @@ import pytest
 from rest_framework.test import APIClient
 
 from incidents import checks, trace_store
-from incidents.models import CheckSource, CheckStatus, Incident, SessionCheck
+from incidents.tests.factories import incidents
+from incidents.models import CheckSource, CheckStatus, SessionCheck
 
 INCIDENT_URL = "/api/report/incident"
 CHECK_URL = "/api/report/check"
@@ -39,7 +40,7 @@ def test_report_incident_creates_no_secret(client, monkeypatch):
     res = client.post(INCIDENT_URL, {"title": "checkout is down", "detail": "500 on pay"}, format="json")
     assert res.status_code == 201
     assert res.json()["created"] is True
-    inc = Incident.objects.get()
+    inc = incidents().get()
     assert inc.source == "status-page"
     assert inc.title == "checkout is down"
     assert inc.payload["detail"] == "500 on pay"
@@ -56,7 +57,7 @@ def test_report_incident_dedupes_repeat(client, monkeypatch):
     again = client.post(INCIDENT_URL, body, format="json")
     assert again.status_code == 200
     assert again.json()["created"] is False
-    assert Incident.objects.count() == 1
+    assert incidents().count() == 1
 
 
 @pytest.mark.django_db

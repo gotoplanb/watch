@@ -6,7 +6,7 @@ from django.contrib.auth.models import User
 
 from .assessment_forms import INPUT, StyledForm
 from .communications import validate_recipients
-from .models import AssessmentEvent, AssessmentPolicy, CuratedEvent, DiagnosticRule, ServiceDependency, SubjectArea
+from .models import CaseEvent, AssessmentPolicy, CuratedEvent, DiagnosticRule, ServiceDependency, SubjectArea
 
 
 class CommunicationForm(StyledForm):
@@ -35,7 +35,7 @@ class RevisionForm(CommunicationForm):
 class OperationalActionForm(StyledForm):
     kind = forms.ChoiceField(choices=[(s, s.replace("_", " ").title()) for s in ("hypothesis", "decision", "operational_action", "mitigation", "recovery", "bridge_opened")])
     body = forms.CharField(max_length=10000, widget=forms.Textarea(attrs={"rows": 3}), label="Action or observation")
-    selected = forms.ModelMultipleChoiceField(queryset=AssessmentEvent.objects.none(), required=False, label="Supporting evidence")
+    selected = forms.ModelMultipleChoiceField(queryset=CaseEvent.objects.none(), required=False, label="Supporting evidence")
 
 
 class AttachmentForm(StyledForm):
@@ -51,13 +51,13 @@ class SmeForm(StyledForm):
     target = forms.ModelChoiceField(queryset=User.objects.filter(is_active=True), required=False, label="Named specialist")
     area = forms.ModelChoiceField(queryset=SubjectArea.objects.all(), required=False, label="Or subject area")
     reason = forms.CharField(max_length=5000, widget=forms.Textarea(attrs={"rows": 3}), label="Why is specialist help needed?")
-    selected = forms.ModelMultipleChoiceField(queryset=AssessmentEvent.objects.none(), required=False, label="Handoff evidence")
+    selected = forms.ModelMultipleChoiceField(queryset=CaseEvent.objects.none(), required=False, label="Handoff evidence")
     request_id = forms.UUIDField(initial=uuid.uuid4, widget=forms.HiddenInput)
     ack_seconds = forms.IntegerField(min_value=1, max_value=86400, initial=300, label="Acknowledgement window (seconds)")
 
 
 class CurateForm(StyledForm):
-    event = forms.ModelChoiceField(queryset=AssessmentEvent.objects.none(), label="Original event")
+    event = forms.ModelChoiceField(queryset=CaseEvent.objects.none(), label="Original event")
     section = forms.ChoiceField(choices=CuratedEvent._meta.get_field("section").choices)
     note = forms.CharField(max_length=5000, required=False, widget=forms.Textarea(attrs={"rows": 2}), label="Reviewer note")
     remove = forms.BooleanField(required=False, label="Remove this selection from the RCA")

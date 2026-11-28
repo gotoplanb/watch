@@ -18,19 +18,19 @@ def handler(event, context=None):
 
     action = event["action"]
     actor = event.get("actor") or SYSTEM_ACTOR
-    incident_id = event["incidentId"]
+    case_id = event["caseId"]
     reason = event.get("reason", "")
 
     if action == "ESCALATE":
-        incident = services.escalate(incident_id, actor=actor, reason=reason)
+        case = services.escalate(case_id, actor=actor, reason=reason)
     elif action == "RESOLVE":
-        incident = services.resolve(incident_id, actor=actor, reason=reason)
+        case = services.resolve(case_id, actor=actor, reason=reason)
     else:
         raise ValueError(f"unknown commit action: {action!r}")
 
     return {
         "committed": action,
-        "incidentId": incident_id,
-        "status": incident.status,
-        "tier": incident.current_tier,
+        "caseId": case_id,
+        "stage": case.stage,
+        "tier": case.current_tier,
     }

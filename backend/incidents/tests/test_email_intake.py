@@ -8,7 +8,7 @@ from django.test import Client
 from rest_framework.test import APIClient
 
 from incidents import communications, email_intake
-from incidents.models import Assessment, EmailRoute, EvidenceAttachment, OutboxMessage, ServiceDependency
+from incidents.models import Case, EmailRoute, EvidenceAttachment, OutboxMessage, ServiceDependency
 
 pytestmark = pytest.mark.django_db
 PNG = b"\x89PNG\r\n\x1a\nexample"
@@ -39,7 +39,7 @@ def receive(message):
 def test_unrouted_email_opens_an_unverified_signal():
     result = receive(mail())
     assert (result.outcome, result.reason) == ("signal", "new signal")
-    row = Assessment.objects.get()
+    row = Case.objects.get()
     assert (row.title, row.source, row.customer) == ("Card payments failing", "email", "")
     assert row.signal == "Since 9:40 every card payment fails."
     assert row.payload["email"]["from"] == "ops@customer.example"
@@ -53,7 +53,7 @@ def test_routes_scope_the_signal_and_an_exact_address_wins():
     EmailRoute.objects.create(sender="cfo@customer.example", customer="Customer A Finance")
     receive(mail())
     receive(mail(sender="cfo@customer.example", mid="<m2@customer.example>"))
-    customers = sorted(Assessment.objects.values_list("customer", flat=True))
+    customers = sorted(Case.objects.values_list("customer", flat=True))
     assert customers == ["Customer A", "Customer A Finance"]
     assert EmailRoute.objects.get(customer="Customer A").sender == "customer.example"
     assert str(EmailRoute.objects.get(customer="Customer A")) == "customer.example → Customer A / checkout"
@@ -71,11 +71,11 @@ def test_supplier_mail_fans_out_like_any_supplier_signal():
 def test_verified_sender_has_no_warning_and_repeat_is_deduped():
     message = mail(Authentication_Results="amazonses.com; spf=pass; dkim=pass; dmarc=pass")
     receive(message)
-    row = Assessment.objects.get()
+    row = Case.objects.get()
     assert not row.history.filter(kind="comment").exists()
     again = receive(message)
     assert (again.outcome, again.reason) == ("signal", "already received")
-    assert Assessment.objects.count() == 1
+    assert Case.objects.count() == 1
 
 
 def test_attachments_kept_or_skipped_with_reasons():
@@ -86,7 +86,7 @@ def test_attachments_kept_or_skipped_with_reasons():
     message.add_attachment(b"%PDF-1.4 example", maintype="application", subtype="pdf",
                            filename="report.pdf")
     receive(message)
-    row = Assessment.objects.get()
+    row = Case.objects.get()
     event = row.history.get(kind="comment")
     assert [a["filename"] for a in event.data["attachments"]] == ["screen.png", "report.pdf"]
     assert "tool.exe: Supported evidence" in event.body
@@ -110,7 +110,7 @@ def test_attachment_limit():
         message.add_attachment(PNG, maintype="image", subtype="png", filename=f"s{i}.png")
     receive(message)
     assert EvidenceAttachment.objects.count() == email_intake.MAX_ATTACHMENTS
-    assert "more than 8 attachments" in Assessment.objects.get().history.get(kind="comment").body
+    assert "more than 8 attachments" in Case.objects.get().history.get(kind="comment").body
 
 
 def test_html_only_mail_and_missing_id_and_subject():
@@ -139,7 +139,7 @@ def _reply(**headers):
 
 def test_reply_to_our_outbound_mail_threads_and_drops_the_quote():
     receive(mail())
-    row = Assessment.objects.get()
+    row = Case.objects.get()
     draft = communications.draft(row.pk, actor="t1a", subject="Investigating", body="We are on it.",
                                  recipients=["ops@customer.example"])
     communications.send(draft.pk, actor="t1a", expected_version=1)
@@ -157,14 +157,14 @@ def test_reply_to_our_outbound_mail_threads_and_drops_the_quote():
 
 def test_reply_threads_on_the_original_mail_an_earlier_reply_or_a_token():
     receive(mail())
-    row = Assessment.objects.get()
+    row = Case.objects.get()
     assert receive(_reply(References="<m1@customer.example>")).outcome == "reply"
     later = mail(subject="Re: Re: Card payments", mid="<r2@customer.example>",
                  In_Reply_To="<r1@customer.example>")
     assert receive(later).outcome == "reply"
     tokened = mail(subject=f"Update please [{row.number.lower()}]", mid="<r3@customer.example>")
     assert receive(tokened).reason == f"appended to {row.number}"
-    assert Assessment.objects.count() == 1
+    assert Case.objects.count() == 1
 
 
 def test_unknown_references_open_a_new_signal():
@@ -186,7 +186,7 @@ def test_automatic_and_own_mail_is_ignored(headers, sender, reason):
     result = receive(mail(sender=sender, **headers))
     assert result.outcome == "ignored"
     assert result.reason.startswith(reason)
-    assert not Assessment.objects.exists()
+    assert not Case.objects.exists()
 
 
 def test_bounce_report_and_missing_sender_are_ignored():
@@ -227,7 +227,7 @@ def test_endpoint_creates_and_reports(intake):
     created = _post(intake, bytes(mail()))
     assert created.status_code == 201
     body = created.json()
-    assert (body["outcome"], body["assessments"][0]["created"]) == ("signal", True)
+    assert (body["outcome"], body["cases"][0]["created"]) == ("signal", True)
     ignored = _post(intake, bytes(mail(Precedence="bulk", mid="<b@customer.example>")))
     assert (ignored.status_code, ignored.json()["outcome"]) == (200, "ignored")
 

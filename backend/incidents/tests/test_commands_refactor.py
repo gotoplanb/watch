@@ -94,4 +94,4 @@ def test_run_job_routes_by_kind(kind):
         auto.assert_called_once_with(7)
         execute.assert_not_called()
     else:
-        execute.assert_called_once_with(run.assessment, run.rule, run_id=run.pk)
+        execute.assert_called_once_with(run.case, run.rule, run_id=run.pk)

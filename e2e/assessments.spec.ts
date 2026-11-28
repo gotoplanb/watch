@@ -56,8 +56,8 @@ test("assessment journey: no issue stays separate; promotion preserves evidence"
   await page.waitForURL(u => /^\/ui\/incidents\/[a-f0-9-]+\/$/.test(u.pathname));
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await expect(page.getByText("Representative journey checked", { exact: true })).toBeVisible();
-  const ancestor = page.getByRole("link", { name: /^ASM-/ });
-  expect(await ancestor.getAttribute("href")).toBe(new URL(assessmentUrl).pathname);
+  // One case (ADR-069): the same page and history carry on; the incident clock starts here.
+  await expect(page.getByText(/^Incident since /)).toBeVisible();
   await page.getByLabel("Add to the history").fill("Post-promotion investigation continues in the same history.");
   await page.getByRole("button", { name: "Add note", exact: true }).click();
   await expect(page.getByText("Post-promotion investigation continues in the same history.", { exact: true })).toBeVisible();

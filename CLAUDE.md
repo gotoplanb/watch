@@ -43,8 +43,12 @@ Audit of *design* decisions lives in this GitHub-issue→ADR trail (the runtime 
 boundary is AWS — see ADR-004).
 
 ## Architecture invariants (don't violate without a new ADR)
+- **ADR-069 — one case:** an occurrence is one `Case` row whose `stage` moves assessing →
+  incident → review → closed (one number, `CASE-0042`, one append-only `CaseEvent` history).
+  Promotion is a stage change, never a new record. Review is chosen (T2+ marks it; reaching T3
+  marks it, only T3 clears). `/api/cases/` is the API. Breaking changes are fine pre-1.0.
 - **ADR-001 / 007 / 010 — escalation engine:** one Step Functions Standard execution
-  per incident; **ASL orchestrates, Python decides.** Every transition is idempotent
+  per case at the incident stage; **ASL orchestrates, Python decides.** Every transition is idempotent
   ("act if still applicable", never blind act) — `incidents/services.py` is the single
   decision implementation called by both the API and the Lambdas. In the **real engine**
   the **commit Lambda is the sole writer** of Transitions (actor flows via
@@ -52,22 +56,23 @@ boundary is AWS — see ADR-004).
   `SendTaskSuccess`. Locally the Lambdas run via `run_lambda_shim` (host) +
   `sfn_register` against Step Functions Local; `ESCALATION_LOCAL_MODE=1` short-circuits
   to direct `services` calls for hermetic tests and the simple `make dev` loop.
-- **ADR-007 — lifecycle:** state is orthogonal `status` (OPEN/RESOLVED) × `current_tier`
-  (T1/T2/T3) + `acknowledged_at`. One tier = one `waitForTaskToken`; the token is
+- **ADR-007 — lifecycle:** while a case is an incident its state is `current_tier`
+  (T1/T2/T3) + `acknowledged_at`; `Transition` rows record OPEN/RESOLVED (`case.engine_status`).
+  `services.act()` is the one implementation of ack/escalate/resolve for API, UI and MCP. One tier = one `waitForTaskToken`; the token is
   consumed **exactly once per tier**. **ACK does not consume the token and does not stop
   the SLA clock.** RESOLVE/ESCALATE go through `SendTaskSuccess(outcome=…)`; RESOLVE
   routes to `Succeed` (no zombie timer). One outstanding token ⇒ single
   `current_task_token` field; the API never trusts a client token (looks up current,
   rejects on tier mismatch → 409).
   - ASL gotcha: `waitForTaskToken` tasks **must set `ResultPath`** (`$.decision`) or the
-    task output replaces state and wipes `incidentId` for later tiers.
+    task output replaces state and wipes `caseId` for later tiers.
 - **ADR-008 — auth:** Django **session auth** (cookies in Valkey), tiers as Django
   Groups. Authz for ack/escalate/resolve = the incident's `current_tier` role **or
   higher** (`incidents/permissions.py`). Webhook intake is machine-to-machine (shared
   secret), separate from human sessions.
 - **ADR-009 — intake idempotency:** dedupe key = source event id else
   `sha256(normalize(payload))`; enforced by the **partial unique index**
-  `UNIQUE(dedupe_key) WHERE status=OPEN` + `ON CONFLICT DO NOTHING`. Retry while OPEN =
+  `UNIQUE(dedupe_key) WHERE stage IN (assessing, incident)` + `ON CONFLICT DO NOTHING`. Retry while open =
   no-op; re-fire after RESOLVED = new incident.
 - **ADR-003 — flags:** all evaluation behind `flags.is_enabled(name, default)`; never
   read a provider directly. Test both branches of every flag.
@@ -110,7 +115,7 @@ can't reach PyPI, so `make dev` is the working loop.
   Django Lambdas yet (RustPython, no network). After bumping `EMULATOR_VERSION`, rerun the probe.
 - **Verify with `wt` first (ADR-056).** `cli/` is a stdlib-only CLI over `/api/` that acts as any
   seeded user: `make cli-install && make cli-keys`, then e.g. `wt intake "…"`,
-  `wt --as t1a escalate INC-0042 --expect T1`, `wt --as t2a wait INC-0042 --tier T3`. Prefer it to
+  `wt --as t1a escalate CASE-0042 --expect T1`, `wt --as t2a wait CASE-0042 --tier T3`. Prefer it to
   raw `curl` or Playwright for state checks. Build order: **API → `wt` → MCP → browser** (ADR-068: 100% of a case's life cycle must be doable over MCP alone, human and AI together; a contract test enforces it). A
   feature `wt` can't drive is an API gap to fix on the server, not something to script around.
   `wt` is also how people learn Watch (#63): when behavior changes, update the affected command's

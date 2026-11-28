@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from incidents import adapters
-from incidents.models import Assessment, EvidenceCapture, MaintenanceWindow, StatusPage
+from incidents.models import Case, EvidenceCapture, MaintenanceWindow, StatusPage
 
 pytestmark = pytest.mark.django_db
 SECRET = "adapter-secret"
@@ -31,7 +31,7 @@ def test_uptimerobot_down_then_up_is_one_assessment(client):
     url = "/api/signals/uptimerobot?supplier=&customer=A&service=checkout"
     down = client.post(url, robot("1"), format="json", HTTP_X_WATCH_WEBHOOK_SECRET=SECRET)
     assert (down.status_code, down.json()["outcome"]) == (201, "created")
-    row = Assessment.objects.get()
+    row = Case.objects.get()
     assert (row.title, row.correlation_key, row.customer) == ("Square API is Down", "monitor-778", "A")
     up = client.post(url, robot("2", alertDateTime="1794835305"), format="json",
                      HTTP_X_WATCH_WEBHOOK_SECRET=SECRET)
@@ -69,7 +69,7 @@ def test_alertmanager_one_signal_per_alert_and_resolution(client):
     reply = client.post("/api/signals/alertmanager", body, format="json",
                         HTTP_AUTHORIZATION=f"Bearer {SECRET}")
     assert reply.status_code == 201
-    row = Assessment.objects.get()  # same customer/service: the second alert attaches (ADR-060)
+    row = Case.objects.get()  # same customer/service: the second alert attaches (ADR-060)
     assert row.title == "CheckoutErrors: 5xx above 2%"
     assert row.history.filter(kind="related_signal").exists()
     resolved = client.post("/api/signals/alertmanager", {"alerts": [alert("resolved")]},
@@ -106,7 +106,7 @@ def test_statuspage_incident_cites_its_page_and_resolves(client, square):
     url = f"/api/signals/statuspage/{square.webhook_token}"
     opened = client.post(url, incident(), format="json")
     assert opened.status_code == 201
-    row = Assessment.objects.get()
+    row = Case.objects.get()
     assert (row.supplier, row.correlation_key) == ("Square", "statuspage-incident-inc9")
     assert row.signal == "[investigating] We're investigating."
     assert EvidenceCapture.objects.get().url == "https://status.square.example/incidents/inc9"
@@ -119,7 +119,7 @@ def test_statuspage_component_update(client, square):
                                  "new_status": "major_outage"},
             "component": {"id": "c1", "name": "Payments API"}}
     reply = client.post(f"/api/signals/statuspage/{square.webhook_token}", body, format="json")
-    assert Assessment.objects.get().title == "Square: Payments API is major outage"
+    assert Case.objects.get().title == "Square: Payments API is major outage"
     assert reply.status_code == 201
     back = {**body, "component_update": {**body["component_update"], "id": "cu2", "new_status": "operational"}}
     assert client.post(f"/api/signals/statuspage/{square.webhook_token}", back,
@@ -140,7 +140,7 @@ def test_statuspage_scheduled_maintenance_becomes_a_window(client, square):
     window.refresh_from_db()
     assert MaintenanceWindow.objects.count() == 1
     assert window.ends_at == window.starts_at  # completed before it was due to start
-    assert not Assessment.objects.exists()
+    assert not Case.objects.exists()
 
 
 def test_statuspage_refusals(client, square):

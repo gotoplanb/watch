@@ -49,7 +49,7 @@ def events_json(rows) -> list[dict]:
 
 def communication_json(c: Communication, revisions=False) -> dict:
     current = c.current
-    out = {"id": str(c.id), "assessment": c.assessment.number, "purpose": c.purpose,
+    out = {"id": str(c.id), "case": c.case.number, "purpose": c.purpose,
            "state": c.state, "revision": c.revision, "auto_send": c.auto_send,
            "subject": current.subject, "recipients": current.recipients,
            "review_deadline": _iso(c.review_deadline), "sla_deadline": _iso(c.sla_deadline),
@@ -65,7 +65,7 @@ def communication_json(c: Communication, revisions=False) -> dict:
 
 
 def engagement_json(e: SmeEngagement) -> dict:
-    return {"id": str(e.id), "assessment": e.assessment.number, "state": e.state,
+    return {"id": str(e.id), "case": e.case.number, "state": e.state,
             "target": e.target.username if e.target else None,
             "area": e.area.name if e.area else None, "requested_by": e.requested_by.username,
             "reason": e.reason, "evidence": [ev.pk for ev in e.evidence.all()],
@@ -76,7 +76,7 @@ def engagement_json(e: SmeEngagement) -> dict:
 
 
 def remediation_json(t: RemediationTask) -> dict:
-    return {"id": str(t.id), "assessment": t.assessment.number, "title": t.title,
+    return {"id": str(t.id), "case": t.case.number, "title": t.title,
             "owner": t.owner.username, "due_date": _iso(t.due_date), "state": t.state,
             "verification": t.verification, "completed_at": _iso(t.completed_at)}
 
@@ -85,7 +85,7 @@ def rca_json(row) -> dict:
     projection = getattr(row, "rca_projection", None)
     fields = ("summary", "impact", "root_cause", "contributing_factors", "detection_gaps", "state")
     return {
-        "assessment": row.number,
+        "case": row.number,
         **({name: getattr(projection, name) for name in fields} if projection else {"state": None}),
         "selections": [{"event": s.event_id, "section": s.section, "note": s.note}
                        for s in (projection.selections.order_by("event__occurred_at")
@@ -174,8 +174,7 @@ def run_action(request, row, name):
     def act():
         WORKSPACE_ACTIONS[name](request, row.pk, row, form.cleaned_data, request.user.username)
         row.refresh_from_db()
-        return Response({"assessment": row.number, "status": row.status,
-                         "incident": row.incident.number if row.incident_id else None,
+        return Response({"case": row.number, "stage": row.stage, "assessment_status": row.assessment_status,
                          "events": events_json(row.history.filter(pk__gt=before).order_by("pk"))})
 
     return _guarded(act)
@@ -185,7 +184,7 @@ def run_action(request, row, name):
 
 @api_view(["GET"])
 def communication_detail(request, pk):
-    row = get_object_or_404(Communication.objects.select_related("assessment"), pk=pk)
+    row = get_object_or_404(Communication.objects.select_related("case"), pk=pk)
     return Response(communication_json(row, revisions=True))
 
 
@@ -209,16 +208,16 @@ def _apply_communication(request, row, name):
 @api_view(["POST"])
 def communication_action(request, pk, name):
     """edit (new revision) / send / suppress, each pinned to `expected_version`."""
-    row = get_object_or_404(Communication.objects.select_related("assessment"), pk=pk)
+    row = get_object_or_404(Communication.objects.select_related("case"), pk=pk)
     if name not in COMMUNICATION_ACTIONS:
         return _error("Choose edit, send, or suppress.", status.HTTP_400_BAD_REQUEST)
-    if not _can_manage_case(request.user, row.assessment):
+    if not _can_manage_case(request.user, row.case):
         return _error("Incident tier permissions are required to send, edit, or suppress this "
                       "communication.", status.HTTP_403_FORBIDDEN)
 
     def act():
         with transaction.atomic():
-            operations.lock_case(row.assessment_id, request.user)
+            operations.lock_case(row.case_id, request.user)
             failure = _apply_communication(request, row, name)
         if failure is not None:
             return failure
@@ -272,9 +271,9 @@ def subject_areas(request):
 
 @api_view(["GET"])
 def outbox(request):
-    receipts = OutboxMessage.objects.select_related("revision", "communication__assessment")
+    receipts = OutboxMessage.objects.select_related("revision", "communication__case")
     return Response([{"id": str(r.id), "communication": str(r.communication_id),
-                      "assessment": r.communication.assessment.number,
+                      "case": r.communication.case.number,
                       "subject": r.revision.subject, "recipients": r.revision.recipients,
                       "version": r.revision.version, "delivered_at": _iso(r.delivered_at)}
                      for r in receipts.order_by("-delivered_at")[:100]])

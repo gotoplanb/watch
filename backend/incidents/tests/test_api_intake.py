@@ -3,7 +3,7 @@ create/dedupe, and validation — hermetic via APIClient."""
 import pytest
 from rest_framework.test import APIClient
 
-from incidents.models import Incident
+from incidents.tests.factories import incidents
 
 SECRET = "test-secret"  # config.settings_test INTAKE_WEBHOOK_SECRET
 
@@ -28,7 +28,7 @@ def test_webhook_creates_then_dedupes(client):
     again = _post(client, {**body, "title": "retry"})
     assert again.status_code == 200
     assert again.json()["created"] is False
-    assert Incident.objects.count() == 1
+    assert incidents().count() == 1
 
 
 def test_webhook_rejects_bad_secret(client):

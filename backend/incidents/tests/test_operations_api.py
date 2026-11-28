@@ -39,29 +39,29 @@ def row():
 
 
 def _act(client, row, action, data=None, fmt="json"):
-    return client.post(f"/api/assessments/{row.number}/actions/{action}/", data or {}, format=fmt)
+    return client.post(f"/api/cases/{row.number}/actions/{action}/", data or {}, format=fmt)
 
 
 # --- create + history --------------------------------------------------------------------------
 
 def test_responder_creates_an_owned_assessment(t1):
-    reply = _as(t1).post("/api/assessments/", {"title": "Checkout errors", "signal": "5xx up"},
+    reply = _as(t1).post("/api/cases/", {"title": "Checkout errors", "signal": "5xx up"},
                          format="json")
     assert reply.status_code == 201
-    created = assessments.Assessment.objects.get(number=reply.json()["number"])
+    created = assessments.Case.objects.get(number=reply.json()["number"])
     assert (created.assignee, created.source) == (t1, "operator")
 
 
 def test_create_needs_a_tier_and_valid_fields(t1):
-    assert _as(_user("nobody")).post("/api/assessments/", {}, format="json").status_code == 403
-    bad = _as(t1).post("/api/assessments/", {"title": "x"}, format="json")
+    assert _as(_user("nobody")).post("/api/cases/", {}, format="json").status_code == 403
+    bad = _as(t1).post("/api/cases/", {"title": "x"}, format="json")
     assert bad.status_code == 400
     assert "signal" in bad.json()["errors"]
 
 
 def test_history_carries_actor_names(row, t1):
     _act(_as(t1), row, "comment", {"body": "looking"})
-    history = _as(t1).get(f"/api/assessments/{row.number}/history/").json()
+    history = _as(t1).get(f"/api/cases/{row.number}/history/").json()
     assert history[-1]["kind"] == "comment"
     assert history[-1]["actor_name"] == "t1a"
 
@@ -74,7 +74,7 @@ def test_action_returns_only_the_new_events(row, t1):
     assert reply.status_code == 200
     body = reply.json()
     assert [e["kind"] for e in body["events"]] == ["evidence_added"]
-    assert (body["assessment"], body["incident"]) == (row.number, None)
+    assert (body["case"], body["stage"]) == (row.number, "assessing")
 
 
 def test_unknown_forbidden_and_invalid_actions(row, t1):
@@ -118,7 +118,7 @@ def test_promote_then_engage_by_username(row, t1, django_capture_on_commit_callb
         promote(row, t1)
     reply = _act(_as(t1), row, "engage", {"target": "t3a", "reason": "need help"})
     assert reply.status_code == 200, reply.json()
-    engagements = _as(t1).get(f"/api/assessments/{row.number}/engagements/").json()
+    engagements = _as(t1).get(f"/api/cases/{row.number}/engagements/").json()
     assert engagements[0]["target"] == "t3a"
     gid = engagements[0]["id"]
     assert _as(t1).post(f"/api/engagements/{gid}/respond/", {"action": "ack"},
@@ -146,7 +146,7 @@ def mail(row):
 
 def test_communication_edit_send_and_stale_version(row, t1, mail):
     client = _as(t1)
-    listed = client.get(f"/api/assessments/{row.number}/communications/").json()
+    listed = client.get(f"/api/cases/{row.number}/communications/").json()
     assert listed[0]["id"] == str(mail.pk)
     edited = client.post(f"/api/communications/{mail.pk}/edit/", {
         "subject": "Update 2", "body": "Rolled back.", "recipients": "ops@example.test",
@@ -185,17 +185,17 @@ def test_rca_curation_and_remediation(row, t1, django_capture_on_commit_callback
     with django_capture_on_commit_callbacks(execute=True):
         promote(row, t1)
     client = _as(t1)
-    assert client.get(f"/api/assessments/{row.number}/rca/").json()["state"] is None
+    assert client.get(f"/api/cases/{row.number}/rca/").json()["state"] is None
     event = row.history.get(kind="evidence_added")
     assert _act(client, row, "curate", {"event": event.pk, "section": "root_cause"}).status_code == 200
     assert _act(client, row, "rca", {"summary": "s", "root_cause": "r",
                                      "state": "draft"}).status_code == 200
-    rca = client.get(f"/api/assessments/{row.number}/rca/").json()
+    rca = client.get(f"/api/cases/{row.number}/rca/").json()
     assert rca["selections"] == [{"event": event.pk, "section": "root_cause", "note": ""}]
     assert "# RCA" in rca["markdown"]
     assert _act(client, row, "remediation", {"title": "Canary", "owner": "t2a",
                                              "due_date": "2026-12-01"}).status_code == 200
-    task = client.get(f"/api/assessments/{row.number}/remediations/").json()[0]
+    task = client.get(f"/api/cases/{row.number}/remediations/").json()[0]
     assert task["owner"] == "t2a"
     done = _as(t2).post(f"/api/remediations/{task['id']}/",
                         {"state": "done", "verification": "verified"}, format="json")
@@ -228,12 +228,12 @@ def test_reference_lists_and_reports(t1):
 
 
 def test_workspace_api_requires_authentication(row):
-    assert APIClient().get(f"/api/assessments/{row.number}/rca/").status_code == 403
+    assert APIClient().get(f"/api/cases/{row.number}/rca/").status_code == 403
 
 
 def test_email_defaults_to_the_drafted_text(row, t1):
     reply = _act(_as(t1), row, "email", {"recipients": "ops@example.test"})
     assert reply.status_code == 200, reply.json()
     subject, _ = communications.draft_text(row)
-    assert _as(t1).get(f"/api/assessments/{row.number}/communications/").json()[0]["subject"] == \
+    assert _as(t1).get(f"/api/cases/{row.number}/communications/").json()[0]["subject"] == \
         subject

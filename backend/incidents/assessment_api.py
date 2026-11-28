@@ -10,11 +10,12 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import adapters, assessments, automation, email_intake, heartbeats, operations_api
+from . import adapters, assessments, automation, email_intake, heartbeats, operations_api, services
 from .assessment_forms import SignalForm
 from .api_common import NumberLookupMixin, filtered
-from .models import Assessment, MaintenanceWindow, MonitoredSource, StatusPage
-from .permissions import user_tier_rank
+from .models import OPEN_STAGES, Case, MaintenanceWindow, MonitoredSource, StatusPage
+from .permissions import can_act_on, user_tier_rank
+from .serializers import ActionSerializer, CaseSerializer, ReviewSerializer
 
 
 def _secret_denied(request):
@@ -35,7 +36,7 @@ def routed_response(rows, **extra):
     else:
         outcome = "nothing open"  # a recovery for a condition no assessment is working
     return Response({"outcome": outcome, **extra,
-                     "assessments": [{**AssessmentSerializer(routed[0]).data, "created": routed[1],
+                     "cases": [{**CaseSerializer(routed[0]).data, "created": routed[1],
                                       "how": routed.how} for routed in rows]},
                     status=201 if outcome == "created" else 200)
 
@@ -62,29 +63,69 @@ class SignalSerializer(serializers.Serializer):
         return value
 
 
-class AssessmentSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Assessment
-        fields = ["id", "number", "title", "source", "signal", "customer", "service", "supplier",
-                  "status", "verdict", "confidence", "conclusion", "signal_at", "created_at",
-                  "closed_at", "promoted_at", "incident", "assignee", "severity", "impact", "automation_state", "automation_policy"]
-        read_only_fields = fields
+class CaseViewSet(NumberLookupMixin, viewsets.ReadOnlyModelViewSet):
+    """`/api/cases/`: every case at every stage (ADR-069), addressed by CASE-#### or id. The
+    incident actions (ack/escalate/resolve) are tier-guarded (ADR-008) with an optimistic
+    expected-tier check (ADR-007); everything else goes through the workspace actions."""
 
-
-class AssessmentViewSet(NumberLookupMixin, viewsets.ReadOnlyModelViewSet):
-    queryset = Assessment.objects.select_related("incident", "assignee").order_by("-created_at")
-    serializer_class = AssessmentSerializer
+    queryset = Case.objects.select_related("assignee").prefetch_related("transitions").order_by("-created_at")
+    serializer_class = CaseSerializer
 
     def get_queryset(self):
         qs = super().get_queryset()
         if self.action == "list":
-            qs = filtered(qs, self.request.query_params, ("status",))
+            params = self.request.query_params.copy()
+            if params.get("stage", "").lower() == "open":  # assessing or an open incident
+                qs = qs.filter(stage__in=OPEN_STAGES)
+                params.pop("stage")
+            qs = filtered(qs, params, ("stage", "current_tier", "assessment_status", "outcome"))
         return qs
 
+    def _act(self, request, name):
+        case = self.get_object()
+        data = ActionSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        if not can_act_on(request.user, case):
+            return Response({"detail": "You must hold the case's current tier role or higher to act on it."},
+                            status=status.HTTP_403_FORBIDDEN)
+        try:
+            case = services.act(case, name, actor=str(request.user.pk), reason=data.validated_data["reason"],
+                                expected_tier=data.validated_data.get("expected_tier"))
+        except services.ActionError as exc:
+            return Response({"detail": str(exc)}, status=exc.status)
+        return Response(CaseSerializer(case).data)
+
+    @action(detail=True, methods=["post"])
+    def ack(self, request, pk=None):
+        return self._act(request, "ack")
+
+    @action(detail=True, methods=["post"])
+    def escalate(self, request, pk=None):
+        return self._act(request, "escalate")
+
+    @action(detail=True, methods=["post"])
+    def resolve(self, request, pk=None):
+        return self._act(request, "resolve")
+
+    @action(detail=True, methods=["post"])
+    def review(self, request, pk=None):
+        """Mark or clear the case for review (ADR-069 §4): `{"needed": true, "reason": "…"}`."""
+        case = self.get_object()
+        data = ReviewSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        try:
+            case = services.set_review(case.pk, user=request.user, needed=data.validated_data["needed"],
+                                       reason=data.validated_data["reason"])
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response(CaseSerializer(case).data)
+
     def create(self, request):
-        """A responder opens an assessment by hand, as /ui/assessments/new/ does (owned by them)."""
+        """A responder opens a case by hand, as /ui/assessments/new/ does (owned by them)."""
         if user_tier_rank(request.user) < 0:
-            return Response({"detail": "A responder role is required to create assessments."},
+            return Response({"detail": "A responder role is required to open cases."},
                             status=status.HTTP_403_FORBIDDEN)
         data = {"source": "operator", "source_event_id": str(uuid.uuid4()), **request.data}
         form = SignalForm(data)
@@ -96,7 +137,7 @@ class AssessmentViewSet(NumberLookupMixin, viewsets.ReadOnlyModelViewSet):
                                                   assignee=request.user)
         if created:
             automation.schedule(assessment)
-        return Response({**AssessmentSerializer(assessment).data, "created": created},
+        return Response({**CaseSerializer(assessment).data, "created": created},
                         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
     @action(detail=True, methods=["get"])
@@ -145,7 +186,7 @@ class AssessmentIntakeView(APIView):
         assessment, created = assessments.receive(**data)
         if created:
             automation.schedule(assessment)
-        return Response({**AssessmentSerializer(assessment).data, "created": created},
+        return Response({**CaseSerializer(assessment).data, "created": created},
                         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
@@ -188,7 +229,7 @@ class EmailIntakeView(APIView):
         created = any(c for _, c in result.assessments)
         return Response({
             "outcome": result.outcome, "reason": result.reason,
-            "assessments": [{**AssessmentSerializer(row).data, "created": c} for row, c in result.assessments],
+            "cases": [{**CaseSerializer(row).data, "created": c} for row, c in result.assessments],
         }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 

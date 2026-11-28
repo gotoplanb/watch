@@ -2,7 +2,8 @@
 import pytest
 from django.contrib.auth.models import Group, User
 
-from incidents.models import Incident, Tier
+from incidents.models import Tier
+from incidents.tests.factories import make_incident
 from incidents.permissions import can_act_on
 
 
@@ -15,7 +16,7 @@ def _user(*tiers):
 
 
 def _incident(tier):
-    return Incident.objects.create(source="s", payload={}, title="t", dedupe_key="k",
+    return make_incident(source="s", payload={}, title="t", dedupe_key="k",
                                    current_tier=tier)
 
 

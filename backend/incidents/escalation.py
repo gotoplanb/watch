@@ -3,7 +3,7 @@ Step Functions client wrapper (ADR-001 / ADR-007).
 
 ASL orchestrates and owns timing; Python decides. This module is the app-tier side
 of the contract:
-  - start_escalation(): one Standard execution per incident at creation.
+  - start_escalation(): one Standard execution per case when it reaches the incident stage.
   - send_outcome(): consume the current tier's task token with an outcome
     (ESCALATE / RESOLVE). ACK does NOT come here — ack is Postgres-only and never
     consumes the token (ADR-007).
@@ -36,24 +36,24 @@ def _client(endpoint_url: str | None = None):
     return boto3.client("stepfunctions", **kwargs)
 
 
-def start_escalation(incident) -> str:
-    """Start the per-incident execution. Returns the execution ARN (or a local stub)."""
-    payload = {"incidentId": str(incident.id), "tier": incident.current_tier}
+def start_escalation(case) -> str:
+    """Start the per-case execution. Returns the execution ARN (or a local stub)."""
+    payload = {"caseId": str(case.id), "tier": case.current_tier}
     if settings.ESCALATION_LOCAL_MODE or not settings.ESCALATION_STATE_MACHINE_ARN:
-        arn = f"local:execution:{incident.id}"
-        logger.info("escalation.start (local) incident=%s arn=%s", incident.id, arn)
+        arn = f"local:execution:{case.id}"
+        logger.info("escalation.start (local) case=%s arn=%s", case.id, arn)
         return arn
     resp = _client().start_execution(
         stateMachineArn=settings.ESCALATION_STATE_MACHINE_ARN,
-        name=f"incident-{incident.id}",
+        name=f"case-{case.id}",
         input=json.dumps(payload),
     )
     return resp["executionArn"]
 
 
-def send_outcome(incident, outcome: str, actor: str = "", reason: str = "") -> None:
+def send_outcome(case, outcome: str, actor: str = "", reason: str = "") -> None:
     """
-    Advance the incident's current tier via SendTaskSuccess, carrying the outcome
+    Advance the case's current tier via SendTaskSuccess, carrying the outcome
     (ESCALATE / RESOLVE), the acting user, and their stated reason. The commit Lambda then
     writes the Transition with that actor + reason (ADR-001/007) — the API itself writes no
     state here. (The Lambda already consumed `reason`; only this hop used to drop it — ADR-041.)
@@ -61,10 +61,10 @@ def send_outcome(incident, outcome: str, actor: str = "", reason: str = "") -> N
     Idempotent: a SendTaskSuccess on an already-consumed token raises TaskDoesNotExist,
     which we treat as a no-op (ADR-007).
     """
-    token = incident.current_task_token
+    token = case.current_task_token
     if settings.ESCALATION_LOCAL_MODE or not token:
         logger.info(
-            "escalation.send_outcome (local) incident=%s outcome=%s", incident.id, outcome
+            "escalation.send_outcome (local) case=%s outcome=%s", case.id, outcome
         )
         return
     client = _client()
@@ -74,4 +74,4 @@ def send_outcome(incident, outcome: str, actor: str = "", reason: str = "") -> N
             output=json.dumps({"outcome": outcome, "actor": actor, "reason": reason}),
         )
     except client.exceptions.TaskDoesNotExist:
-        logger.warning("escalation.send_outcome token already consumed incident=%s", incident.id)
+        logger.warning("escalation.send_outcome token already consumed case=%s", case.id)

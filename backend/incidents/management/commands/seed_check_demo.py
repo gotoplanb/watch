@@ -112,8 +112,8 @@ class Command(BaseCommand):
         if not check or not check.verdict.startswith("errors_found"):
             raise CommandError("no error spans surfaced — Tempo may still be ingesting; re-run.")
 
-        from incidents.models import Incident
-        incident = Incident.objects.filter(dedupe_key=f"check:session:{session_id}").order_by(
+        from incidents.models import Case
+        incident = Case.objects.filter(dedupe_key=f"check:session:{session_id}").order_by(
             "-created_at").first()
         if incident is None:
             self.stdout.write(self.style.WARNING(
@@ -121,9 +121,9 @@ class Command(BaseCommand):
             return
         decision = incident.triage_decisions.first()
         if decision:
-            summary = (f"{incident.number}: {incident.status}/{incident.current_tier} — triage "
+            summary = (f"{incident.number}: {incident.stage}/{incident.current_tier} — triage "
                        f"{decision.verdict} ({decision.responsibility}/{decision.fault_domain}) → "
                        f"{decision.disposition} [{decision.mode}]")
         else:
-            summary = f"{incident.number}: {incident.status} — no triage decision recorded"
+            summary = f"{incident.number}: {incident.stage} — no triage decision recorded"
         self.stdout.write(self.style.SUCCESS(summary))

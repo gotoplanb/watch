@@ -4,12 +4,12 @@ from unittest.mock import Mock, patch
 
 import pytest
 from django.contrib.auth.models import Group, User
-from django.db import IntegrityError
 from django.test import Client
 from django.utils import timezone
 
 from incidents import assessments, cadence, communications, services
-from incidents.models import Assessment, Incident, OperationsHeartbeat, SmeEngagement, WebhookDelivery, WebhookSubscription
+from incidents.tests.factories import incidents
+from incidents.models import Case, OperationsHeartbeat, SmeEngagement, WebhookDelivery, WebhookSubscription
 
 pytestmark = pytest.mark.django_db
 
@@ -40,9 +40,9 @@ def test_promotion_emits_created_once_before_later_lifecycle_events(case, operat
         services.escalate(incident.pk, actor=str(operator.pk), reason="Higher tier needed")
         services.resolve(incident.pk, actor=str(operator.pk), reason="Recovery verified")
     deliveries = list(WebhookDelivery.objects.order_by("created_at", "pk"))
-    assert [row.event_type for row in deliveries] == ["incident.created", "incident.escalated", "incident.resolved"]
+    assert [row.event_type for row in deliveries] == ["case.promoted", "case.escalated", "case.resolved"]
     assert deliveries[0].payload["data"] == {
-        "incident_id": str(incident.pk), "number": incident.number, "title": incident.title, "source": incident.source,
+        "case_id": str(incident.pk), "number": incident.number, "title": incident.title, "source": incident.source,
     }
     assert post.call_count == 3
 
@@ -81,7 +81,7 @@ def test_failed_engine_start_is_logged_once_and_retries_back_off(case, django_ca
         assert start.call_count == 1
     case.refresh_from_db()
     assert case.engine_start_retry_at is None
-    assert case.incident.escalation_execution_arn == "local:recovered"
+    assert case.escalation_execution_arn == "local:recovered"
     assert case.history.get(kind="escalation_started").data["attempts"] == 8
 
 
@@ -90,7 +90,7 @@ def test_existing_failure_history_is_not_duplicated_after_upgrade(case, django_c
         with django_capture_on_commit_callbacks(execute=True):
             assessments.promote(case.pk, actor="system:test", reason="Confirmed impact")
         # A pre-migration assessment has failure history and the new fields' defaults.
-        Assessment.objects.filter(pk=case.pk).update(engine_start_failures=0, engine_start_retry_at=None)
+        Case.objects.filter(pk=case.pk).update(engine_start_failures=0, engine_start_retry_at=None)
         assessments.start_engine(case.pk)
     assert case.history.filter(kind="escalation_start_failed").count() == 1
 
@@ -100,8 +100,8 @@ def test_bad_communication_does_not_block_other_deadlines(case, operator, django
         incident, _ = assessments.promote(case.pk, actor=str(operator.pk), reason="Confirmed impact")
     message = communications.draft(case.pk, actor="system:test", subject="Example update", body="Synthetic update", recipients=["ops@example.test"], auto_send=True)
     type(message).objects.filter(pk=message.pk).update(review_deadline=timezone.now() - timedelta(seconds=1))
-    Incident.objects.filter(pk=incident.pk).update(sla_deadline_at=timezone.now() - timedelta(seconds=1))
-    handoff = SmeEngagement.objects.create(assessment=case, requested_by=operator, target=operator, reason="Inspect example", ack_deadline=timezone.now() - timedelta(seconds=1))
+    incidents().filter(pk=incident.pk).update(sla_deadline_at=timezone.now() - timedelta(seconds=1))
+    handoff = SmeEngagement.objects.create(case=case, requested_by=operator, target=operator, reason="Inspect example", ack_deadline=timezone.now() - timedelta(seconds=1))
     settings.WATCH_DELIVERY_MODE = "unconfigured"
     with django_capture_on_commit_callbacks(execute=True):
         counts = cadence.tick()
@@ -121,8 +121,8 @@ def test_failed_item_rolls_back_before_next_item_in_the_same_batch(case):
     counts = {"errors": 0, "changed": 0}
     def action(pk):
         if pk == case.pk:
-            Assessment.objects.create(pk=case.pk, number=case.number, dedupe_key=case.dedupe_key)
-        Assessment.objects.filter(pk=pk).update(impact="low")
+            Case.objects.create(pk=case.pk, number=case.number, dedupe_key=case.dedupe_key)
+        Case.objects.filter(pk=pk).update(impact="low")
         return True
     cadence._sweep([case.pk, other.pk], action, counts, "changed")
     case.refresh_from_db(); other.refresh_from_db()
@@ -143,9 +143,10 @@ def test_lifecycle_actor_identity_survives_rename_and_resolves_at_display(case, 
     page = client.get(f"/ui/assessments/{case.pk}/").content.decode()
     assert "Lifecycle transition · renamed-operator" in page
     legacy_body = client.get(f"/ui/incidents/{incident.pk}/body/").content.decode()
-    assert "Lifecycle transition · renamed-operator" in legacy_body
+    assert "renamed-operator" in legacy_body
     timeline = services.timeline(incident)
-    assert next(item["obj"] for item in timeline if item["obj"].pk == event.pk).actor_label == "renamed-operator"
+    transition = next(item["obj"] for item in timeline if item["kind"] == "transition")
+    assert transition.actor_label == "renamed-operator"
     assert "renamed-operator" in services.rca_markdown(incident)
     event.refresh_from_db()
     assert event.actor == str(operator.pk)

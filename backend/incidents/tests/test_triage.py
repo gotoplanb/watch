@@ -6,11 +6,11 @@ the loop's behavior end to end."""
 import pytest
 
 from incidents import checks as checks_svc
+from incidents.tests.factories import incidents, make_incident
 from incidents import flags, modes, trace_store, triage, triage_ai
 from incidents.models import (
     CheckSubjectKind,
     ErrorSpan,
-    Incident,
     LinkKind,
     OperatingMode,
     RecordLink,
@@ -67,7 +67,7 @@ def test_bridge_flag_off_opens_nothing():
     _bridge_flag(False)
     check = _run_check([CODE_FAULT_SPAN])
     assert check.verdict == "errors_found:1"
-    assert Incident.objects.count() == 0
+    assert incidents().count() == 0
 
 
 @pytest.mark.django_db
@@ -75,7 +75,7 @@ def test_clean_check_never_bridges():
     _bridge_flag(True)
     check = _run_check([])
     assert check.verdict == "clean"
-    assert Incident.objects.count() == 0
+    assert incidents().count() == 0
 
 
 @pytest.mark.django_db
@@ -86,7 +86,7 @@ def test_indeterminate_check_never_bridges():
     checks_svc.run_session_check(check)
     check.refresh_from_db()
     assert check.verdict == "no_subject"
-    assert Incident.objects.count() == 0
+    assert incidents().count() == 0
 
 
 @pytest.mark.django_db
@@ -104,14 +104,14 @@ def test_bridge_check_ignores_non_error_verdicts():
 def test_matrix_classifies_internal_software_advisory_in_highway():
     _bridge_flag(True)
     check = _run_check([CODE_FAULT_SPAN])  # our 500 → internal/software, REAL, deterministic
-    incident = Incident.objects.get()
+    incident = incidents().get()
     assert incident.source == "check"
     assert incident.dedupe_key == f"check:session:{check.subject_hash}"
     assert incident.escalation_execution_arn  # execution started at creation (ADR-001/007)
     link = RecordLink.objects.get(kind=LinkKind.CREATED_FROM)
     assert link.from_object_id == str(incident.id)
     assert link.to_object_id == str(check.id)
-    assert incident.status == Status.OPEN
+    assert incident.engine_status == Status.OPEN
     assert incident.current_tier == Tier.T1
     assert incident.triage_verdict == TriageVerdict.REAL
     assert incident.triage_responsibility == "internal"
@@ -129,8 +129,8 @@ def test_matrix_classifies_internal_software_advisory_in_highway():
 def test_matrix_classifies_vendor_from_outbound_spans():
     _bridge_flag(True)
     _run_check([VENDOR_SPAN])  # outbound client-kind 502 → vendor/environment
-    incident = Incident.objects.get()
-    assert incident.status == Status.OPEN
+    incident = incidents().get()
+    assert incident.engine_status == Status.OPEN
     assert incident.triage_responsibility == "vendor"
     assert incident.triage_fault_domain == "environment"
 
@@ -141,8 +141,8 @@ def test_client_noise_is_advisory_not_false_positive():
     # stub heuristic that auto-resolved it as a false positive is retired.
     _bridge_flag(True)
     _run_check([CLIENT_NOISE_SPAN])
-    incident = Incident.objects.get()
-    assert incident.status == Status.OPEN
+    incident = incidents().get()
+    assert incident.engine_status == Status.OPEN
     assert incident.triage_responsibility == "client"
     assert incident.triage_verdict == TriageVerdict.REAL
 
@@ -153,8 +153,8 @@ def test_race_mode_auto_escalates_internal_fault_to_t2():
     _bridge_flag(True)
     modes.open_race_window("t3a", reason="release")
     _run_check([CODE_FAULT_SPAN])
-    incident = Incident.objects.get()
-    assert incident.status == Status.OPEN
+    incident = incidents().get()
+    assert incident.engine_status == Status.OPEN
     assert incident.current_tier == Tier.T2  # escalated by policy, not by SLA breach
     decision = TriageDecision.objects.get()
     assert decision.disposition == TriageDisposition.AUTO_ESCALATE
@@ -170,8 +170,8 @@ def test_race_mode_auto_escalates_internal_fault_to_t2():
 def test_unmatched_evidence_falls_back_to_ai_and_auto_resolves_fp_in_highway():
     _bridge_flag(True)
     _run_check([UNMATCHED_SPAN])  # 418 → no rule → stub says false positive
-    incident = Incident.objects.get()
-    assert incident.status == Status.RESOLVED
+    incident = incidents().get()
+    assert incident.engine_status == Status.RESOLVED
     decision = TriageDecision.objects.get()
     assert decision.provider == "stub"  # the AI seam ran, not the matrix
     assert decision.verdict == TriageVerdict.FALSE_POSITIVE
@@ -186,8 +186,8 @@ def test_race_mode_defers_false_positive_to_humans():
     _bridge_flag(True)
     modes.open_race_window("t3a", reason="release")
     _run_check([UNMATCHED_SPAN])
-    incident = Incident.objects.get()
-    assert incident.status == Status.OPEN  # verdict recorded, a human confirms in race mode
+    incident = incidents().get()
+    assert incident.engine_status == Status.OPEN  # verdict recorded, a human confirms in race mode
     decision = TriageDecision.objects.get()
     assert decision.mode == OperatingMode.RACE
     assert decision.disposition == TriageDisposition.NO_ACTION
@@ -202,11 +202,11 @@ def test_triage_error_soft_fails_and_sla_backstop_holds(monkeypatch):
 
     monkeypatch.setattr(triage_ai, "classify", boom)
     _run_check([UNMATCHED_SPAN])  # unmatched → fallback → provider down
-    incident = Incident.objects.get()
-    assert incident.status == Status.OPEN          # untouched — SLA engine is the backstop
+    incident = incidents().get()
+    assert incident.engine_status == Status.OPEN          # untouched — SLA engine is the backstop
     assert incident.triage_verdict == ""           # nothing denormalized
     assert TriageDecision.objects.count() == 0
-    assert incident.events.filter(body__startswith="T1 triage failed").exists()
+    assert incident.history.filter(body__startswith="T1 triage failed").exists()
 
 
 # --- dedupe semantics across the loop ---
@@ -216,7 +216,7 @@ def test_flapping_subject_dedupes_and_corroborates():
     _bridge_flag(True)
     _run_check([CODE_FAULT_SPAN])          # opens the incident (REAL → stays open)
     second = _run_check([CODE_FAULT_SPAN])  # same subject re-fires while OPEN
-    assert Incident.objects.count() == 1    # ON CONFLICT no-op (ADR-009)
+    assert incidents().count() == 1    # ON CONFLICT no-op (ADR-009)
     rel = RecordLink.objects.get(kind=LinkKind.RELATES_TO)
     assert rel.from_object_id == str(second.id)
     assert TriageDecision.objects.count() == 1  # triage runs on creation only
@@ -227,8 +227,8 @@ def test_refire_after_resolve_opens_fresh_incident():
     _bridge_flag(True)
     _run_check([UNMATCHED_SPAN])  # auto-resolved as false positive (highway)
     _run_check([UNMATCHED_SPAN])  # same subject after RESOLVED → new incident (ADR-009)
-    assert Incident.objects.count() == 2
-    assert Incident.objects.filter(status=Status.RESOLVED).count() == 2
+    assert incidents().count() == 2
+    assert incidents().filter(resolved_at__isnull=False).count() == 2
 
 
 # --- evidence rendering ---
@@ -240,7 +240,7 @@ def test_evidence_renders_spans_and_handles_none():
     )
     ErrorSpan.objects.create(session_check=check, trace_id="t9", name="GET /x",
                              service="api", status="ERROR", http_status=500, kind="server")
-    incident = Incident.objects.create(source="check", title="t", dedupe_key="k1")
+    incident = make_incident(source="check", title="t", dedupe_key="k1")
     spans = list(check.error_spans.all())
     markdown, snapshot = triage._evidence(incident, check, spans)
     assert "HTTP 500" in markdown

@@ -9,8 +9,9 @@ import pytest
 from asgiref.sync import async_to_sync
 from django.contrib.auth.models import Group, User
 
-from incidents import apikeys, escalation, mcp_server, oauth
-from incidents.models import Incident, OperatingModeWindow, Status, Tier
+from incidents import apikeys, mcp_server, oauth
+from incidents.tests.factories import incidents, make_incident
+from incidents.models import OperatingModeWindow, Status, Tier
 
 VERIFIER = "verifier-for-mcp-tests"
 CHALLENGE = urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
@@ -25,8 +26,8 @@ def _mk_user(name, tier=None):
 
 
 def _mk_incident(tier=Tier.T1, **kwargs):
-    return Incident.objects.create(
-        source="test", title=f"test {tier}", dedupe_key=f"k-{tier}-{Incident.objects.count()}",
+    return make_incident(
+        source="test", title=f"test {tier}", dedupe_key=f"k-{tier}-{incidents().count()}",
         current_tier=tier, **kwargs
     )
 
@@ -132,27 +133,31 @@ def test_middleware_passes_valid_key_through(settings):
 # --- tools: read ---
 
 @pytest.mark.django_db
-def test_list_and_get_incident(as_user):
+def test_list_and_get_case(as_user):
     as_user(_mk_user("t1a", Tier.T1))
     _mk_incident(Tier.T1)
     incident = _mk_incident(Tier.T2)
-    rows = mcp_server.list_incidents()
+    rows = mcp_server.list_cases()
     assert len(rows) == 2
     assert rows[0]["tier"] == Tier.T2  # newest first
-    assert mcp_server.list_incidents(tier="T2")[0]["number"] == incident.number
-    detail = mcp_server.get_incident(incident.number.lower())  # case-normalized
+    assert rows[0]["stage"] == "incident"
+    assert mcp_server.list_cases(tier="T2")[0]["number"] == incident.number
+    assert mcp_server.list_cases(stage="closed") == []
+    assert len(mcp_server.list_cases(stage="all")) == 2
+    detail = mcp_server.get_case(incident.number.lower())  # case-normalized
     assert detail["number"] == incident.number
     assert "transitions" in detail
-    assert "timeline" in detail
+    assert "history" in detail
     assert "triage_decisions" in detail
-    assert mcp_server.get_incident("INC-9999") == {"error": "no incident 'INC-9999'"}
+    assert mcp_server.get_case("CASE-9999") == {"error": "no case 'CASE-9999'"}
+    assert mcp_server.get_case("PRB-0001") == {"error": "no case 'PRB-0001'"}
 
 
 @pytest.mark.django_db
 def test_tools_require_principal():
     mcp_server._principal.set(None)
     with pytest.raises(ValueError, match="not authenticated"):
-        mcp_server.list_incidents()
+        mcp_server.list_cases()
 
 
 # --- tools: act, tier-or-higher enforced server-side ---
@@ -165,7 +170,7 @@ def test_t1_user_cannot_act_on_t2_incident_and_error_teaches(as_user):
     assert "requires T2-or-higher" in result["error"]
     assert "you hold T1" in result["error"]
     incident.refresh_from_db()
-    assert incident.status == Status.OPEN
+    assert incident.engine_status == Status.OPEN
 
 
 @pytest.mark.django_db
@@ -177,13 +182,32 @@ def test_ack_escalate_resolve_attributed_to_the_user(as_user, settings):
     result = mcp_server.escalate(incident.number, reason="beyond T1")
     assert result["tier"] == Tier.T2
     result = mcp_server.resolve(incident.number, reason="fixed")
-    assert result["status"] == Status.RESOLVED
+    assert (result["stage"], result["outcome"]) == ("closed", "resolved")
     actors = set(incident.transitions.values_list("actor", flat=True))
     assert actors == {str(user.pk)}  # attributed exactly like web-UI actions
     assert mcp_server.resolve(incident.number) == {
-        "error": f"{incident.number} is already resolved"
+        "error": f"{incident.number} is not an open incident (stage: closed)."
     }
-    assert mcp_server.escalate("INC-0000") == {"error": "no incident 'INC-0000'"}
+    assert mcp_server.escalate("CASE-0000") == {"error": "no case 'CASE-0000'"}
+
+
+@pytest.mark.django_db
+def test_note_and_review_marking(as_user, settings):
+    settings.ESCALATION_LOCAL_MODE = True
+    t2 = as_user(_mk_user("t2r", Tier.T2))
+    incident = _mk_incident(Tier.T1)
+    assert mcp_server.add_note(incident.number, "  ")["error"] == "write the note first"
+    mcp_server.add_note(incident.number, "checked the dashboards")
+    assert incident.history.filter(kind="comment", actor="t2r").exists()
+    assert mcp_server.mark_for_review(incident.number, reason="customer-visible")["needs_review"] is True
+    assert mcp_server.add_note("CASE-9999", "x") == {"error": "no case 'CASE-9999'"}
+    assert mcp_server.mark_for_review("CASE-9999") == {"error": "no case 'CASE-9999'"}
+    as_user(_mk_user("t1r", Tier.T1))
+    assert "needs T2 or T3" in mcp_server.mark_for_review(incident.number)["error"]
+    as_user(t2)
+    mcp_server.resolve(incident.number, reason="fixed")
+    incident.refresh_from_db()
+    assert incident.stage == "review"
 
 
 @pytest.mark.django_db

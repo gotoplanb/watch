@@ -22,7 +22,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Incident, Status, Tier
+from .models import Case, CaseStage, Tier
 
 
 def dependency_checks() -> dict:
@@ -61,14 +61,14 @@ def status_posture() -> dict:
     checks = dependency_checks()
     by_tier = {tier.value: 0 for tier in Tier}
     rows = (
-        Incident.objects.filter(status=Status.OPEN)
+        Case.objects.filter(stage=CaseStage.INCIDENT)
         .values("current_tier")
         .annotate(n=Count("id"))
     )
     for row in rows:
         by_tier[row["current_tier"]] = row["n"]
     since = timezone.now() - timedelta(hours=24)
-    resolved_24h = Incident.objects.filter(status=Status.RESOLVED, updated_at__gte=since).count()
+    resolved_24h = Case.objects.filter(resolved_at__gte=since).count()
     return {
         "status": "ok" if all(checks.values()) else "degraded",
         "checks": checks,

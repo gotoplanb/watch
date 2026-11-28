@@ -6,7 +6,8 @@ import pytest
 from django.db import close_old_connections
 
 from incidents import assessments
-from incidents.models import Assessment, Incident
+from incidents.tests.factories import incidents
+from incidents.models import Case
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
 
@@ -32,8 +33,8 @@ def test_concurrent_delivery_has_one_assessment():
                                             signal="Check the checkout journey", source_event_id="race-1"))
     assert rows[0][0].pk == rows[1][0].pk
     assert sorted(created for _, created in rows) == [False, True]
-    assert Assessment.objects.count() == 1
-    assert Assessment.objects.get().history.filter(kind="signal_received").count() == 1
+    assert Case.objects.count() == 1
+    assert Case.objects.get().history.filter(kind="signal_received").count() == 1
 
 
 def test_concurrent_promotion_has_one_incident_and_one_engine_start(monkeypatch, settings):
@@ -42,7 +43,7 @@ def test_concurrent_promotion_has_one_incident_and_one_engine_start(monkeypatch,
     assessments.conclude(row.pk, actor="system", verdict="degraded", confidence="high", reason="Customer journey fails")
     from incidents.models import WebhookDelivery, WebhookSubscription
     settings.WEBHOOKS_LOCAL_MODE = False
-    WebhookSubscription.objects.create(url="https://receiver.example.test/hook", secret="test", event_types=["incident.created"])
+    WebhookSubscription.objects.create(url="https://receiver.example.test/hook", secret="test", event_types=["case.promoted"])
     monkeypatch.setattr("incidents.events.queue.enqueue", lambda *args: None)
     starts = []
 
@@ -54,11 +55,11 @@ def test_concurrent_promotion_has_one_incident_and_one_engine_start(monkeypatch,
     results = _race(lambda: assessments.promote(row.pk, actor="system", reason="Confirmed impact"))
     assert results[0][0].pk == results[1][0].pk
     assert sorted(created for _, created in results) == [False, True]
-    assert Incident.objects.count() == 1
+    assert incidents().count() == 1
     assert len(starts) == 1
     assert row.history.filter(kind="incident_promoted").count() == 1
-    delivery = WebhookDelivery.objects.get(event_type="incident.created")
-    assert delivery.payload["data"]["incident_id"] == str(results[0][0].pk)
+    delivery = WebhookDelivery.objects.get(event_type="case.promoted")
+    assert delivery.payload["data"]["case_id"] == str(results[0][0].pk)
 
 
 def test_concurrent_automatic_delivery_has_one_receipt_and_one_history_event():
@@ -78,7 +79,7 @@ def test_concurrent_automatic_delivery_has_one_receipt_and_one_history_event():
 
 def test_edit_and_send_serialize_without_sending_an_unreviewed_revision():
     from incidents import communications
-    from incidents.models import Communication, OutboxMessage
+    from incidents.models import OutboxMessage
     row, _ = assessments.receive(title="Editor race", source="test", signal="Customer update")
     mail = communications.draft(row.pk, actor="operator", subject="Original", body="Original facts", recipients=["ops@example.test"])
     barrier = Barrier(2)
@@ -144,7 +145,7 @@ def test_concurrent_due_engine_retries_do_not_double_attempt_or_append_failures(
     assessments.promote(row.pk, actor="system:test", reason="Immediate handling", policy_reason="Synthetic immediate-incident policy")
     row.refresh_from_db()
     assert row.engine_start_failures == 1
-    Assessment.objects.filter(pk=row.pk).update(engine_start_retry_at=timezone.now())
+    Case.objects.filter(pk=row.pk).update(engine_start_retry_at=timezone.now())
     _race(lambda: assessments.start_engine(row.pk))
     row.refresh_from_db()
     assert len(calls) == row.engine_start_failures == 2

@@ -3,14 +3,14 @@ Integration: ADR-009 dedupe behaviour on the REAL Postgres engine (the productio
 target), including the partial unique index and concurrent inserts via separate
 connections — things SQLite units can't fully vouch for.
 """
-import os
 
 import pytest
 from django.db import IntegrityError, connections, transaction
 
 from incidents import services
+from incidents.tests.factories import make_incident
 from incidents.intake import create_incident_idempotent
-from incidents.models import Incident, Status
+from incidents.models import Status
 
 pytestmark = [pytest.mark.integration, pytest.mark.django_db(transaction=True)]
 
@@ -26,10 +26,10 @@ def test_partial_unique_blocks_second_open_insert():
         source="sumo", payload={"h": "web-1"}, title="x", source_event_id="e1"
     )
     assert created
-    # A raw duplicate OPEN insert must violate uniq_open_dedupe_key on Postgres.
+    # A raw duplicate OPEN insert must violate uniq_open_case_dedupe_key on Postgres.
     dup = dict(source="sumo", payload={}, title="dup", dedupe_key=a.dedupe_key, status=Status.OPEN)
     with pytest.raises(IntegrityError), transaction.atomic():
-        Incident.objects.create(**dup)
+        make_incident(**dup)
 
 
 def test_refire_after_resolved_allowed_on_postgres():

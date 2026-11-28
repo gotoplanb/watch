@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 
 from incidents import automation, maintenance
 from incidents.models import (
-    Assessment, AssessmentPolicy, DiagnosticRule, MaintenanceWindow, ServiceDependency,
+    AssessmentPolicy, DiagnosticRule, MaintenanceWindow, ServiceDependency,
 )
 
 pytestmark = pytest.mark.django_db
@@ -82,7 +82,7 @@ def test_degradation_inside_a_window_monitors_and_rechecks_after_it(depends, set
     with django_capture_on_commit_callbacks(execute=True):
         automation.run(row.pk)
     row.refresh_from_db()
-    assert (row.status, row.incident_id) == ("monitoring", None)
+    assert (row.assessment_status, row.promoted_at) == ("monitoring", None)
     assert row.next_recheck_at == w.ends_at + maintenance.RECHECK_AFTER
     assert "promotion held" in row.history.get(kind="monitoring_started").body
 

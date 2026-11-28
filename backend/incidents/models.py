@@ -1,11 +1,9 @@
 """
-Domain model for the v1 slice.
+Domain model.
 
-Lifecycle is two orthogonal fields (ADR-007): `status` x `current_tier`, plus
-`acknowledged_at`. The old linear enum maps as:
-    NEW        = (OPEN, T1, acknowledged_at=None)
-    TRIAGED_T1 = (OPEN, T1, acknowledged_at=<set>)
-RESOLVED is reachable from any tier.
+One occurrence is one `Case` (ADR-069) whose `stage` moves assessing -> incident -> review ->
+closed. While it's an incident, the tier lifecycle is `current_tier` + `acknowledged_at` (ADR-007);
+`Status` (OPEN/RESOLVED) survives only as the vocabulary of the engine's `Transition` audit rows.
 """
 import secrets
 import uuid
@@ -72,75 +70,149 @@ class TriageDisposition(models.TextChoices):
     NO_ACTION = "no_action", "No action"             # classification is advisory; SLA engine unchanged
 
 
-class Incident(models.Model):
+class AssessmentStatus(models.TextChoices):
+    NEW = "new", "New"
+    INVESTIGATING = "investigating", "Investigating"
+    MONITORING = "monitoring", "Monitoring"
+    NO_ISSUE = "no_issue", "Closed · no issue"
+    PROMOTED = "promoted", "Promoted to incident"
+
+
+class AssessmentVerdict(models.TextChoices):
+    UNKNOWN = "unknown", "Inconclusive"
+    NO_ISSUE = "no_issue", "No degradation found"
+    DEGRADED = "degraded", "Service degradation"
+
+
+class AssessmentConfidence(models.TextChoices):
+    UNKNOWN = "unknown", "Not assessed"
+    LOW = "low", "Low"
+    MEDIUM = "medium", "Medium"
+    HIGH = "high", "High"
+
+
+class CaseStage(models.TextChoices):
+    ASSESSING = "assessing", "Assessing"
+    INCIDENT = "incident", "Incident"
+    REVIEW = "review", "Review"
+    CLOSED = "closed", "Closed"
+
+
+OPEN_STAGES = (CaseStage.ASSESSING, CaseStage.INCIDENT)
+
+
+class CaseOutcome(models.TextChoices):
+    NONE = "", "—"
+    NO_ISSUE = "no_issue", "No issue"
+    RESOLVED = "resolved", "Resolved"
+
+
+class Case(models.Model):
+    """One occurrence, from the first signal to the closed review (ADR-069). The stage decides which
+    rules apply and who mostly works it. Incident-only fields stay empty until the case reaches the
+    incident stage; promotion is a stage change on this row, never a new record."""
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    number = models.CharField(max_length=20, unique=True, null=True, blank=True)  # INC-0142 (ADR-031)
+    # CASE-0151, for life. Direct intake inserts with a unique placeholder first (see intake).
+    number = models.CharField(max_length=48, unique=True)
+    stage = models.CharField(max_length=16, choices=CaseStage.choices, default=CaseStage.ASSESSING)
+    outcome = models.CharField(max_length=16, choices=CaseOutcome.choices, blank=True, default="")
 
-    # Intake
-    source = models.CharField(max_length=128)
-    payload = models.JSONField(default=dict)
+    # Intake. Idempotency (ADR-009): source event id, else a content hash; unique among OPEN cases.
     title = models.CharField(max_length=512)
-    # Idempotency key (ADR-009): source event id, else sha256(normalize(payload)).
+    source = models.CharField(max_length=128)
+    signal = models.TextField(blank=True, default="")
+    payload = models.JSONField(default=dict)
     dedupe_key = models.CharField(max_length=128)
+    # ADR-059: the source's stable id for the condition; a re-fire or a recovery finds the case by it.
+    correlation_key = models.CharField(max_length=256, blank=True, db_index=True)
+    customer = models.CharField(max_length=128, blank=True)
+    service = models.CharField(max_length=128, blank=True)
+    supplier = models.CharField(max_length=128, blank=True)
+    signal_at = models.DateTimeField(default=timezone.now)
 
-    # Lifecycle (ADR-007)
-    status = models.CharField(max_length=16, choices=Status.choices, default=Status.OPEN)
+    # Assessing (ADR-054)
+    assessment_status = models.CharField(max_length=16, choices=AssessmentStatus.choices,
+                                         default=AssessmentStatus.NEW)
+    verdict = models.CharField(max_length=16, choices=AssessmentVerdict.choices, default=AssessmentVerdict.UNKNOWN)
+    confidence = models.CharField(max_length=16, choices=AssessmentConfidence.choices,
+                                  default=AssessmentConfidence.UNKNOWN)
+    conclusion = models.TextField(blank=True)
+    severity = models.CharField(max_length=2, choices=[(f"P{n}", f"P{n}") for n in range(1, 5)], default="P3")
+    impact = models.CharField(max_length=16, choices=[("unknown", "Unknown"), ("none", "None"), ("low", "Low"),
+                                                      ("moderate", "Moderate"), ("high", "High")], default="unknown")
+    automation_state = models.CharField(max_length=16, default="manual",
+                                        choices=[(s, s.capitalize()) for s in ("manual", "queued", "running", "complete", "failed")])
+    automation_policy = models.ForeignKey("AssessmentPolicy", null=True, blank=True, on_delete=models.PROTECT)
+    recurrence_key = models.CharField(max_length=128, blank=True)
+    # ADR-061: when a "monitoring" case next reruns its policy's checks (null: not scheduled).
+    next_recheck_at = models.DateTimeField(null=True, blank=True)
+
+    assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                 on_delete=models.SET_NULL, related_name="cases")
+
+    # Incident (ADR-007): the tier lifecycle and the escalation engine's handles. Exactly one
+    # outstanding task token per case — the current tier's waitForTaskToken — so one field suffices.
+    promoted_at = models.DateTimeField(null=True, blank=True)  # the incident clock starts here
     current_tier = models.CharField(max_length=8, choices=Tier.choices, default=Tier.T1)
     acknowledged_at = models.DateTimeField(null=True, blank=True)
-
-    assignee = models.ForeignKey(
-        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL
-    )
-
-    # Escalation engine handles (ADR-007). Exactly one outstanding task token per
-    # incident — the current tier's waitForTaskToken — so a single field suffices.
     sla_deadline_at = models.DateTimeField(null=True, blank=True)
     escalation_execution_arn = models.CharField(max_length=256, blank=True, default="")
     current_task_token = models.TextField(blank=True, default="")
+    engine_start_failures = models.PositiveIntegerField(default=0)
+    engine_start_retry_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    # Latest T1 triage classification (ADR-036), denormalized for display; TriageDecision is the audit.
+    triage_responsibility = models.CharField(max_length=16, choices=Responsibility.choices, blank=True, default="")
+    triage_fault_domain = models.CharField(max_length=16, choices=FaultDomain.choices, blank=True, default="")
+    triage_verdict = models.CharField(max_length=16, choices=TriageVerdict.choices, blank=True, default="")
 
-    # Latest T1 triage classification (ADR-036) — denormalized for display only; the
-    # append-only TriageDecision rows are the audit record.
-    triage_responsibility = models.CharField(
-        max_length=16, choices=Responsibility.choices, blank=True, default=""
-    )
-    triage_fault_domain = models.CharField(
-        max_length=16, choices=FaultDomain.choices, blank=True, default=""
-    )
-    triage_verdict = models.CharField(
-        max_length=16, choices=TriageVerdict.choices, blank=True, default=""
-    )
+    # Review (ADR-069 §4): chosen, not automatic. Escalation to T3 marks it; only T3 clears that mark.
+    needs_review = models.BooleanField(default=False)
+    review_marked_by_t3_escalation = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
-    # Timeline events attach via a GFK (ADR-031) so the timeline is shared across record types;
-    # this GenericRelation restores `incident.events` (virtual — no column, engine untouched).
-    events = GenericRelation("TimelineEvent")
+    closed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
+        ordering = ["-created_at", "-id"]
         constraints = [
-            # ADR-009: dedupe is scoped to the open incident. Retries while OPEN
-            # collide and no-op; a re-fire after RESOLVED can open a new incident.
+            # ADR-009 / ADR-069 §7: dedupe is scoped to OPEN cases. A retry while open collides and
+            # no-ops; the same delivery after the case closed opens a new case.
             models.UniqueConstraint(
                 fields=["dedupe_key"],
-                condition=models.Q(status=Status.OPEN),
-                name="uniq_open_dedupe_key",
+                condition=models.Q(stage__in=["assessing", "incident"]),
+                name="uniq_open_case_dedupe_key",
             ),
         ]
         indexes = [
-            models.Index(fields=["status", "current_tier"], name="incidents_status_tier_idx"),
+            models.Index(fields=["stage", "current_tier"], name="case_stage_tier_idx"),
+            models.Index(fields=["assessment_status", "-created_at"], name="case_queue_idx"),
         ]
 
+    @property
+    def is_incident(self) -> bool:
+        return self.stage == CaseStage.INCIDENT
+
+    @property
+    def was_incident(self) -> bool:
+        return self.promoted_at is not None
+
+    @property
+    def engine_status(self) -> str:
+        """OPEN while the case is an incident, RESOLVED once it has been resolved: the vocabulary
+        of the engine's Transition rows (ADR-007)."""
+        return Status.RESOLVED if self.resolved_at else Status.OPEN
+
     def save(self, *args, **kwargs):
-        # Assign a human number on .create()/.save() paths (ADR-031). Intake uses bulk_create (which
-        # skips save), so it assigns INC- explicitly — this covers seed/admin/test creation.
         if not self.number:
             from . import numbering
-            self.number = numbering.next_number("INC")
+            self.number = numbering.next_number("CASE")
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return f"{self.number or self.id} [{self.status}/{self.current_tier}] {self.title}"
+        return f"{self.number} [{self.stage}/{self.current_tier}] {self.title}"
 
 
 class Transition(models.Model):
@@ -153,7 +225,7 @@ class Transition(models.Model):
     SYSTEM_ACTOR = "system:auto-escalation"
 
     id = models.BigAutoField(primary_key=True)
-    incident = models.ForeignKey(Incident, related_name="transitions", on_delete=models.CASCADE)
+    case = models.ForeignKey("Case", related_name="transitions", on_delete=models.CASCADE)
 
     from_status = models.CharField(max_length=16, choices=Status.choices)
     from_tier = models.CharField(max_length=8, choices=Tier.choices)
@@ -172,7 +244,7 @@ class Transition(models.Model):
         ordering = ["at", "id"]
 
     def __str__(self):
-        return f"{self.incident_id}: {self.from_tier}->{self.to_tier} by {self.actor}"
+        return f"{self.case_id}: {self.from_tier}->{self.to_tier} by {self.actor}"
 
 
 class EventType(models.TextChoices):
@@ -182,10 +254,8 @@ class EventType(models.TextChoices):
 
 
 class TimelineEvent(models.Model):
-    """A non-transition entry on a RECORD's timeline (ADR-021/031). Attaches to any record —
-    incident/problem/rca — via a GenericForeignKey, so the timeline is shared across types.
-    `note` = human message; `system` = engine narrative; `ai` = AI-assisted finding. For incidents
-    it merges with Transitions (which stay incident-only); annotatable like any event."""
+    """A timeline entry on a Problem (ADR-031). Cases keep their own append-only `CaseEvent`
+    history (ADR-069); this generic form remains for problems. Annotatable like any event."""
 
     id = models.BigAutoField(primary_key=True)
     # Target record (ADR-031) — object_id is a CharField because records use UUID primary keys.
@@ -364,7 +434,7 @@ class TriageDecision(models.Model):
     ASSISTANT_ACTOR = "system:t1-assistant"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    incident = models.ForeignKey(Incident, related_name="triage_decisions", on_delete=models.CASCADE)
+    case = models.ForeignKey("Case", related_name="triage_decisions", on_delete=models.CASCADE)
     actor = models.CharField(max_length=128)  # a user id (str) or ASSISTANT_ACTOR
     responsibility = models.CharField(max_length=16, choices=Responsibility.choices)
     fault_domain = models.CharField(max_length=16, choices=FaultDomain.choices)
@@ -504,7 +574,7 @@ class Page(models.Model):
     resolved on-call target (or the tier-topic fallback on a rota gap) and whether ntfy accepted it."""
 
     id = models.BigAutoField(primary_key=True)
-    incident = models.ForeignKey(Incident, related_name="pages", on_delete=models.CASCADE)
+    case = models.ForeignKey("Case", related_name="pages", on_delete=models.CASCADE)
     tier = models.CharField(max_length=2, choices=Tier.choices)
     topic = models.CharField(max_length=200)
     target = models.ForeignKey(
@@ -516,7 +586,7 @@ class Page(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
-        indexes = [models.Index(fields=["incident", "-created_at"])]
+        indexes = [models.Index(fields=["case", "-created_at"])]
 
     def __str__(self):
         return f"page {self.topic} [{self.status}]"
@@ -607,7 +677,7 @@ class UserSession(models.Model):
 
 
 class RecordCounter(models.Model):
-    """Per-prefix monotonic counter for human record numbers (ADR-031): INC-/PRB-/RCA-. Incremented
+    """Per-prefix monotonic counter for human record numbers (ADR-031, ADR-069): CASE-/PRB-. Incremented
     under `select_for_update` (a no-op on sqlite, which serializes writes anyway) so numbers are
     unique; gaps are fine (ServiceNow-style)."""
 
@@ -658,45 +728,6 @@ class Problem(models.Model):
         return f"{self.number or self.id} [{self.status}] {self.title}"
 
 
-class RcaStatus(models.TextChoices):
-    DRAFT = "draft", "Draft"
-    IN_REVIEW = "in_review", "In review"
-    FINAL = "final", "Final"
-
-
-class Rca(models.Model):
-    """A thin ops record (ADR-031) — a stored root-cause writeup. Its `document` is *seeded* by the
-    timeline assembler (services.rca_markdown) at creation and then hand-edited; a live-LLM draft is a
-    later, flagged follow-up. Like Problem it carries no escalation and shares the generic timeline/links."""
-
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    number = models.CharField(max_length=20, unique=True, null=True, blank=True)  # RCA-0003
-    title = models.CharField(max_length=512)
-    document = models.TextField(blank=True, default="")  # Markdown — assembly-seeded, then edited
-    status = models.CharField(max_length=16, choices=RcaStatus.choices, default=RcaStatus.DRAFT)
-    assignee = models.ForeignKey(
-        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
-    )
-    data = models.JSONField(default=dict, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    # Shared timeline (ADR-031) — work notes / system / AI events attach here via the GFK.
-    events = GenericRelation("TimelineEvent")
-
-    class Meta:
-        ordering = ["-created_at", "-id"]
-
-    def save(self, *args, **kwargs):
-        if not self.number:
-            from . import numbering
-            self.number = numbering.next_number("RCA")
-        super().save(*args, **kwargs)
-
-    def __str__(self):
-        return f"{self.number or self.id} [{self.status}] {self.title}"
-
-
 class LinkKind(models.TextChoices):
     RELATES_TO = "relates_to", "relates to"
     CAUSED_BY = "caused_by", "caused by"
@@ -741,105 +772,43 @@ class RecordLink(models.Model):
         return f"{self.from_content_type_id}:{self.from_object_id} -{self.kind}-> {self.to_content_type_id}:{self.to_object_id}"
 
 
-class AssessmentStatus(models.TextChoices):
-    NEW = "new", "New"
-    INVESTIGATING = "investigating", "Investigating"
-    MONITORING = "monitoring", "Monitoring"
-    NO_ISSUE = "no_issue", "Closed · no issue"
-    PROMOTED = "promoted", "Promoted to incident"
-
-
-class AssessmentVerdict(models.TextChoices):
-    UNKNOWN = "unknown", "Inconclusive"
-    NO_ISSUE = "no_issue", "No degradation found"
-    DEGRADED = "degraded", "Service degradation"
-
-
-class AssessmentConfidence(models.TextChoices):
-    UNKNOWN = "unknown", "Not assessed"
-    LOW = "low", "Low"
-    MEDIUM = "medium", "Medium"
-    HIGH = "high", "High"
-
-
-class Assessment(models.Model):
-    """Signal investigation, independent of incident creation and its SLA clock (ADR-054)."""
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    number = models.CharField(max_length=20, unique=True)
-    dedupe_key = models.CharField(max_length=128, unique=True)
-    # ADR-059: the source's stable id for the condition (Sumo alert id, Uptime Robot monitor id).
-    # Unlike the dedupe key it spans events: a re-fire or a recovery finds this assessment by it.
-    correlation_key = models.CharField(max_length=256, blank=True, db_index=True)
-    # ADR-061: when a "monitoring" assessment next reruns its policy's checks (null: not scheduled).
-    next_recheck_at = models.DateTimeField(null=True, blank=True)
-    title = models.CharField(max_length=512)
-    source = models.CharField(max_length=128)
-    signal = models.TextField()
-    payload = models.JSONField(default=dict)
-    customer = models.CharField(max_length=128, blank=True)
-    service = models.CharField(max_length=128, blank=True)
-    supplier = models.CharField(max_length=128, blank=True)
-    status = models.CharField(max_length=16, choices=AssessmentStatus.choices, default=AssessmentStatus.NEW)
-    verdict = models.CharField(max_length=16, choices=AssessmentVerdict.choices, default=AssessmentVerdict.UNKNOWN)
-    confidence = models.CharField(max_length=16, choices=AssessmentConfidence.choices, default=AssessmentConfidence.UNKNOWN)
-    conclusion = models.TextField(blank=True)
-    assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
-                                 on_delete=models.SET_NULL, related_name="assessments")
-    incident = models.OneToOneField(Incident, null=True, blank=True, on_delete=models.PROTECT,
-                                    related_name="origin_assessment")
-    signal_at = models.DateTimeField(default=timezone.now)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-    closed_at = models.DateTimeField(null=True, blank=True)
-    promoted_at = models.DateTimeField(null=True, blank=True)
-    severity = models.CharField(max_length=2, choices=[(f"P{n}", f"P{n}") for n in range(1, 5)], default="P3")
-    impact = models.CharField(max_length=16, choices=[("unknown", "Unknown"), ("none", "None"), ("low", "Low"), ("moderate", "Moderate"), ("high", "High")], default="unknown")
-    automation_state = models.CharField(max_length=16, default="manual", choices=[(s, s.capitalize()) for s in ("manual", "queued", "running", "complete", "failed")])
-    automation_policy = models.ForeignKey("AssessmentPolicy", null=True, blank=True, on_delete=models.PROTECT)
-    recurrence_key = models.CharField(max_length=128, blank=True)
-    engine_start_failures = models.PositiveIntegerField(default=0)
-    engine_start_retry_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        ordering = ["-created_at", "-id"]
-        indexes = [models.Index(fields=["status", "-created_at"], name="assessment_queue_idx")]
-
-    def __str__(self):
-        return f"{self.number} · {self.title}"
-
-
-class AssessmentEventQuerySet(models.QuerySet):
+class CaseEventQuerySet(models.QuerySet):
     def bulk_create(self, objs, **kwargs):
         if kwargs.get("update_conflicts"):
             raise ValueError("Append-only records cannot be upserted")
         return super().bulk_create(objs, **kwargs)
 
     def update(self, **kwargs):
-        raise ValueError("Assessment history is append-only; append a correction instead")
+        raise ValueError("Case history is append-only; append a correction instead")
 
     def delete(self):
-        raise ValueError("Assessment history is append-only")
+        raise ValueError("Case history is append-only")
 
 
-class AssessmentEvent(models.Model):
-    """One durable history retained across promotion; source records remain linked by id."""
+class CaseEvent(models.Model):
+    """The case's one append-only history across every stage (ADR-069). Engine `Transition` rows
+    render inline beside it."""
     id = models.BigAutoField(primary_key=True)
-    assessment = models.ForeignKey(Assessment, on_delete=models.PROTECT, related_name="history")
+    case = models.ForeignKey(Case, on_delete=models.PROTECT, related_name="history")
     kind = models.CharField(max_length=64)
     actor = models.CharField(max_length=128)
     body = models.TextField()
     data = models.JSONField(default=dict)
     occurred_at = models.DateTimeField(default=timezone.now)
     recorded_at = models.DateTimeField(auto_now_add=True)
-    annotations = GenericRelation("Annotation", related_query_name="assessment_event")
-    objects = AssessmentEventQuerySet.as_manager()
+    annotations = GenericRelation("Annotation", related_query_name="case_event")
+    objects = CaseEventQuerySet.as_manager()
 
     class Meta:
         ordering = ["occurred_at", "id"]
 
     @property
     def type(self):
-        return EventType.NOTE if self.kind == "comment" else EventType.SYSTEM
+        if self.kind == "comment":
+            return EventType.NOTE
+        if self.kind in ("ai_event", "handoff_ready", "handoff_failed"):
+            return EventType.AI
+        return EventType.SYSTEM
 
     def __str__(self):
         return f"Event {self.pk} · {self.label} · {self.body[:75]}"
@@ -850,12 +819,12 @@ class AssessmentEvent(models.Model):
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
-            raise ValueError("Assessment history is append-only; append a correction instead")
+            raise ValueError("Case history is append-only; append a correction instead")
         kwargs["force_insert"] = True
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
-        raise ValueError("Assessment history is append-only")
+        raise ValueError("Case history is append-only")
 
 
 class ServiceDependency(models.Model):
@@ -913,7 +882,7 @@ class AssessmentPolicy(models.Model):
 
 class DiagnosticRun(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    assessment = models.ForeignKey(Assessment, related_name="diagnostic_runs", on_delete=models.PROTECT)
+    case = models.ForeignKey(Case, related_name="diagnostic_runs", on_delete=models.PROTECT)
     rule = models.ForeignKey(DiagnosticRule, on_delete=models.PROTECT)
     state = models.CharField(max_length=16, default="queued")
     result = models.JSONField(default=dict)
@@ -924,7 +893,7 @@ class DiagnosticRun(models.Model):
 
 class Communication(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    assessment = models.ForeignKey(Assessment, related_name="communications", on_delete=models.PROTECT)
+    case = models.ForeignKey(Case, related_name="communications", on_delete=models.PROTECT)
     purpose = models.CharField(max_length=64, default="update", choices=[("update", "Status update"), ("initial", "Initial response")])
     state = models.CharField(max_length=16, default="review", choices=[(s, s.capitalize()) for s in ("review", "sent", "suppressed", "expired")])
     revision = models.PositiveIntegerField(default=1)
@@ -959,7 +928,7 @@ class CommunicationRevision(models.Model):
     actor = models.CharField(max_length=128)
     auto_send_approved = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
-    objects = AssessmentEventQuerySet.as_manager()
+    objects = CaseEventQuerySet.as_manager()
 
     class Meta:
         ordering = ["version"]
@@ -985,7 +954,7 @@ class OutboxMessage(models.Model):
 
 class EvidenceAttachment(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    assessment = models.ForeignKey(Assessment, related_name="attachments", on_delete=models.PROTECT)
+    case = models.ForeignKey(Case, related_name="attachments", on_delete=models.PROTECT)
     filename = models.CharField(max_length=255)
     content_type = models.CharField(max_length=64)
     sha256 = models.CharField(max_length=64)
@@ -1006,12 +975,12 @@ class SubjectArea(models.Model):
 class SmeEngagement(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     request_id = models.UUIDField(unique=True, default=uuid.uuid4)
-    assessment = models.ForeignKey(Assessment, related_name="engagements", on_delete=models.PROTECT)
+    case = models.ForeignKey(Case, related_name="engagements", on_delete=models.PROTECT)
     target = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="sme_engagements")
     area = models.ForeignKey(SubjectArea, null=True, blank=True, on_delete=models.PROTECT)
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="sme_requests")
     reason = models.TextField()
-    evidence = models.ManyToManyField(AssessmentEvent)
+    evidence = models.ManyToManyField(CaseEvent)
     state = models.CharField(max_length=16, default="paged")
     paged_at = models.DateTimeField(default=timezone.now)
     ack_deadline = models.DateTimeField()
@@ -1022,7 +991,7 @@ class SmeEngagement(models.Model):
 
 
 class RcaProjection(models.Model):
-    assessment = models.OneToOneField(Assessment, related_name="rca_projection", on_delete=models.PROTECT)
+    case = models.OneToOneField(Case, related_name="rca_projection", on_delete=models.PROTECT)
     summary = models.TextField(blank=True)
     impact = models.TextField(blank=True)
     root_cause = models.TextField(blank=True)
@@ -1034,7 +1003,7 @@ class RcaProjection(models.Model):
 
 class CuratedEvent(models.Model):
     projection = models.ForeignKey(RcaProjection, related_name="selections", on_delete=models.PROTECT)
-    event = models.ForeignKey(AssessmentEvent, on_delete=models.PROTECT)
+    event = models.ForeignKey(CaseEvent, on_delete=models.PROTECT)
     section = models.CharField(max_length=32, choices=[(s, s.replace("_", " ").title()) for s in ("detection", "impact", "escalation", "decision", "mitigation", "recovery", "communication", "root_cause")])
     note = models.TextField(blank=True)
 
@@ -1044,7 +1013,7 @@ class CuratedEvent(models.Model):
 
 class RemediationTask(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    assessment = models.ForeignKey(Assessment, related_name="remediations", on_delete=models.PROTECT)
+    case = models.ForeignKey(Case, related_name="remediations", on_delete=models.PROTECT)
     title = models.CharField(max_length=512)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     due_date = models.DateField()
@@ -1084,13 +1053,13 @@ class AssessmentCorrelation(models.Model):
     """A further condition an assessment is answering (ADR-060). A signal from another source (a
     supplier's status page while our own alert's assessment is open) attaches to it; recording its
     source and key here lets that source's later re-fire or recovery find the same assessment."""
-    assessment = models.ForeignKey(Assessment, related_name="correlations", on_delete=models.PROTECT)
+    case = models.ForeignKey(Case, related_name="correlations", on_delete=models.PROTECT)
     source = models.CharField(max_length=128)
     key = models.CharField(max_length=256)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["assessment", "source", "key"],
+        constraints = [models.UniqueConstraint(fields=["case", "source", "key"],
                                                name="unique_assessment_correlation")]
 
 
@@ -1118,7 +1087,7 @@ class EvidenceCapture(models.Model):
     """One screenshot of a status page, taken once and filed on every assessment that cited it."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     url = models.URLField(max_length=2000)
-    assessments = models.ManyToManyField(Assessment, related_name="captures")
+    cases = models.ManyToManyField(Case, related_name="captures")
     state = models.CharField(max_length=16, default="queued")  # queued | running | done | failed
     requested_at = models.DateTimeField(auto_now_add=True)
     captured_at = models.DateTimeField(null=True, blank=True)

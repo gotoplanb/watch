@@ -104,5 +104,5 @@ UI, `wt`, the MCP tools, IRM page titles, emails and briefs should all use the s
 **case**, with stage *assessing / incident / review / closed*; **signal** (what arrives); **tier**; **page**; **handoff brief**;
 **communication**; **specialist**; **RCA**; **corrective action**; **problem**; **race mode / highway mode**.
 
-Open question: **one number per case** (`CASE-0142` everywhere) or keep stage prefixes (`ASM-` becomes `INC-` on promotion)? One number makes the
-"same occurrence" idea real; prefixes are familiar to people from other tools.
+Decided (ADR-069): **one number per case** (`CASE-0142` everywhere), not stage prefixes. One number makes the
+"same occurrence" idea real.

@@ -2,8 +2,8 @@
 import pytest
 
 from incidents import services
+from incidents.tests.factories import incidents
 from incidents.intake import compute_dedupe_key, create_incident_idempotent, normalize_payload
-from incidents.models import Incident
 
 
 def test_normalize_strips_volatile_fields():
@@ -32,7 +32,7 @@ def test_retry_while_open_is_idempotent_noop():
     assert created_a is True
     assert created_b is False
     assert a.id == b.id
-    assert Incident.objects.count() == 1
+    assert incidents().count() == 1
 
 
 @pytest.mark.django_db
@@ -47,4 +47,4 @@ def test_refire_after_resolved_creates_new_incident():
     )
     assert created_b is True
     assert a.id != b.id
-    assert Incident.objects.count() == 2
+    assert incidents().count() == 2

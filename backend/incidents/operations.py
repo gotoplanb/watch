@@ -8,23 +8,20 @@ from django.utils import timezone
 
 from . import assessments
 from .models import (
-    Assessment, AssessmentEvent, CuratedEvent, EvidenceAttachment, Incident, RcaProjection,
+    Case, CuratedEvent, EvidenceAttachment, RcaProjection,
     RemediationTask, SmeEngagement,
 )
 from .permissions import can_act_on, user_tier_rank
 
 
 def authorize(row, user):
-    allowed = can_act_on(user, row.incident) if row.incident_id else user_tier_rank(user) >= 0
+    allowed = can_act_on(user, row) if row.promoted_at else user_tier_rank(user) >= 0
     if not allowed:
         raise PermissionError("Your responder role does not permit this action at the current tier.")
 
 
 def lock_case(pk, user, *, participant=False):
-    initial = Assessment.objects.get(pk=pk)
-    if initial.incident_id:
-        Incident.objects.select_for_update().get(pk=initial.incident_id)
-    row = Assessment.objects.select_for_update().get(pk=pk)
+    row = Case.objects.select_for_update().get(pk=pk)
     if not (participant and (row.engagements.filter(target=user).exists() or row.engagements.filter(area__members=user).exists() or user_tier_rank(user) >= 0)):
         authorize(row, user)
     return row
@@ -34,7 +31,7 @@ def evidence_ids(row, ids):
     ids = set(map(int, ids))
     valid = set(row.history.filter(pk__in=ids).values_list("pk", flat=True))
     if valid != ids:
-        raise ValueError("All selected evidence must belong to this assessment/incident history.")
+        raise ValueError("All selected evidence must belong to this case's history.")
     return sorted(valid)
 
 
@@ -88,7 +85,7 @@ def upload(pk, *, user, file, description, images_only=False, record_event=True)
     row = lock_case(pk, user, participant=True)
     content, content_type, filename = validate_evidence(file, images_only=images_only)
     attachment = EvidenceAttachment.objects.create(
-        assessment=row, uploaded_by=user, filename=filename, content_type=content_type,
+        case=row, uploaded_by=user, filename=filename, content_type=content_type,
         sha256=hashlib.sha256(content).hexdigest(), content=content,
     )
     if record_event:
@@ -120,7 +117,7 @@ def add_history_note(pk, *, user, body="", photos=()):
 @transaction.atomic
 def engage(pk, *, user, target=None, area=None, reason, selected, request_id, ack_seconds=300):
     row = lock_case(pk, user)
-    if not row.incident_id:
+    if not row.promoted_at:
         raise ValueError("Promote to an incident before engaging a specialist.")
     if bool(target) == bool(area) or not reason.strip():
         raise ValueError("Choose one specialist or one subject area, and provide a reason.")
@@ -130,12 +127,12 @@ def engage(pk, *, user, target=None, area=None, reason, selected, request_id, ac
         raise ValueError("Choose an active specialist.")
     ids = evidence_ids(row, selected)
     engagement, created = SmeEngagement.objects.get_or_create(
-        request_id=request_id, defaults={"assessment": row, "target": target, "area": area,
+        request_id=request_id, defaults={"case": row, "target": target, "area": area,
                                          "requested_by": user, "reason": reason.strip(),
                                          "ack_deadline": timezone.now() + timedelta(seconds=ack_seconds)},
     )
     if not created:
-        if engagement.assessment_id != row.pk:
+        if engagement.case_id != row.pk:
             raise ValueError("This handoff identifier belongs to another case.")
         return engagement
     engagement.evidence.set(ids)
@@ -143,7 +140,7 @@ def engage(pk, *, user, target=None, area=None, reason, selected, request_id, ac
     assessments.append(row, "sme_paged", f"Engaged {target.username if target else area.name}: {reason.strip()}", user.username,
                        {"engagement_id": str(engagement.pk), "recipient_ids": recipients, "evidence_ids": ids,
                         "ack_deadline": engagement.ack_deadline.isoformat(), "transport": "in_app",
-                        "incident_tier": row.incident.current_tier, "sla_clock_changed": False})
+                        "incident_tier": row.current_tier, "sla_clock_changed": False})
     return engagement
 
 
@@ -158,7 +155,7 @@ def respond_engagement(pk, *, user, action, body=""):
             return item
         item.acknowledged_at, item.acknowledged_by, item.state = timezone.now(), user, "acknowledged"
         item.save(update_fields=["acknowledged_at", "acknowledged_by", "state"])
-        assessments.append(item.assessment, "sme_acknowledged", f"Specialist acknowledged: {item.reason}", user.username,
+        assessments.append(item.case, "sme_acknowledged", f"Specialist acknowledged: {item.reason}", user.username,
                            {"engagement_id": str(item.pk), "late": item.acknowledged_at > item.ack_deadline})
     elif action == "complete":
         if item.completed_at:
@@ -167,7 +164,7 @@ def respond_engagement(pk, *, user, action, body=""):
             raise ValueError("Acknowledge the handoff and record the specialist action before completing it.")
         item.completed_at, item.action, item.state = timezone.now(), body.strip(), "completed"
         item.save(update_fields=["completed_at", "action", "state"])
-        assessments.append(item.assessment, "sme_action", body.strip(), user.username,
+        assessments.append(item.case, "sme_action", body.strip(), user.username,
                            {"engagement_id": str(item.pk), "evidence_ids": list(item.evidence.values_list("pk", flat=True))})
     else:
         raise ValueError("Choose acknowledge or complete.")
@@ -177,12 +174,12 @@ def respond_engagement(pk, *, user, action, body=""):
 @transaction.atomic
 def curate(pk, *, user, event, section, note="", remove=False):
     row = lock_case(pk, user)
-    if not row.incident_id:
+    if not row.promoted_at:
         raise ValueError("Promote to an incident before curating its RCA.")
     evidence_ids(row, [event.pk])
     if section not in dict(CuratedEvent._meta.get_field("section").choices):
         raise ValueError("Choose an RCA section.")
-    projection, _ = RcaProjection.objects.get_or_create(assessment=row)
+    projection, _ = RcaProjection.objects.get_or_create(case=row)
     if remove:
         CuratedEvent.objects.filter(projection=projection, event=event, section=section).delete()
     else:
@@ -198,15 +195,15 @@ def curate(pk, *, user, event, section, note="", remove=False):
 @transaction.atomic
 def save_rca(pk, *, user, **data):
     row = lock_case(pk, user)
-    if not row.incident_id:
+    if not row.promoted_at:
         raise ValueError("RCA is available after incident promotion.")
-    projection, _ = RcaProjection.objects.get_or_create(assessment=row)
+    projection, _ = RcaProjection.objects.get_or_create(case=row)
     for key in ("summary", "impact", "root_cause", "contributing_factors", "detection_gaps", "state"):
         if key in data:
             setattr(projection, key, data[key])
     if projection.state not in {"draft", "review", "final"}:
         raise ValueError("Choose a valid RCA state.")
-    if projection.state == "final" and (row.incident.status != "RESOLVED" or not projection.summary.strip()
+    if projection.state == "final" and (row.resolved_at is None or not projection.summary.strip()
                                        or not projection.root_cause.strip() or not projection.selections.exists()):
         raise ValueError("Final RCA requires a resolved incident, summary, root cause, and selected source evidence.")
     projection.save()
@@ -223,7 +220,7 @@ def remediation(pk, *, user, title, owner, due_date):
     row = lock_case(pk, user)
     if not title.strip() or not owner.is_active:
         raise ValueError("A corrective action and active owner are required.")
-    task = RemediationTask.objects.create(assessment=row, title=title.strip(), owner=owner, due_date=due_date)
+    task = RemediationTask.objects.create(case=row, title=title.strip(), owner=owner, due_date=due_date)
     assessments.append(row, "remediation_created", f"{title.strip()} — owner {owner.username}, due {due_date}", user.username,
                        {"task_id": str(task.pk), "owner_id": owner.pk, "due_date": str(due_date)})
     return task
@@ -233,9 +230,9 @@ def remediation(pk, *, user, title, owner, due_date):
 def update_remediation(pk, *, user, state, verification=""):
     initial = RemediationTask.objects.get(pk=pk)
     if initial.owner_id == user.pk:
-        row = Assessment.objects.select_for_update().get(pk=initial.assessment_id)
+        row = Case.objects.select_for_update().get(pk=initial.case_id)
     else:
-        row = lock_case(initial.assessment_id, user)
+        row = lock_case(initial.case_id, user)
     task = RemediationTask.objects.select_for_update().get(pk=pk)
     if state not in {"open", "in_progress", "done"} or (state == "done" and not verification.strip()):
         raise ValueError("Completed corrective actions require verification evidence.")

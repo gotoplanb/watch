@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from . import services
-from .models import Digest, EnvStatus, Incident, Tier, Transition
+from .models import Case, Digest, EnvStatus, Tier, Transition
 
 
 class DigestIngestSerializer(serializers.Serializer):
@@ -41,23 +41,34 @@ class TransitionSerializer(serializers.ModelSerializer):
         return services.actor_label(obj.actor)
 
 
-class IncidentSerializer(serializers.ModelSerializer):
+class CaseSerializer(serializers.ModelSerializer):
+    """One case at any stage (ADR-069). Incident fields are empty until the case reaches the incident
+    stage; `transitions` is the engine's audit trail."""
     transitions = TransitionSerializer(many=True, read_only=True)
 
     class Meta:
-        model = Incident
+        model = Case
         fields = [
-            "id", "number", "source", "title", "status", "current_tier", "acknowledged_at",
-            "assignee", "sla_deadline_at", "escalation_execution_arn",
+            "id", "number", "stage", "outcome", "title", "source", "signal",
+            "customer", "service", "supplier",
+            "assessment_status", "verdict", "confidence", "conclusion", "severity", "impact",
+            "automation_state", "automation_policy",
+            "current_tier", "acknowledged_at", "assignee", "sla_deadline_at", "escalation_execution_arn",
+            "needs_review", "signal_at", "promoted_at", "resolved_at", "closed_at",
             "created_at", "updated_at", "transitions",
         ]
         read_only_fields = fields  # state changes go through the action endpoints only
 
 
+class ReviewSerializer(serializers.Serializer):
+    needed = serializers.BooleanField()
+    reason = serializers.CharField(required=False, allow_blank=True, default="")
+
+
 class ActionSerializer(serializers.Serializer):
     """Input for ack/escalate/resolve. `expected_tier` enforces optimistic
     concurrency (ADR-007): the client states which tier it believes it is acting on,
-    and the server rejects if the incident has since moved."""
+    and the server rejects if the case has since moved."""
 
     expected_tier = serializers.ChoiceField(choices=Tier.choices, required=False)
     reason = serializers.CharField(required=False, allow_blank=True, default="")

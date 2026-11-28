@@ -73,7 +73,7 @@ test("policy-driven healthy assessment auto-delivers locally and closes without 
   await expect(page.getByRole("heading", { name: "Assessment complete · no incident" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open incident →", exact: true })).toHaveCount(0);
   await expect(page.getByText("within configured bounds", { exact: false }).first()).toBeVisible();
-  const history = await page.request.get(`${BASE}/api/assessments/${assessment.id}/history/`);
+  const history = await page.request.get(`${BASE}/api/cases/${assessment.id}/history/`);
   const kinds = (await history.json()).map((e: { kind: string }) => e.kind);
   expect(kinds).toEqual(expect.arrayContaining(["query_started", "query_completed", "communication_drafted", "review_window_expired", "communication_auto_sent", "closed_no_issue"]));
   expect(kinds).not.toContain("incident_promoted");
@@ -105,7 +105,7 @@ test("investigation supports real telemetry, reviewed communications, SME handof
   await page.getByText("Escalate tier", { exact: true }).click();
   await page.getByLabel("Why is higher-tier authority needed?").fill("Tier 2 investigation needed.");
   await page.getByRole("button", { name: "Confirm escalation", exact: true }).click();
-  await expect(page.getByText("Open · T2", { exact: true })).toBeVisible();
+  await expect(page.getByText("Incident · T2", { exact: true })).toBeVisible();
 
   await page.goto(url + "?compose=query");
   await page.locator("#query-rule").selectOption({ label: "Watchtower · Prometheus scrape availability" });
@@ -247,7 +247,7 @@ test("top composer posts dashboard notes and chosen/pasted photos together", { t
   await page.getByRole('button',{name:'Remove dropped.png',exact:true}).click();
   await expect(page.locator('[data-photo-status]')).toContainText('2 photos ready');
   await expect(input).toHaveValue(note);
-  let history = await (await page.request.get(`${BASE}/api/assessments/${assessment.id}/history/`)).json();
+  let history = await (await page.request.get(`${BASE}/api/cases/${assessment.id}/history/`)).json();
   expect(history.filter((e: {kind:string}) => e.kind === 'comment')).toHaveLength(0);
   await page.getByRole('button', {name:'Add note',exact:true}).click();
   const entry = page.locator('.event-card').filter({hasText:note});
@@ -255,7 +255,7 @@ test("top composer posts dashboard notes and chosen/pasted photos together", { t
   await expect(entry.getByRole('img')).toHaveCount(2);
   for (const image of await entry.getByRole('img').all()) await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
   await expect(entry.getByRole('link',{name:'Download dashboard.png',exact:true})).toBeVisible();
-  history = await (await page.request.get(`${BASE}/api/assessments/${assessment.id}/history/`)).json();
+  history = await (await page.request.get(`${BASE}/api/cases/${assessment.id}/history/`)).json();
   const notes = history.filter((e: {kind:string}) => e.kind === 'comment');
   expect(notes).toHaveLength(1); expect(notes[0].data.attachments).toHaveLength(2);
   await page.getByRole('link',{name:'Evidence',exact:true}).click();

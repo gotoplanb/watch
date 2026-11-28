@@ -21,7 +21,7 @@ const USER = process.env.SMOKE_USER || "t1a";
 const PASS = process.env.SMOKE_PASSWORD || "watch";
 
 const tier = async (page: any, id: string) =>
-  (await (await page.request.get(`${BASE}/api/incidents/${id}/`)).json()).current_tier;
+  (await (await page.request.get(`${BASE}/api/cases/${id}/`)).json()).current_tier;
 
 test("smoke: health → status → login → create → escalate → T2", { tag: "@local" }, async ({ page }) => {
   // 1. Health — app + basic reachability.
@@ -149,11 +149,11 @@ test("responder journey: escalation reason + resolve reason reach the RCA", { ta
   await page.getByLabel(/what fixed it/i).fill(fix);
   await page.getByTestId("resolve-confirm").click();
   await expect
-    .poll(async () => (await (await page.request.get(`${BASE}/api/incidents/${id}/`)).json()).status, {
+    .poll(async () => (await (await page.request.get(`${BASE}/api/cases/${id}/`)).json()).outcome, {
       message: "incident resolved",
       timeout: 30_000,
     })
-    .toBe("RESOLVED");
+    .toBe("resolved");
 
   // Both human sentences reach the RCA assembly — the point of asking.
   const rca = await (await page.request.get(`${BASE}/ui/incidents/${id}/rca.md`)).text();

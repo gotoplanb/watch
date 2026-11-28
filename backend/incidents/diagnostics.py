@@ -11,7 +11,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from . import assessments
-from .models import Assessment, DiagnosticRun
+from .models import Case, DiagnosticRun
 
 
 DIAGNOSTICS_ACTOR = "system:diagnostics"
@@ -106,9 +106,9 @@ def sumo(query, minutes):
 def _claim_run(assessment, rule, run_id):
     """Return (run, claimed); an existing run is only claimed while still queued."""
     if not run_id:
-        return DiagnosticRun.objects.create(assessment=assessment, rule=rule, state="running", started_at=timezone.now()), True
+        return DiagnosticRun.objects.create(case=assessment, rule=rule, state="running", started_at=timezone.now()), True
     with transaction.atomic():
-        run = DiagnosticRun.objects.select_for_update().get(pk=run_id, assessment=assessment, rule=rule)
+        run = DiagnosticRun.objects.select_for_update().get(pk=run_id, case=assessment, rule=rule)
         if run.state != "queued":
             return run, False
         run.state, run.started_at = "running", timezone.now()
@@ -219,7 +219,7 @@ def _record_success(assessment, rule, run, snapshot, query, measurement):
     run.state = "done"
     outcome = "threshold breached" if breached else "within configured bounds"
     with transaction.atomic():
-        current = Assessment.objects.select_for_update().get(pk=assessment.pk)
+        current = Case.objects.select_for_update().get(pk=assessment.pk)
         assessments.append(assessment, "evidence_added", f"{rule.name}: {outcome}",
                            DIAGNOSTICS_ACTOR, {"query": query, "source": rule.provider,
                                                "result": json.dumps(run.result, indent=2),
@@ -261,7 +261,7 @@ def execute(assessment, rule, run_id=None):
         return run
     snapshot = _snapshot(rule)
     with transaction.atomic():
-        current = Assessment.objects.select_for_update().get(pk=assessment.pk)
+        current = Case.objects.select_for_update().get(pk=assessment.pk)
         assessments.invalidate_conclusion(current)
     assessments.append(assessment, "query_started", f"Started check: {rule.name}", DIAGNOSTICS_ACTOR,
                        {**snapshot, "run_id": str(run.pk)})

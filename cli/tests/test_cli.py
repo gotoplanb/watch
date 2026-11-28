@@ -8,12 +8,14 @@ import pytest
 
 from wt import cli, config
 
-INCIDENT = {"id": "u-1", "number": "INC-0042", "status": "OPEN", "current_tier": "T1",
+INCIDENT = {"id": "u-1", "number": "CASE-0042", "stage": "incident", "current_tier": "T1",
             "acknowledged_at": None, "title": "cpu high", "sla_deadline_at": None,
+            "resolved_at": None, "promoted_at": "2026-11-16T09:59:00Z", "needs_review": False,
             "transitions": [{"at": "2026-11-16T10:00:00Z", "from_status": "OPEN", "from_tier": "T1",
                              "to_status": "OPEN", "to_tier": "T2", "actor": "7", "reason": "r"}]}
-ASSESSMENT = {"id": "a-1", "number": "ASM-0007", "status": "investigating", "title": "latency",
-              "incident": None, "verdict": "", "confidence": 0.5, "created": True}
+ASSESSMENT = {"id": "a-1", "number": "CASE-0007", "stage": "assessing",
+              "assessment_status": "investigating", "title": "latency", "promoted_at": None,
+              "verdict": "", "confidence": 0.5, "created": True}
 
 
 class Fake:
@@ -82,27 +84,49 @@ def test_wt_as_env_and_missing_user(server, monkeypatch):
 
 
 def test_incidents_filters_and_listing(server, capsys):
-    server.reply("GET", "/api/incidents/?status=OPEN&current_tier=T2", body=[INCIDENT])
-    server.reply("GET", "/api/incidents/?", body=[])
+    server.reply("GET", "/api/cases/?stage=incident&current_tier=T2", body=[INCIDENT])
+    server.reply("GET", "/api/cases/?", body=[ASSESSMENT])
+    server.reply("GET", "/api/cases/?outcome=resolved", body=[])
     cli.main(["--as", "t1a", "incidents", "--tier", "T2"])
-    cli.main(["--as", "t1a", "incidents", "--status", "all"])
+    cli.main(["--as", "t1a", "incidents", "--status", "all"])  # assessing-only cases drop out
+    cli.main(["--as", "t1a", "incidents", "--status", "resolved"])
     out = capsys.readouterr().out
-    assert "INC-0042  OPEN     T1" in out
-    assert "No incidents." in out
+    assert "CASE-0042  incident  T1" in out
+    assert out.count("No cases.") == 2
+
+
+def test_cases_by_stage_and_review(server, capsys):
+    server.reply("GET", "/api/cases/?stage=open", body=[ASSESSMENT, {**INCIDENT, "needs_review": True,
+                                                                     "acknowledged_at": "x"}])
+    server.reply("GET", "/api/cases/?stage=review&current_tier=T2", body=[])
+    server.reply("GET", "/api/cases/?", body=[])
+    server.reply("GET", "/api/cases/?stage=assessing", body=[ASSESSMENT])
+    server.reply("POST", "/api/cases/CASE-0042/review/", body={**INCIDENT, "stage": "review",
+                                                               "outcome": "resolved"})
+    cli.main(["--as", "t1a", "cases"])
+    cli.main(["--as", "t1a", "cases", "--stage", "review", "--tier", "T2"])
+    cli.main(["--as", "t1a", "cases", "--stage", "all"])
+    cli.main(["--as", "t1a", "assessments"])
+    cli.main(["--as", "t1a", "review", "case-0042", "--clear", "--reason", "minor"])
+    assert server.calls[-1][3] == {"needed": False, "reason": "minor"}
+    out = capsys.readouterr().out
+    assert "CASE-0007  assessing investigating" in out
+    assert "CASE-0042  incident  T1 acked review" in out
+    assert "CASE-0042  review    resolved" in out
 
 
 def test_action_posts_reason_and_expected_tier(server, capsys):
     escalated = {**INCIDENT, "current_tier": "T2"}
-    server.reply("POST", "/api/incidents/INC-0042/escalate/", body=escalated)
-    argv = ["--as", "t1a", "escalate", "INC-0042", "--expect", "t1", "--reason", "why"]
+    server.reply("POST", "/api/cases/CASE-0042/escalate/", body=escalated)
+    argv = ["--as", "t1a", "escalate", "CASE-0042", "--expect", "t1", "--reason", "why"]
     assert cli.main(argv) == 0
     assert server.calls[0][3] == {"reason": "why", "expected_tier": "T1"}
     assert "T2" in capsys.readouterr().out
 
 
 def test_api_error_exits_1_with_detail(server, capsys):
-    server.reply("POST", "/api/incidents/INC-0042/resolve/", 403, {"detail": "requires T2"})
-    assert cli.main(["--as", "t1a", "resolve", "INC-0042"]) == 1
+    server.reply("POST", "/api/cases/CASE-0042/resolve/", 403, {"detail": "requires T2"})
+    assert cli.main(["--as", "t1a", "resolve", "CASE-0042"]) == 1
     assert "HTTP 403: requires T2" in capsys.readouterr().err
 
 
@@ -126,7 +150,7 @@ def test_assess_and_signal(server, monkeypatch, capsys):
     monkeypatch.setenv("WT_WEBHOOK_SECRET", "s")
     server.reply("POST", "/api/assessments/intake", 201, ASSESSMENT)
     server.reply("POST", "/api/signals/intake", 200,
-                 {"outcome": "correlated", "assessments": [{**ASSESSMENT, "created": False,
+                 {"outcome": "correlated", "cases": [{**ASSESSMENT, "created": False,
                                                             "how": "correlated"}]})
     cli.main(["assess", "latency", "--signal", "p99", "--customer", "acme"])
     cli.main(["signal", "latency", "--signal", "p99", "--key", "m-1", "--resolved",
@@ -136,39 +160,41 @@ def test_assess_and_signal(server, monkeypatch, capsys):
     assert (sent["correlation_key"], sent["state"]) == ("m-1", "resolved")
     assert sent["evidence_url"] == "https://status.example.com/x"
     out = capsys.readouterr().out
-    assert "ASM-0007  investigating latency" in out
+    assert "CASE-0007  assessing investigating    latency" in out
     assert "correlated" in out
     assert "(correlated)" in out
 
 
 def test_show_incident_and_assessment(server, capsys):
-    server.reply("GET", "/api/incidents/INC-0042/", body=INCIDENT)
-    server.reply("GET", "/api/assessments/ASM-0007/", body=ASSESSMENT)
-    server.reply("GET", "/api/assessments/ASM-0007/history/", body=[
+    server.reply("GET", "/api/cases/CASE-0042/", body=INCIDENT)
+    server.reply("GET", "/api/cases/CASE-0042/history/", body=[])
+    server.reply("GET", "/api/cases/CASE-0007/", body=ASSESSMENT)
+    server.reply("GET", "/api/cases/CASE-0007/history/", body=[
         {"id": 9, "occurred_at": "2026-11-16T10:00:00Z", "kind": "note", "actor": "t1a",
          "body": "a\nb"}])
-    cli.main(["--as", "t1a", "show", "INC-0042"])
-    cli.main(["--as", "t1a", "show", "asm-0007"])
+    cli.main(["--as", "t1a", "show", "CASE-0042"])
+    cli.main(["--as", "t1a", "show", "case-0007"])
     out = capsys.readouterr().out
     assert "OPEN/T1 -> OPEN/T2  by 7  r" in out
     assert "note" in out and "t1a: a" in out
-    cli.main(["--as", "t1a", "--json", "show", "ASM-0007"])
+    cli.main(["--as", "t1a", "--json", "show", "CASE-0007"])
     assert json.loads(capsys.readouterr().out)["history"][0]["kind"] == "note"
 
 
 def test_wait_until_and_timeout(server, capsys):
-    server.reply("GET", "/api/incidents/INC-0042/", body=INCIDENT)
-    assert cli.main(["--as", "t1a", "wait", "INC-0042", "--tier", "T1", "--status", "open"]) == 0
-    code = cli.main(["--as", "t1a", "wait", "INC-0042", "--acked", "--timeout", "0.05",
+    server.reply("GET", "/api/cases/CASE-0042/", body=INCIDENT)
+    assert cli.main(["--as", "t1a", "wait", "CASE-0042", "--tier", "T1", "--status", "open",
+                     "--stage", "incident"]) == 0
+    code = cli.main(["--as", "t1a", "wait", "CASE-0042", "--acked", "--timeout", "0.05",
                      "--interval", "0.01"])
     assert code == 2
     assert "timed out" in capsys.readouterr().err
 
 
 def test_api_raw(server, capsys):
-    server.reply("POST", "/api/incidents/INC-0042/ack/", body={"ok": True})
+    server.reply("POST", "/api/cases/CASE-0042/ack/", body={"ok": True})
     body = '{"reason":"x"}'
-    cli.main(["--as", "t1a", "api", "-X", "post", "incidents/INC-0042/ack/", "-d", body])
+    cli.main(["--as", "t1a", "api", "-X", "post", "cases/CASE-0042/ack/", "-d", body])
     assert server.calls[0][3] == {"reason": "x"}
     assert json.loads(capsys.readouterr().out) == {"ok": True}
 
@@ -191,7 +217,7 @@ def test_server_names(monkeypatch):
 
 # --- workspace commands ---------------------------------------------------------------------------
 
-RESULT = {"assessment": "ASM-0007", "status": "promoted", "incident": "INC-0042",
+RESULT = {"case": "CASE-0007", "stage": "incident", "assessment_status": "promoted",
           "events": [{"id": 5, "kind": "incident_promoted", "actor": "t1a", "actor_name": "t1a",
                       "body": "Promoted", "occurred_at": "2026-11-16T10:00:00Z"}]}
 COMM = {"id": "c-1", "state": "review", "revision": 2, "subject": "Update", "body": "Hello",
@@ -207,30 +233,30 @@ def test_pairs_parse_json_lists_and_files():
 
 
 def test_do_posts_fields_and_prints_new_events(server, capsys):
-    server.reply("POST", "/api/assessments/ASM-0007/actions/promote/", body=RESULT)
-    assert cli.main(["--as", "t1a", "do", "asm-0007", "promote", "reason=impact"]) == 0
+    server.reply("POST", "/api/cases/CASE-0007/actions/promote/", body=RESULT)
+    assert cli.main(["--as", "t1a", "do", "case-0007", "promote", "reason=impact"]) == 0
     assert server.calls[0][3] == {"reason": "impact"}
     out = capsys.readouterr().out
     assert "#5" in out and "incident_promoted" in out
-    assert "ASM-0007 promoted -> INC-0042" in out
+    assert "CASE-0007 incident promoted" in out
 
 
 def test_note_uploads_photos_as_multipart(server, tmp_path):
     photo = tmp_path / "shot.png"
     photo.write_bytes(b"\x89PNG\r\n\x1a\nexample")
-    path = "/api/assessments/ASM-0007/actions/comment/"
+    path = "/api/cases/CASE-0007/actions/comment/"
     server.reply("POST", path, body={**RESULT, "events": []})
-    assert cli.main(["--as", "t1a", "note", "ASM-0007", "look", "--photo", str(photo)]) == 0
+    assert cli.main(["--as", "t1a", "note", "CASE-0007", "look", "--photo", str(photo)]) == 0
     _, _, headers, body = server.calls[0]
     assert headers["Content-Type"].startswith("multipart/form-data; boundary=")
     assert b'name="photos"; filename="shot.png"' in body and b"look" in body
 
 
 def test_new_assessment(server, capsys):
-    server.reply("POST", "/api/assessments/", 201, ASSESSMENT)
+    server.reply("POST", "/api/cases/", 201, ASSESSMENT)
     cli.main(["--as", "t1a", "new", "latency", "--signal", "p99", "--customer", "acme"])
     assert server.calls[0][3]["customer"] == "acme"
-    assert "ASM-0007" in capsys.readouterr().out
+    assert "CASE-0007" in capsys.readouterr().out
 
 
 def test_comm_show_and_send_with_current_version(server, capsys):
@@ -244,15 +270,15 @@ def test_comm_show_and_send_with_current_version(server, capsys):
 
 
 def test_lists_and_rca(server, capsys):
-    server.reply("GET", "/api/assessments/ASM-0007/communications/", body=[COMM])
-    server.reply("GET", "/api/assessments/ASM-0007/engagements/", body=[])
-    server.reply("GET", "/api/assessments/ASM-0007/rca/", body={"markdown": "# RCA — ASM-0007"})
+    server.reply("GET", "/api/cases/CASE-0007/communications/", body=[COMM])
+    server.reply("GET", "/api/cases/CASE-0007/engagements/", body=[])
+    server.reply("GET", "/api/cases/CASE-0007/rca/", body={"markdown": "# RCA — CASE-0007"})
     server.reply("GET", "/api/subject-areas/", body=[{"id": 1, "name": "Pay", "members": ["t3a"]}])
-    for argv in (["comms", "ASM-0007"], ["sme", "ASM-0007"], ["rca", "ASM-0007"], ["areas"]):
+    for argv in (["comms", "CASE-0007"], ["sme", "CASE-0007"], ["rca", "CASE-0007"], ["areas"]):
         assert cli.main(["--as", "t1a", *argv]) == 0
     out = capsys.readouterr().out
     assert "c-1  review" in out and "No specialist engagements." in out
-    assert "# RCA — ASM-0007" in out and "Pay  (t3a)" in out
+    assert "# RCA — CASE-0007" in out and "Pay  (t3a)" in out
 
 
 def test_sme_respond_remediation_and_report(server, capsys):
@@ -285,13 +311,13 @@ def test_email_in_posts_the_raw_message(server, tmp_path, monkeypatch, capsys):
     eml = tmp_path / "m.eml"
     eml.write_bytes(b"From: a@b.example\r\nSubject: hi\r\n\r\nbody")
     server.reply("POST", "/api/email/inbound", 201, {"outcome": "signal", "reason": "new signal",
-                                                     "assessments": [ASSESSMENT]})
+                                                     "cases": [ASSESSMENT]})
     assert cli.main(["email-in", str(eml)]) == 0
     _, _, headers, body = server.calls[0]
     assert headers["Content-Type"] == "message/rfc822"
     assert body == eml.read_bytes()
     out = capsys.readouterr().out
-    assert "signal: new signal" in out and "ASM-0007" in out
+    assert "signal: new signal" in out and "CASE-0007" in out
 
 
 def test_maintenance_list_and_add_with_relative_times(server, capsys):

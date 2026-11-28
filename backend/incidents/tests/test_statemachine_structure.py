@@ -65,7 +65,7 @@ def test_timeouts_auto_commit_below_top_tier():
 
 
 def test_waits_preserve_input_with_resultpath():
-    # ResultPath on each wait keeps $.incidentId alive for later tiers (the bug the
+    # ResultPath on each wait keeps $.caseId alive for later tiers (the bug the
     # SFN Local test caught).
     for tier in ("T1", "T2", "T3"):
         assert STATES[f"{tier}_Wait"]["ResultPath"] == "$.decision"

@@ -42,8 +42,8 @@ async function createIncident(page: Page, prefix: string) {
 }
 
 const api = async (page: Page, id: string) =>
-  (await (await page.request.get(`${BASE}/api/incidents/${id}/`)).json()) as {
-    status: string;
+  (await (await page.request.get(`${BASE}/api/cases/${id}/`)).json()) as {
+    stage: string;
     current_tier: string;
     acknowledged_at: string | null;
     sla_deadline_at: string | null;
@@ -172,7 +172,7 @@ test("incident detail: ACK marks acknowledged but keeps the tier and the inciden
   const inc = await api(page, id);
   expect(inc.acknowledged_at, "acknowledged_at set").toBeTruthy();
   expect(inc.current_tier, "tier unchanged by ACK").toBe("T1");
-  expect(inc.status, "still open after ACK").toBe("OPEN");
+  expect(inc.stage, "still an open incident after ACK").toBe("incident");
 
   // ACK does not stop the SLA clock (ADR-007). The deadline only exists once Step Functions has
   // registered the tier's token (cloud engine; `make dev`'s local mode has none), so this is

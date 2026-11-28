@@ -20,20 +20,19 @@ from django.contrib import messages
 
 from . import apikeys
 from . import checks as checks_svc
-from . import envview, escalation, flags, irm_schedule, rca_ai, services, session_index
+from . import envview, irm_schedule, services, session_index
 from .models import (
     AnnotationTag,
     CheckSource,
     CheckSubjectKind,
     Digest,
     EnvStatus,
-    Incident,
+    Case,
+    CaseStage,
     LinkKind,
     OnCallShift,
     Problem,
     ProblemStatus,
-    Rca,
-    RcaStatus,
     SessionCheck,
     Status,
     Tier,
@@ -47,28 +46,29 @@ from .permissions import can_act_on
 _BODY_PARTIAL = "incidents/_body.html"
 
 
-def _resolve_target(incident, target):
-    """Map a 'transition:<id>' / 'event:<id>' string to the object, scoped to THIS incident
-    (so a user can only annotate events on the incident they're viewing)."""
+def _resolve_target(case, target):
+    """Map a 'transition:<id>' / 'case_event:<id>' string to the object, scoped to THIS case (so a
+    user can only annotate entries on the case they're viewing)."""
     kind, _, sid = (target or "").partition(":")
     if not sid.isdigit():
         return None
     if kind == "case_event":
-        from .models import AssessmentEvent
-        return AssessmentEvent.objects.filter(assessment__incident=incident, pk=int(sid)).first()
+        return case.history.filter(pk=int(sid)).first()
     if kind == "transition":
-        return incident.transitions.filter(pk=int(sid)).first()
-    if kind == "event":
-        return incident.events.filter(pk=int(sid)).first()
+        return case.transitions.filter(pk=int(sid)).first()
     return None
 
 
+def _was_assessed(case) -> bool:
+    """A case that began from a signal has the assessment workspace as its page; a direct-intake
+    case (it began at the incident stage) still uses the incident page until #75 merges them."""
+    return bool(case.signal)
+
+
 def _detail_ctx(request, incident, awaiting=None):
-    assessment = getattr(incident, "origin_assessment", None)
     history = services.timeline(incident)
     return {
         "incident": incident,
-        "origin_assessment": assessment,
         # Set when a cloud-mode escalate/resolve has been issued but the commit Lambda hasn't
         # landed yet (ADR-007): the swapped-in body carries a poller that refreshes until the
         # transition commits. Without it the async response shows stale pre-commit state and the
@@ -78,7 +78,7 @@ def _detail_ctx(request, incident, awaiting=None):
         "awaiting": awaiting,
         # Newest-first (ADR-040): the incoming responder reads the handoff brief, then history.
         # RCA assembly (rca_markdown) stays chronological — this reversal is display-only.
-        "timeline": history if assessment else list(reversed(history)),
+        "timeline": list(reversed(history)),
         "can_act": can_act_on(request.user, incident),
         "next_tier": next_tier(incident.current_tier),
         "annotation_tags": AnnotationTag.choices,
@@ -91,16 +91,19 @@ def _detail_ctx(request, incident, awaiting=None):
 @login_required
 @require_GET
 def incident_list(request):
-    qs = Incident.objects.all().order_by("-created_at")
+    """Cases that reached the incident stage (ADR-069), open first by recency."""
+    qs = Case.objects.filter(promoted_at__isnull=False).order_by("-created_at")
     status = request.GET.get("status") or ""
     tier = request.GET.get("tier") or ""
     q = (request.GET.get("q") or "").strip()
-    if status:
-        qs = qs.filter(status=status)
+    if status == Status.OPEN:
+        qs = qs.filter(stage=CaseStage.INCIDENT)
+    elif status == Status.RESOLVED:
+        qs = qs.filter(resolved_at__isnull=False)
     if tier:
         qs = qs.filter(current_tier=tier)
     if q:
-        # one box, both human keys: free text matches the title, INC-… matches the number
+        # one box, both human keys: free text matches the title, CASE-… matches the number
         qs = qs.filter(Q(title__icontains=q) | Q(number__icontains=q))
     ctx = {
         "incidents": list(qs[:200]),
@@ -117,11 +120,22 @@ def incident_list(request):
 @login_required
 @require_GET
 def incident_detail(request, pk):
-    incident = get_object_or_404(Incident, pk=pk)
-    if hasattr(incident, "origin_assessment"):
+    incident = get_object_or_404(Case, pk=pk, promoted_at__isnull=False)
+    if _was_assessed(incident):
         from .operations_ui import workspace
-        return workspace(request, incident.origin_assessment.pk)
+        return workspace(request, incident.pk)
     return render(request, "incidents/detail.html", _detail_ctx(request, incident))
+
+
+@login_required
+@require_GET
+def case_detail(request, pk):
+    """`/ui/cases/<id>/`: the one link to a case at any stage (IRM pages, `wt`, MCP). Until #75's
+    single case page lands it opens the workspace, or the incident page for direct-intake cases."""
+    case = get_object_or_404(Case, pk=pk)
+    if case.promoted_at and not _was_assessed(case):
+        return redirect("ui:incident_detail", pk=case.pk)
+    return redirect("ui:assessment_detail", pk=case.pk)
 
 
 @login_required
@@ -130,11 +144,11 @@ def incident_body(request, pk):
     """The incident body on its own — what a pending handoff card polls while the model writes it
     (ADR-042). Same partial every mutation swaps in, so the poll that lands the brief also refreshes
     everything else; the swapped-in body has no poller, which is how the polling stops."""
-    incident = get_object_or_404(Incident, pk=pk)
+    incident = get_object_or_404(Case, pk=pk)
     # `?await=<tier>:<status>` = an escalate/resolve poller waiting for its commit (see _detail_ctx).
-    # Keep polling only while the incident is still in that state; once it moves, drop the poller.
+    # Keep polling only while the case is still in that state; once it moves, drop the poller.
     await_state = request.GET.get("await") or ""
-    awaiting = await_state if await_state == f"{incident.current_tier}:{incident.status}" else None
+    awaiting = await_state if await_state == f"{incident.current_tier}:{incident.engine_status}" else None
     return render(request, _BODY_PARTIAL, _detail_ctx(request, incident, awaiting=awaiting))
 
 
@@ -143,7 +157,7 @@ def incident_body(request, pk):
 def add_note(request, pk):
     """Post a human note onto the incident timeline (a TimelineEvent of type `note`). Commentary,
     not a state change — available to any authenticated user (like the old add_comment)."""
-    incident = get_object_or_404(Incident, pk=pk)
+    incident = get_object_or_404(Case, pk=pk)
     body = (request.POST.get("body") or "").strip()
     if body:
         services.add_note(incident, actor=request.user.username, body=body)
@@ -155,7 +169,7 @@ def add_note(request, pk):
 def annotate(request, pk):
     """Attach an annotation (note/tag) to ANY timeline event on this incident — a Transition or a
     TimelineEvent (ADR-021). Used to mark up the history for RCA ('this shouldn't have happened')."""
-    incident = get_object_or_404(Incident, pk=pk)
+    incident = get_object_or_404(Case, pk=pk)
     obj = _resolve_target(incident, request.POST.get("target"))
     body = (request.POST.get("body") or "").strip()
     tag = request.POST.get("tag") or AnnotationTag.NOTE
@@ -169,7 +183,7 @@ def annotate(request, pk):
 def rca(request, pk):
     """Download the incident's full annotated timeline assembled as an RCA Markdown document
     (ADR-021) — the clean input to a root-cause writeup. AI-drafted RCA is a flagged follow-up."""
-    incident = get_object_or_404(Incident, pk=pk)
+    incident = get_object_or_404(Case, pk=pk)
     md = services.rca_markdown(incident)
     resp = HttpResponse(md, content_type="text/markdown; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="rca-{incident.id}.md"'
@@ -179,36 +193,23 @@ def rca(request, pk):
 @login_required
 @require_POST
 def act(request, pk, action):
-    incident = get_object_or_404(Incident, pk=pk)
+    incident = get_object_or_404(Case, pk=pk)
     if not can_act_on(request.user, incident):
-        return HttpResponseForbidden("You must hold this incident's tier (or higher) to act.")
-
-    actor = str(request.user.pk)
-    # The human's stated reason — why they escalated (ADR-041) or what actually fixed it (ADR-042).
-    # Optional by design in both cases: we want the signal, not a toll gate. It rides the same paths
-    # as the actor (cloud: SendTaskSuccess → commit Lambda; local: straight to services) and lands on
-    # the Transition, where the next tier's brief and the RCA both read it.
+        return HttpResponseForbidden("You must hold this case's tier (or higher) to act.")
+    # The human's stated reason: why they escalated (ADR-041) or what actually fixed it (ADR-042).
+    # Optional by design; it lands on the Transition, where the next tier's brief and the RCA read it.
     reason = (request.POST.get("reason") or "").strip()
-    if action == "ack":
-        services.acknowledge(incident.id, actor=actor)
-    elif action == "escalate":
-        escalation.send_outcome(incident, escalation.OUTCOME_ESCALATE, actor=actor, reason=reason)
-        if settings.ESCALATION_LOCAL_MODE:
-            services.escalate(incident.id, actor=actor, reason=reason)
-    elif action == "resolve":
-        escalation.send_outcome(incident, escalation.OUTCOME_RESOLVE, actor=actor, reason=reason)
-        if settings.ESCALATION_LOCAL_MODE:
-            services.resolve(incident.id, actor=actor, reason=reason)
-
+    try:
+        services.act(incident, action, actor=str(request.user.pk), reason=reason)
+    except services.ActionError:
+        pass  # stale click (already resolved / moved): re-render the current state
     incident.refresh_from_db()
     # In cloud mode escalate/resolve only issue SendTaskSuccess here; the commit Lambda writes the
-    # new state a beat later (ADR-007), so what we're about to render is still pre-commit. Hand the
-    # body a poller (keyed to the state we're leaving) so it refreshes itself the moment the commit
-    # lands — instead of sitting on stale state until the user reloads. Local mode commits inline
-    # above, so there is nothing to wait for.
+    # new state a beat later (ADR-007), so the body carries a poller keyed to the state we're
+    # leaving and refreshes itself when the commit lands. Local mode commits inline.
     awaiting = None
     if action in ("escalate", "resolve") and not settings.ESCALATION_LOCAL_MODE:
-        awaiting = f"{incident.current_tier}:{incident.status}"
+        awaiting = f"{incident.current_tier}:{incident.engine_status}"
     return render(request, _BODY_PARTIAL, _detail_ctx(request, incident, awaiting=awaiting))
 
 
@@ -511,124 +512,19 @@ def problem_update(request, pk):
     return redirect(_PROBLEM_DETAIL, pk=pk)
 
 
-# --- RCA records (ADR-031): a stored root-cause writeup, document seeded by assembly then edited ---
-
-_RCA_DETAIL = "ui:rca_detail"  # redirect target, reused across the write views
-
-
-@login_required
-@require_GET
-def rca_list(request):
-    return render(request, "incidents/rcas.html", {
-        "rcas": Rca.objects.all()[:200],
-        "incidents": Incident.objects.all()[:200],  # optional seed source in the create form
-    })
-
-
-@login_required
-@require_POST
-def rca_create(request):
-    title = (request.POST.get("title") or "").strip()
-    incident = None
-    incident_id = (request.POST.get("incident") or "").strip()
-    if incident_id:
-        incident = Incident.objects.filter(pk=incident_id).first()
-    if not title and incident is None:
-        return redirect("ui:rcas")  # nothing to go on — need a title or a seed incident
-    rca = services.seed_rca(title=title, incident=incident, actor=request.user.username)
-    return redirect(_RCA_DETAIL, pk=rca.id)
-
-
-@login_required
-@require_GET
-def rca_detail(request, pk):
-    rca = get_object_or_404(Rca, pk=pk)
-    return render(request, "incidents/rca_detail.html", {
-        "rca": rca,
-        "timeline": services.timeline(rca),
-        "statuses": RcaStatus.choices,
-        "users": User.objects.order_by("username"),
-        "links": services.links_for(rca),
-        "link_kinds": LinkKind.choices,
-        "record_number": rca.number,
-        "ai_draft_enabled": flags.is_enabled(services.RCA_AI_FLAG),
-        "ai_provider": settings.RCA_AI_PROVIDER,
-    })
-
-
-@login_required
-@require_POST
-def rca_save_document(request, pk):
-    rca = get_object_or_404(Rca, pk=pk)
-    rca.document = request.POST.get("document") or ""
-    rca.save(update_fields=["document", "updated_at"])
-    return redirect(_RCA_DETAIL, pk=pk)
-
-
-@login_required
-@require_POST
-def rca_ai_draft(request, pk):
-    """Replace the RCA document with a Bedrock-drafted narrative (ADR-021/031/033). Flag-gated:
-    404-adjacent 403 when off so the endpoint can't be driven while the control is hidden."""
-    if not flags.is_enabled(services.RCA_AI_FLAG):
-        return HttpResponseForbidden("AI RCA drafting is not enabled")
-    rca = get_object_or_404(Rca, pk=pk)
-    try:
-        services.draft_rca(rca, actor=request.user.username)
-        messages.success(request, "AI draft generated — review and edit before finalising.")
-    except rca_ai.DraftError as exc:
-        messages.error(request, f"AI draft failed: {exc}")
-    return redirect(_RCA_DETAIL, pk=pk)
-
-
-@login_required
-@require_POST
-def rca_add_note(request, pk):
-    rca = get_object_or_404(Rca, pk=pk)
-    body = (request.POST.get("body") or "").strip()
-    if body:
-        services.add_note(rca, actor=request.user.username, body=body)
-    return redirect(_RCA_DETAIL, pk=pk)
-
-
-@login_required
-@require_POST
-def rca_update(request, pk):
-    """Status + assignee changes; a status change posts a system event to the shared timeline."""
-    rca = get_object_or_404(Rca, pk=pk)
-    fields = []
-    status = request.POST.get("status")
-    if status in RcaStatus.values and status != rca.status:
-        old, rca.status = rca.status, status
-        fields.append("status")
-        services.post_system_event(rca, f"Status {old} → {status} by {request.user.username}")
-    assignee_id = (request.POST.get("assignee") or "").strip()
-    if assignee_id.isdigit() and User.objects.filter(pk=assignee_id).exists():
-        rca.assignee_id = int(assignee_id)
-        fields.append("assignee")
-    elif not assignee_id and rca.assignee_id:
-        rca.assignee = None
-        fields.append("assignee")
-    if fields:
-        rca.save(update_fields=fields + ["updated_at"])
-    return redirect(_RCA_DETAIL, pk=pk)
-
-
-# --- Generic record links (ADR-031) — shared add/remove across incident/problem/rca details ---
+# --- Generic record links (ADR-031) — shared add/remove across case and problem pages ---
 
 def _record_detail_redirect(record):
-    """Redirect back to a record's /ui detail page after a link add/remove."""
+    """Redirect back to a record's /ui page after a link add/remove."""
     if isinstance(record, Problem):
         return redirect(_PROBLEM_DETAIL, pk=record.id)
-    if isinstance(record, Rca):
-        return redirect(_RCA_DETAIL, pk=record.id)
-    return redirect("ui:incident_detail", pk=record.id)
+    return redirect("ui:case_detail", pk=record.id)
 
 
 @login_required
 @require_POST
 def link_add(request):
-    """Link two records by their human numbers (INC-/PRB-/RCA-). Redirects back to the source record
+    """Link two records by their human numbers (CASE-/PRB-). Redirects back to the source record
     with a success/error message so a bad or missing number isn't a silent no-op."""
     to_number = request.POST.get("to_number", "").strip()
     src = services.record_for_number(request.POST.get("from_number", ""))
@@ -638,8 +534,8 @@ def link_add(request):
     if dst is None:
         messages.error(
             request,
-            f"No record found for “{to_number or '—'}”. Enter a record number like INC-0007 "
-            "(shown next to each incident/problem/RCA).",
+            f"No record found for “{to_number or '—'}”. Enter a record number like CASE-0007 "
+            "(shown next to each case and problem).",
         )
         return _record_detail_redirect(src)
     link, created = services.link_records(src, dst, kind=request.POST.get("kind", ""), actor=request.user.username)

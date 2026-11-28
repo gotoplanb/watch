@@ -5,7 +5,8 @@ import pytest
 from django.contrib.auth.models import Group, User
 from rest_framework.test import APIClient
 
-from incidents.models import Incident, Status, Tier
+from incidents.models import Status, Tier
+from incidents.tests.factories import incidents, make_incident
 
 
 @pytest.fixture
@@ -23,22 +24,22 @@ def _user(username, *tiers, **kw):
 
 def _incident(tier=Tier.T1, **kw):
     data = dict(source="sumo", payload={}, title="t",
-                dedupe_key=f"k-{tier}-{Incident.objects.count()}", current_tier=tier)
+                dedupe_key=f"k-{tier}-{incidents().count()}", current_tier=tier)
     data.update(kw)
-    return Incident.objects.create(**data)
+    return make_incident(**data)
 
 
 @pytest.mark.django_db
 def test_list_requires_authentication(client):
-    assert client.get("/api/incidents/").status_code == 403
+    assert client.get("/api/cases/").status_code == 403
 
 
 @pytest.mark.django_db
 def test_list_and_retrieve_authenticated(client):
     inc = _incident()
     client.force_authenticate(_user("viewer"))
-    assert client.get("/api/incidents/").status_code == 200
-    body = client.get(f"/api/incidents/{inc.id}/").json()
+    assert client.get("/api/cases/").status_code == 200
+    body = client.get(f"/api/cases/{inc.id}/").json()
     assert body["id"] == str(inc.id)
     assert body["transitions"] == []
 
@@ -47,10 +48,10 @@ def test_list_and_retrieve_authenticated(client):
 def test_ack_then_escalate(client):
     inc = _incident(Tier.T1)
     client.force_authenticate(_user("t1", "T1"))
-    ack = client.post(f"/api/incidents/{inc.id}/ack/", {"expected_tier": "T1"}, format="json")
+    ack = client.post(f"/api/cases/{inc.id}/ack/", {"expected_tier": "T1"}, format="json")
     assert ack.status_code == 200
     assert ack.json()["acknowledged_at"] is not None
-    esc = client.post(f"/api/incidents/{inc.id}/escalate/", {"expected_tier": "T1"}, format="json")
+    esc = client.post(f"/api/cases/{inc.id}/escalate/", {"expected_tier": "T1"}, format="json")
     assert esc.status_code == 200
     assert esc.json()["current_tier"] == "T2"
 
@@ -59,16 +60,16 @@ def test_ack_then_escalate(client):
 def test_resolve_action(client):
     inc = _incident(Tier.T1)
     client.force_authenticate(_user("t1b", "T1"))
-    res = client.post(f"/api/incidents/{inc.id}/resolve/", {"expected_tier": "T1"}, format="json")
+    res = client.post(f"/api/cases/{inc.id}/resolve/", {"expected_tier": "T1"}, format="json")
     assert res.status_code == 200
-    assert res.json()["status"] == Status.RESOLVED
+    assert (res.json()["stage"], res.json()["outcome"]) == ("closed", "resolved")
 
 
 @pytest.mark.django_db
 def test_lower_tier_forbidden(client):
     inc = _incident(Tier.T3)
     client.force_authenticate(_user("t1c", "T1"))
-    assert client.post(f"/api/incidents/{inc.id}/ack/", {"expected_tier": "T3"},
+    assert client.post(f"/api/cases/{inc.id}/ack/", {"expected_tier": "T3"},
                        format="json").status_code == 403
 
 
@@ -76,7 +77,7 @@ def test_lower_tier_forbidden(client):
 def test_stale_expected_tier_conflicts(client):
     inc = _incident(Tier.T2)
     client.force_authenticate(_user("t3", "T3"))  # authorized (senior), but stale tier
-    assert client.post(f"/api/incidents/{inc.id}/ack/", {"expected_tier": "T1"},
+    assert client.post(f"/api/cases/{inc.id}/ack/", {"expected_tier": "T1"},
                        format="json").status_code == 409
 
 
@@ -85,7 +86,7 @@ def test_action_without_expected_tier_is_allowed(client):
     inc = _incident(Tier.T1)
     client.force_authenticate(_user("t1d", "T1"))
     # expected_tier is optional; omitting it skips the optimistic check.
-    assert client.post(f"/api/incidents/{inc.id}/ack/", {}, format="json").status_code == 200
+    assert client.post(f"/api/cases/{inc.id}/ack/", {}, format="json").status_code == 200
 
 
 @pytest.mark.django_db
@@ -97,6 +98,6 @@ def test_escalate_real_mode_branch_does_not_call_services(client, settings, monk
     monkeypatch.setattr(escalation, "send_outcome", lambda *a, **k: None)
     inc = _incident(Tier.T1)
     client.force_authenticate(_user("t1e", "T1"))
-    res = client.post(f"/api/incidents/{inc.id}/escalate/", {"expected_tier": "T1"}, format="json")
+    res = client.post(f"/api/cases/{inc.id}/escalate/", {"expected_tier": "T1"}, format="json")
     assert res.status_code == 200
     assert res.json()["current_tier"] == "T1"

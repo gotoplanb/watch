@@ -16,7 +16,5 @@ def handler(event, context=None):
     _bootstrap.setup_django()
     from incidents import services
 
-    incident = services.record_tier_token(
-        event["incidentId"], event["tier"], event["taskToken"]
-    )
-    return {"recorded": True, "incidentId": event["incidentId"], "tier": incident.current_tier}
+    case = services.record_tier_token(event["caseId"], event["tier"], event["taskToken"])
+    return {"recorded": True, "caseId": event["caseId"], "tier": case.current_tier}

@@ -6,16 +6,16 @@ import hmac
 import json
 
 import pytest
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import User
 from django.test import Client
 
 from incidents import checks as checks_svc
+from incidents.tests.factories import incidents, make_incident
 from incidents import events, services, trace_store
 from incidents.intake import create_incident_idempotent
 from incidents.models import (
     CheckSubjectKind,
     DeliveryStatus,
-    Incident,
     Tier,
     WebhookDelivery,
     WebhookSubscription,
@@ -144,9 +144,9 @@ def test_subscription_matches():
 
 def _incident(tier=Tier.T1, **kw):
     data = dict(source="sumo", payload={}, title="disk full",
-                dedupe_key=f"ev-{tier}-{Incident.objects.count()}", current_tier=tier)
+                dedupe_key=f"ev-{tier}-{incidents().count()}", current_tier=tier)
     data.update(kw)
-    return Incident.objects.create(**data)
+    return make_incident(**data)
 
 
 @pytest.mark.django_db
@@ -156,14 +156,14 @@ def test_escalate_and_resolve_emit(post):
     services.escalate(inc.id, actor="7")
     services.resolve(inc.id, actor="7")
     events_seen = set(WebhookDelivery.objects.values_list("event_type", flat=True))
-    assert {"incident.escalated", "incident.resolved"} <= events_seen
+    assert {"case.escalated", "case.resolved"} <= events_seen
 
 
 @pytest.mark.django_db
 def test_intake_create_emits(post):
     _sub()
     create_incident_idempotent(source="s", payload={}, title="t", source_event_id="e1")
-    assert WebhookDelivery.objects.filter(event_type="incident.created").count() == 1
+    assert WebhookDelivery.objects.filter(event_type="case.opened").count() == 1
 
 
 @pytest.mark.django_db

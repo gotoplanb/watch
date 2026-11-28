@@ -6,7 +6,8 @@ from django.contrib.auth.models import Group, User
 from django.test import Client
 
 from incidents import flags, handoff_ai, services
-from incidents.models import EventType, Incident, Tier
+from incidents.tests.factories import make_incident
+from incidents.models import Case, EventType, Tier
 from incidents.rca_ai import DraftResult
 
 
@@ -18,7 +19,7 @@ def _handoff_on():
 
 
 def _mk_incident(**kw):
-    return Incident.objects.create(source="test", title="checkout latency", dedupe_key="h1", **kw)
+    return make_incident(source="test", title="checkout latency", dedupe_key="h1", **kw)
 
 
 def _mk_user(name, tier):
@@ -99,7 +100,7 @@ def test_escalate_posts_brief_as_newest_event(settings, django_capture_on_commit
     incident = _mk_incident()
     with django_capture_on_commit_callbacks(execute=True):
         services.escalate(incident.id, actor=str(user.pk), reason="need the foreman")
-    event = incident.events.filter(type=EventType.AI, data__kind="handoff").get()
+    event = services.latest_handoff(incident)
     assert event.data["to_tier"] == "T2"
     assert "WHY T2 IS ENGAGED" in event.body
     assert "t2a deliberately escalated" in event.body
@@ -113,7 +114,7 @@ def test_auto_escalation_brief_blames_the_clock(settings, django_capture_on_comm
     from incidents.models import Transition
     with django_capture_on_commit_callbacks(execute=True):
         services.escalate(incident.id, actor=Transition.SYSTEM_ACTOR)
-    event = incident.events.filter(data__kind="handoff").get()
+    event = services.latest_handoff(incident)
     assert "SLA clock expired" in event.body
 
 
@@ -123,7 +124,7 @@ def test_flag_off_no_brief(settings, django_capture_on_commit_callbacks):
     incident = _mk_incident()
     with django_capture_on_commit_callbacks(execute=True):
         services.escalate(incident.id, actor="1")
-    assert not incident.events.filter(data__kind="handoff").exists()
+    assert services.latest_handoff(incident) is None
 
 
 @pytest.mark.django_db(transaction=True)
@@ -133,7 +134,7 @@ def test_flag_unset_defaults_off(settings, django_capture_on_commit_callbacks):
     incident = _mk_incident()
     with django_capture_on_commit_callbacks(execute=True):
         services.escalate(incident.id, actor="1")
-    assert not incident.events.filter(data__kind="handoff").exists()
+    assert services.latest_handoff(incident) is None
 
 
 @pytest.mark.django_db(transaction=True)
@@ -150,7 +151,7 @@ def test_brief_failure_never_breaks_escalation(settings, monkeypatch,
     assert incident.current_tier == Tier.T2          # escalation committed regardless
     # The card is reserved before the model is called (ADR-042), so a dead model leaves a card that
     # SAYS so rather than a silently missing brief — but never an exception into the escalation.
-    assert incident.events.get(data__kind="handoff").data["status"] == "failed"
+    assert services.latest_handoff(incident).data["status"] == "failed"
 
 
 # --- the detail page: newest-first, handoff card on top ---
@@ -186,7 +187,7 @@ def test_ui_escalate_captures_optional_reason(settings, django_capture_on_commit
                     {"reason": "swapped the SDK back, no change — needs a vendor call"})
     transition = incident.transitions.get(to_tier=Tier.T2)
     assert transition.reason == "swapped the SDK back, no change — needs a vendor call"
-    brief = incident.events.get(data__kind="handoff")
+    brief = services.latest_handoff(incident)
     assert "needs a vendor call" in brief.body      # quoted verbatim to the incoming responder
     assert "t2b deliberately escalated" in brief.body
 
@@ -203,7 +204,7 @@ def test_ui_escalate_without_reason_still_escalates(settings, django_capture_on_
         client.post(f"/ui/incidents/{incident.id}/escalate/", {"reason": "   "})
     incident.refresh_from_db()
     assert incident.current_tier == Tier.T2
-    assert incident.events.filter(data__kind="handoff").exists()
+    assert services.latest_handoff(incident) is not None
 
 
 # --- async generation: the card is reserved in the request, written off it (ADR-042) ---
@@ -223,7 +224,7 @@ def test_escalate_enqueues_the_brief_when_a_worker_exists(settings, monkeypatch,
         incident = _mk_incident()
         with django_capture_on_commit_callbacks(execute=True):
             services.escalate(incident.id, actor="1")
-        event = incident.events.get(data__kind="handoff")
+        event = services.latest_handoff(incident)
         assert event.data["status"] == "pending"
         assert event.body == ""
         assert calls == [("handoff", event.id)]
@@ -241,11 +242,11 @@ def test_worker_fills_the_pending_card(settings, django_capture_on_commit_callba
         incident = _mk_incident()
         with django_capture_on_commit_callbacks(execute=True):
             services.escalate(incident.id, actor=str(user.pk), reason="tried the runbook")
-        event = incident.events.get(data__kind="handoff")
+        event = services.latest_handoff(incident)
         queue.run_job("handoff", event.id)          # what run_sqs_worker does
     finally:
         queue.set_provider_for_tests(None)
-    event.refresh_from_db()
+    event = services.latest_handoff(incident)
     assert event.data["status"] == "ready"
     assert event.data["provider"] == "stub"
     assert "WHY T2 IS ENGAGED" in event.body
@@ -260,10 +261,11 @@ def test_redelivered_job_never_overwrites_a_written_brief(settings,
     incident = _mk_incident()
     with django_capture_on_commit_callbacks(execute=True):
         services.escalate(incident.id, actor="1")      # local provider → written inline
-    event = incident.events.get(data__kind="handoff")
+    event = services.latest_handoff(incident)
     body, data = event.body, dict(event.data)
-    services.write_handoff_brief(event.id)             # redelivery
-    event.refresh_from_db()
+    pending = incident.history.get(kind="ai_event", data__kind="handoff")
+    assert services.write_handoff_brief(pending.id) == event   # redelivery returns the written brief
+    event = services.latest_handoff(incident)
     assert event.body == body
     assert event.data == data
 
@@ -284,8 +286,7 @@ def test_a_failed_brief_marks_the_card_and_raises_for_redrive(settings, monkeypa
     monkeypatch.setattr(handoff_ai, "brief", boom)
     with pytest.raises(handoff_ai.HandoffError):
         services.write_handoff_brief(event.id)
-    event.refresh_from_db()
-    assert event.data["status"] == "failed"
+    assert services.latest_handoff(incident).data["status"] == "failed"
 
 
 @pytest.mark.django_db(transaction=True)
@@ -332,7 +333,7 @@ def test_ui_resolve_captures_what_fixed_it():
                 {"reason": "rolled back the payments deploy"})
     incident.refresh_from_db()
     transition = incident.transitions.latest("at")
-    assert incident.status == "RESOLVED"
+    assert incident.engine_status == "RESOLVED"
     assert transition.reason == "rolled back the payments deploy"
     # and it reaches the RCA, which is the whole point of asking
     assert "rolled back the payments deploy" in services.rca_markdown(incident)
@@ -346,7 +347,7 @@ def test_ui_resolve_without_a_reason_still_resolves():
     client.force_login(user)
     client.post(f"/ui/incidents/{incident.id}/resolve/", {"reason": "  "})
     incident.refresh_from_db()
-    assert incident.status == "RESOLVED"
+    assert incident.engine_status == "RESOLVED"
     assert incident.transitions.latest("at").reason == "resolved"  # the default, not blank
 
 
@@ -365,7 +366,7 @@ def test_send_outcome_carries_reason_to_the_engine(settings, monkeypatch):
             sent["output"] = output
 
     monkeypatch.setattr(escalation, "_client", lambda: FakeClient())
-    incident = Incident(current_task_token="tok")
+    incident = Case(current_task_token="tok")
     escalation.send_outcome(incident, escalation.OUTCOME_ESCALATE, actor="7",
                             reason="exhausted my runbooks")
     assert '"reason": "exhausted my runbooks"' in sent["output"]

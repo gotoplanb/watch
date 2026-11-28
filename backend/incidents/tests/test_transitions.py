@@ -2,14 +2,15 @@
 import pytest
 
 from incidents import services
-from incidents.models import Incident, Status, Tier
+from incidents.tests.factories import make_incident
+from incidents.models import Status, Tier
 
 
 def _incident(**kw):
     defaults = dict(source="sumo", payload={}, title="t", dedupe_key="k",
                     current_task_token="tok-T1")
     defaults.update(kw)
-    return Incident.objects.create(**defaults)
+    return make_incident(**defaults)
 
 
 @pytest.mark.django_db
@@ -47,7 +48,7 @@ def test_resolve_is_terminal_and_consumes_token():
     inc = _incident(current_tier=Tier.T2)
     services.resolve(inc.id, actor="7", reason="fixed")
     inc.refresh_from_db()
-    assert inc.status == Status.RESOLVED
+    assert inc.engine_status == Status.RESOLVED
     assert inc.current_task_token == ""  # consumed -> no zombie timer
     # Resolve-from-any-tier: audit records the tier it resolved at (T2).
     last = inc.transitions.last()

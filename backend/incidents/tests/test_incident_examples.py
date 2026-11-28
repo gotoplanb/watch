@@ -9,7 +9,8 @@ from django.contrib.auth.models import Group, User
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from incidents.models import Annotation, Incident, Problem, Rca, RecordLink, Transition
+from incidents.models import Annotation, Problem, RcaProjection, RecordLink, Transition
+from incidents.tests.factories import incidents
 from incidents.services import timeline
 
 pytestmark = pytest.mark.django_db
@@ -55,8 +56,8 @@ def test_import_is_linked_chronological_and_preserves_operator_edits(example_fil
     with patch("incidents.events.emit", side_effect=AssertionError("No outbound events")), \
          patch("incidents.notify.send", side_effect=AssertionError("No paging")):
         assert "Created 1" in _run(path)
-    incident = Incident.objects.get()
-    assert (incident.status, incident.current_tier) == ("RESOLVED", "T2")
+    incident = incidents().get()
+    assert (incident.engine_status, incident.current_tier, incident.stage) == ("RESOLVED", "T2", "review")
     assert incident.assignee.username == "responder2"
     assert not incident.current_task_token
     assert not incident.escalation_execution_arn
@@ -68,10 +69,11 @@ def test_import_is_linked_chronological_and_preserves_operator_edits(example_fil
     assert incident.created_at < incident.acknowledged_at < incident.updated_at
     assert Transition.objects.count() == 4
     assert Annotation.objects.get().tag == "root-cause"
-    assert (Problem.objects.count(), Rca.objects.count(), RecordLink.objects.count()) == (1, 1, 3)
+    assert (Problem.objects.count(), RecordLink.objects.count()) == (1, 1)
+    assert RcaProjection.objects.get(case=incident).state == "draft"
     client.force_login(incident.assignee)
     for url in (f"/ui/incidents/{incident.pk}/", f"/ui/problems/{Problem.objects.get().pk}/",
-                f"/ui/rcas/{Rca.objects.get().pk}/", f"/ui/incidents/{incident.pk}/rca.md"):
+                f"/ui/incidents/{incident.pk}/rca.md"):
         assert client.get(url).status_code == 200
     incident.title = "Edited by operator"
     incident.save()
@@ -79,7 +81,7 @@ def test_import_is_linked_chronological_and_preserves_operator_edits(example_fil
     incident.refresh_from_db()
     assert incident.title == "Edited by operator"
     assert Transition.objects.count() == 4
-    assert RecordLink.objects.count() == 3
+    assert RecordLink.objects.count() == 1
 
 
 @pytest.mark.parametrize("field,value", [("DEBUG", False), ("ESCALATION_LOCAL_MODE", False)])
@@ -88,7 +90,7 @@ def test_refuses_nonlocal_configuration(example_file, settings, field, value):
     setattr(settings, field, value)
     with pytest.raises(CommandError, match="requires DEBUG"):
         _run(path)
-    assert not Incident.objects.exists()
+    assert not incidents().exists()
 
 
 @pytest.mark.parametrize("case", ["missing_user", "wrong_role", "bad_time", "after_resolve", "final_rca", "duplicate"])
@@ -112,15 +114,15 @@ def test_invalid_scenario_cannot_partially_import(example_file, case):
     path.write_text(json.dumps(document))
     with pytest.raises(CommandError):
         _run(path)
-    assert not Incident.objects.exists()
+    assert not incidents().exists()
 
 
 def test_database_failure_rolls_back_entire_collection(example_file):
     path, _ = example_file
-    with patch.object(Rca.objects, "create", side_effect=RuntimeError("database failure")):
+    with patch.object(RcaProjection.objects, "create", side_effect=RuntimeError("database failure")):
         with pytest.raises(RuntimeError, match="database failure"):
             _run(path)
-    assert not Incident.objects.exists()
+    assert not incidents().exists()
     assert not Problem.objects.exists()
     assert not Transition.objects.exists()
     assert not Annotation.objects.exists()

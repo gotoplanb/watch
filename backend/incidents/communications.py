@@ -9,7 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .assessments import AssessmentConflict, append
-from .models import Assessment, Communication, CommunicationRevision, OutboxMessage
+from .models import Case, Communication, CommunicationRevision, OutboxMessage
 
 
 def validate_recipients(recipients):
@@ -31,8 +31,8 @@ def validate_recipients(recipients):
 
 
 def _lock(pk):
-    identity = Communication.objects.only("assessment_id").get(pk=pk)
-    assessment = Assessment.objects.select_for_update().get(pk=identity.assessment_id)
+    identity = Communication.objects.only("case_id").get(pk=pk)
+    assessment = Case.objects.select_for_update().get(pk=identity.case_id)
     communication = Communication.objects.select_for_update().get(pk=pk)
     return assessment, communication
 
@@ -53,7 +53,7 @@ def _content(subject, body, recipients):
 @transaction.atomic
 def draft(pk, *, actor, subject, body, recipients, review_seconds=300, sla_seconds=900,
           auto_send=False, purpose="update", sla_deadline=None):
-    assessment = Assessment.objects.select_for_update().get(pk=pk)
+    assessment = Case.objects.select_for_update().get(pk=pk)
     subject, body, recipients = _content(subject, body, recipients)
     if not 1 <= review_seconds <= 86400 or not 1 <= sla_seconds <= 604800:
         raise ValueError("Choose a positive review window and SLA within the supported range.")
@@ -63,7 +63,7 @@ def draft(pk, *, actor, subject, body, recipients, review_seconds=300, sla_secon
     # Initial response starts at signal receipt; later updates start at drafting.
     deadline = sla_deadline or ((assessment.created_at if purpose == "initial" else now) + timedelta(seconds=sla_seconds))
     row = Communication.objects.create(
-        assessment=assessment, purpose=purpose, auto_send=auto_send,
+        case=assessment, purpose=purpose, auto_send=auto_send,
         review_deadline=min(now + timedelta(seconds=review_seconds), deadline), sla_deadline=deadline,
     )
     CommunicationRevision.objects.create(communication=row, version=1, subject=subject, body=body,

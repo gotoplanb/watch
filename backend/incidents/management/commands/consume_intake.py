@@ -11,12 +11,11 @@ import json
 
 from django.core.management.base import BaseCommand
 
-from incidents import escalation
-from incidents.intake import create_incident_idempotent
+from incidents.intake import open_incident
 
 
 class Command(BaseCommand):
-    help = "Create an incident from a payload via the idempotent intake path."
+    help = "Open a case at the incident stage from a payload via the idempotent intake path."
 
     def add_arguments(self, parser):
         parser.add_argument("--source", required=True)
@@ -25,14 +24,11 @@ class Command(BaseCommand):
         parser.add_argument("--payload", default="{}")
 
     def handle(self, *args, **opts):
-        incident, created = create_incident_idempotent(
+        incident, created = open_incident(
             source=opts["source"],
             title=opts["title"],
             payload=json.loads(opts["payload"]),
             source_event_id=opts["event_id"] or None,
         )
-        if created:
-            incident.escalation_execution_arn = escalation.start_escalation(incident)
-            incident.save(update_fields=["escalation_execution_arn", "updated_at"])
         verb = "created" if created else "deduped (no-op)"
-        self.stdout.write(self.style.SUCCESS(f"{verb}: {incident.id} [{incident.status}]"))
+        self.stdout.write(self.style.SUCCESS(f"{verb}: {incident.number} [{incident.stage}]"))

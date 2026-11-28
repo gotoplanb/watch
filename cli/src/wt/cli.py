@@ -15,9 +15,6 @@ from pathlib import Path
 from . import __version__, config, parser
 from .http import ApiError, request
 
-ASSESSMENT_PREFIX = "ASM-"
-
-
 class Api:
     def __init__(self, server: str, user: str | None):
         self.server = server
@@ -114,27 +111,40 @@ def run(args, client: Api):
         case "key":
             config.set_key(client.server, args.username, args.key)
             print(f"Stored {args.username}'s key for {client.server}.")
-        case "incidents":
-            query = "" if args.status.upper() == "ALL" else f"status={args.status}"
+        case "cases":
+            query = "" if args.stage.lower() == "all" else f"stage={args.stage.lower()}"
             if args.tier:
                 query += f"&current_tier={args.tier}"
-            _out(args, client.get(f"incidents/?{query.lstrip('&')}"), _print_incidents)
+            _out(args, client.get(f"cases/?{query.lstrip('&')}"), _print_cases)
+        case "incidents":
+            status = args.status.upper()
+            query = {"OPEN": "stage=incident", "RESOLVED": "outcome=resolved"}.get(status, "")
+            if args.tier:
+                query += f"&current_tier={args.tier}"
+            rows = client.get(f"cases/?{query.lstrip('&')}")
+            if status == "ALL":
+                rows = [row for row in rows if row.get("promoted_at")]
+            _out(args, rows, _print_cases)
         case "assessments":
-            path = f"assessments/?status={args.status}" if args.status else "assessments/"
-            _out(args, client.get(path), _print_assessments)
+            path = f"cases/?assessment_status={args.status}" if args.status else "cases/?stage=assessing"
+            _out(args, client.get(path), _print_cases)
         case "show":
             return _show(args, client)
         case "ack" | "escalate" | "resolve":
             body = {"reason": args.reason}
             if args.expect:
                 body["expected_tier"] = args.expect.upper()
-            incident = client.send("POST", f"incidents/{args.number}/{args.command}/", body)
-            _out(args, incident, lambda i: print(_incident_line(i)))
+            case = client.send("POST", f"cases/{args.number}/{args.command}/", body)
+            _out(args, case, lambda c: print(_case_line(c)))
+        case "review":
+            body = {"needed": not args.clear, "reason": args.reason}
+            _out(args, client.send("POST", f"cases/{args.number}/review/", body),
+                 lambda c: print(_case_line(c)))
         case "intake":
             body = {"source": args.source, "title": args.title,
                     "source_event_id": args.event_id, "payload": args.payload}
-            _out(args, client.webhook("intake/webhook", body), lambda i: print(
-                _incident_line(i) + ("" if i["created"] else "  (existing, deduped)")))
+            _out(args, client.webhook("intake/webhook", body), lambda c: print(
+                _case_line(c) + ("" if c["created"] else "  (existing, deduped)")))
         case "assess" | "signal":
             return _signal(args, client)
         case "email-in":
@@ -160,90 +170,86 @@ def _signal(args, client):
             **({"evidence_url": args.url} if getattr(args, "url", "") else {})}
     path = "assessments/intake" if args.command == "assess" else "signals/intake"
     reply = client.webhook(path, body)
-    rows = [reply] if args.command == "assess" else reply["assessments"]
+    rows = [reply] if args.command == "assess" else reply["cases"]
     def human(_):
         if "outcome" in reply:
             print(f"{reply['outcome']}")
         for row in rows:
             how = row.get("how", "created" if row["created"] else "existing")
-            print(_assessment_line(row) + ("" if how == "created" else f"  ({how})"))
+            print(_case_line(row) + ("" if how == "created" else f"  ({how})"))
 
     _out(args, reply, human)
 
 
 def _print_email(reply):
     print(f"{reply['outcome']}: {reply['reason']}")
-    for row in reply["assessments"]:
-        print(_assessment_line(row) + ("" if row["created"] else "  (existing)"))
+    for row in reply["cases"]:
+        print(_case_line(row) + ("" if row["created"] else "  (existing)"))
 
 
-def _incident_line(i) -> str:
-    acked = " acked" if i.get("acknowledged_at") else ""
-    number = i.get("number") or i["id"]
-    return f"{number:9} {i['status']:8} {i['current_tier']}{acked:6}  {i['title']}"
+def _case_line(c) -> str:
+    """number, stage, then the stage's state: tier (+ acked, review) for an incident, the
+    assessment status while assessing, the outcome once it's over."""
+    number = c.get("number") or c["id"]
+    stage = c.get("stage", "")
+    if stage == "incident":
+        state = c.get("current_tier", "") + (" acked" if c.get("acknowledged_at") else "")
+    elif stage == "assessing":
+        state = c.get("assessment_status", "")
+    else:
+        state = c.get("outcome") or ""
+    if c.get("needs_review") and stage == "incident":
+        state += " review"
+    return f"{number:10} {stage:9} {state:16} {c['title']}"
 
 
-def _assessment_line(a) -> str:
-    promoted = f" -> incident {a['incident']}" if a.get("incident") else ""
-    return f"{a['number']:9} {a['status']:13} {a['title']}{promoted}"
-
-
-def _print_incidents(rows):
+def _print_cases(rows):
     if not rows:
-        print("No incidents.")
+        print("No cases.")
     for row in rows:
-        print(_incident_line(row))
-
-
-def _print_assessments(rows):
-    if not rows:
-        print("No assessments.")
-    for row in rows:
-        print(_assessment_line(row))
+        print(_case_line(row))
 
 
 def _show(args, client):
-    if args.number.upper().startswith(ASSESSMENT_PREFIX):
-        assessment = client.get(f"assessments/{args.number}/")
-        history = client.get(f"assessments/{args.number}/history/")
-        if args.json:
-            print(json.dumps({**assessment, "history": history}, indent=2))
-            return
-        print(_assessment_line(assessment))
-        for key in ("verdict", "confidence", "severity", "conclusion", "customer", "service",
-                    "supplier", "automation_state"):
-            if assessment.get(key) not in (None, ""):
-                print(f"  {key:16} {assessment[key]}")
-        for event in history:
-            print(_event_line(event))
-        return
-    incident = client.get(f"incidents/{args.number}/")
+    case = client.get(f"cases/{args.number}/")
+    history = client.get(f"cases/{args.number}/history/")
     if args.json:
-        print(json.dumps(incident, indent=2))
+        print(json.dumps({**case, "history": history}, indent=2))
         return
-    print(_incident_line(incident))
-    print(f"  sla deadline     {incident.get('sla_deadline_at')}")
-    for t in incident.get("transitions", []):
+    print(_case_line(case))
+    for key in ("verdict", "confidence", "severity", "conclusion", "customer", "service",
+                "supplier", "automation_state", "sla_deadline_at"):
+        if case.get(key) not in (None, "", "unknown"):
+            print(f"  {key:16} {case[key]}")
+    for t in case.get("transitions", []):
         who = t.get("actor_name") or t["actor"]
         print(f"  {t['at'][:19]}  {t['from_status']}/{t['from_tier']} -> "
               f"{t['to_status']}/{t['to_tier']}  by {who}  {t['reason']}")
+    for event in history:
+        print(_event_line(event))
 
 
-def _matches(incident, args) -> bool:
-    return ((not args.tier or incident["current_tier"] == args.tier.upper())
-            and (not args.status or incident["status"] == args.status.upper())
-            and (not args.acked or bool(incident.get("acknowledged_at"))))
+def _status(case) -> str:
+    """The engine's word for where a case's incident is: OPEN or RESOLVED."""
+    return "RESOLVED" if case.get("resolved_at") else "OPEN"
+
+
+def _matches(case, args) -> bool:
+    return ((not args.tier or case.get("current_tier") == args.tier.upper())
+            and (not args.status or _status(case) == args.status.upper())
+            and (not args.stage or case.get("stage") == args.stage.lower())
+            and (not args.acked or bool(case.get("acknowledged_at"))))
 
 
 def _wait(args, client):
     deadline = time.monotonic() + args.timeout
     while True:
-        incident = client.get(f"incidents/{args.number}/")
-        if _matches(incident, args):
-            _out(args, incident, lambda i: print(_incident_line(i)))
+        case = client.get(f"cases/{args.number}/")
+        if _matches(case, args):
+            _out(args, case, lambda c: print(_case_line(c)))
             return 0
         if time.monotonic() >= deadline:
-            print(f"wt: timed out after {args.timeout:g}s; now {_incident_line(incident)}",
+            print(f"wt: timed out after {args.timeout:g}s; now {_case_line(case)}",
                   file=sys.stderr)
             return 2
         time.sleep(args.interval)
@@ -260,8 +266,7 @@ def _event_line(event) -> str:
 def _print_action(result):
     for event in result["events"]:
         print(_event_line(event))
-    incident = f" -> {result['incident']}" if result.get("incident") else ""
-    print(f"{result['assessment']} {result['status']}{incident}")
+    print(f"{result['case']} {result['stage']} {result['assessment_status']}")
 
 
 def _comm_line(c) -> str:
@@ -277,7 +282,7 @@ def _print_rows(rows, line, empty):
 
 
 def _act(args, client, action, fields, files=None):
-    path = f"assessments/{args.number}/actions/{action}/"
+    path = f"cases/{args.number}/actions/{action}/"
     _out(args, client.send("POST", path, fields, files), _print_action)
 
 
@@ -293,14 +298,14 @@ def _comm(args, client):
 
 
 SIMPLE_LISTS = {
-    "comms": ("assessments/{}/communications/", _comm_line, "No communications."),
-    "sme": ("assessments/{}/engagements/",
+    "comms": ("cases/{}/communications/", _comm_line, "No communications."),
+    "sme": ("cases/{}/engagements/",
             lambda e: f"{e['id']}  {e['state']:12} {e['target'] or e['area']}  {e['reason']}",
             "No specialist engagements."),
-    "remediations": ("assessments/{}/remediations/",
+    "remediations": ("cases/{}/remediations/",
                      lambda t: f"{t['id']}  {t['state']:12} {t['owner']:8} due {t['due_date']}"
                                f"  {t['title']}", "No corrective actions."),
-    "outbox": ("outbox/", lambda r: f"{r['delivered_at'][:19]}  {r['assessment']}  v{r['version']}"
+    "outbox": ("outbox/", lambda r: f"{r['delivered_at'][:19]}  {r['case']}  v{r['version']}"
                                     f"  {r['subject']}", "Outbox is empty."),
     "heartbeats": ("heartbeats/", lambda h: f"{h['state']:8} {h['name']:20} limit "
                                             f"{h['max_silence_minutes']} min  last seen "
@@ -322,7 +327,7 @@ def _workspace(args, client):
     elif command == "new":
         body = {k: getattr(args, k) for k in ("title", "signal", "source", "customer", "service",
                                               "supplier")}
-        _out(args, client.send("POST", "assessments/", body), lambda a: print(_assessment_line(a)))
+        _out(args, client.send("POST", "cases/", body), lambda c: print(_case_line(c)))
     elif command == "do":
         fields, files = pairs(args.pairs)
         _act(args, client, args.action, fields, files)
@@ -341,7 +346,7 @@ def _workspace(args, client):
     elif command == "maintenance":
         _maintenance(args, client)
     elif command == "rca":
-        _out(args, client.get(f"assessments/{args.number}/rca/"), lambda r: print(r["markdown"]))
+        _out(args, client.get(f"cases/{args.number}/rca/"), lambda r: print(r["markdown"]))
     elif command == "report":
         report = client.get(f"reports/?days={args.days}")
         print(json.dumps(report, indent=2))

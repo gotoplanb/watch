@@ -1,21 +1,22 @@
-# Assessments: signals before incidents
+# Assessing: signals before incidents
 
-ADR-054 (assess first), ADR-055 (the workspace), ADR-059 (correlation).
+ADR-054 (assess first), ADR-055 (the workspace), ADR-059 (correlation), ADR-069 (one case).
 
 ## Why
 
 A concern isn't an incident until customer impact is established. Treating every alert as an
-incident makes the response metrics meaningless and pages people for noise. So a signal opens an
-**assessment** (ASM-0007), and the incident clock only starts if it is **promoted**.
+incident makes the response metrics meaningless and pages people for noise. So a signal opens a
+case at the **assessing** stage (CASE-0007), and the incident clock only starts if it is
+**promoted**: the same case, number and history move on to the incident stage.
 
 ## How an assessment is worked
 
 Open, record evidence, conclude, then dispose:
 
     wt --as t1a new "checkout errors" --signal "5xx up" --customer "Example Gateway"
-    wt --as t1a do ASM-0007 evidence summary="5xx at 4%" result="4% for 10m"
-    wt --as t1a do ASM-0007 conclusion verdict=degraded confidence=high reason="sustained"
-    wt --as t1a do ASM-0007 promote reason="customer impact"
+    wt --as t1a do CASE-0007 evidence summary="5xx at 4%" result="4% for 10m"
+    wt --as t1a do CASE-0007 conclusion verdict=degraded confidence=high reason="sustained"
+    wt --as t1a do CASE-0007 promote reason="customer impact"
 
 The ways it can end:
 

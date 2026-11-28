@@ -5,7 +5,7 @@ from statistics import mean
 
 from django.utils import timezone
 
-from .models import Assessment, Communication, RemediationTask, Transition
+from .models import Case, Communication, RemediationTask, Transition
 
 
 def _average(values):
@@ -17,28 +17,28 @@ def _percent(part, total):
 
 
 def _scope(*, customer, service, supplier, severity, include_examples):
-    scope = Assessment.objects.all()
+    scope = Case.objects.all()
     for key, value in (("customer", customer), ("service", service), ("supplier", supplier), ("severity", severity)):
         if value:
             scope = scope.filter(**{key: value})
     if not include_examples:
-        scope = scope.exclude(pk__in=Assessment.objects.filter(payload__fixture=True).values("pk")).exclude(pk__in=Assessment.objects.filter(payload__original_payload__fixture=True).values("pk"))
+        scope = scope.exclude(pk__in=Case.objects.filter(payload__fixture=True).values("pk")).exclude(pk__in=Case.objects.filter(payload__original_payload__fixture=True).values("pk"))
     return scope
 
 
 def _first_transitions(ids):
-    """First acknowledgement and first resolution per incident."""
+    """First acknowledgement and first resolution per case."""
     acks, resolutions = {}, {}
-    for item in Transition.objects.filter(incident_id__in=ids).order_by("at", "pk"):
+    for item in Transition.objects.filter(case_id__in=ids).order_by("at", "pk"):
         if item.from_tier == item.to_tier and item.from_status == item.to_status == "OPEN":
-            acks.setdefault(item.incident_id, item.at)
+            acks.setdefault(item.case_id, item.at)
         if item.to_status == "RESOLVED":
-            resolutions.setdefault(item.incident_id, item.at)
+            resolutions.setdefault(item.case_id, item.at)
     return acks, resolutions
 
 
 def _clock_seconds(event_times, row):
-    at = event_times.get(row.incident_id)
+    at = event_times.get(row.pk)
     return (at - row.promoted_at).total_seconds() if at else None
 
 
@@ -78,7 +78,7 @@ def _assessment_review(assessment_cohort):
     for row in assessment_cohort:
         human = any(not event.actor.startswith("system") for event in row.history.all())
         human_reviewed += human
-        if row.status == "no_issue" and not human:
+        if row.assessment_status == "no_issue" and not human:
             auto_no_issue += 1
     return auto_no_issue, human_reviewed
 
@@ -86,26 +86,28 @@ def _assessment_review(assessment_cohort):
 def _records(assessment_cohort, incident_cohort):
     rows = sorted({r.pk: r for r in assessment_cohort + incident_cohort}.values(), key=lambda r: r.created_at, reverse=True)[:100]
     return [{"id": str(row.pk), "number": row.number, "title": row.title, "customer": row.customer,
-             "service": row.service, "source": row.source, "status": row.status,
-             "incident_number": row.incident.number if row.incident_id else None} for row in rows]
+             "service": row.service, "source": row.source, "stage": row.stage,
+             "status": row.assessment_status} for row in rows]
 
 
 def summarize(*, days=30, customer="", service="", supplier="", severity="", include_examples=False):
     start, end = timezone.now() - timedelta(days=days), timezone.now()
     scope = _scope(customer=customer, service=service, supplier=supplier, severity=severity,
                    include_examples=include_examples)
-    assessment_cohort = list(scope.filter(created_at__gte=start, created_at__lte=end).prefetch_related("history"))
-    incident_cohort = list(scope.filter(incident__isnull=False, promoted_at__gte=start, promoted_at__lte=end).select_related("incident"))
-    acks, resolutions = _first_transitions([row.incident_id for row in incident_cohort])
+    # Assessed cases started from a signal; direct-intake cases began at the incident stage.
+    assessment_cohort = list(scope.filter(created_at__gte=start, created_at__lte=end).exclude(signal="")
+                             .prefetch_related("history"))
+    incident_cohort = list(scope.filter(promoted_at__gte=start, promoted_at__lte=end))
+    acks, resolutions = _first_transitions([row.pk for row in incident_cohort])
     by_supplier, timeline, severity_counts, recurrence = _incident_counts(incident_cohort)
     ack_seconds, resolve_seconds, invalid_clocks = _incident_clocks(incident_cohort, acks, resolutions, by_supplier)
-    outcomes = Counter(row.status for row in assessment_cohort)
+    outcomes = Counter(row.assessment_status for row in assessment_cohort)
     auto_no_issue, human_reviewed = _assessment_review(assessment_cohort)
-    mails = list(Communication.objects.filter(assessment__in=scope, created_at__gte=start, created_at__lte=end))
+    mails = list(Communication.objects.filter(case__in=scope, created_at__gte=start, created_at__lte=end))
     sent = [mail for mail in mails if mail.state == "sent"]
     overdue = sum(mail.state in {"review", "expired"} and mail.sla_deadline < end for mail in mails)
     auto_sent = sum(mail.is_automatic for mail in sent)
-    corrective = RemediationTask.objects.filter(assessment__in=scope)
+    corrective = RemediationTask.objects.filter(case__in=scope)
     incident_pks = [row.pk for row in incident_cohort]
     final_rcas = scope.filter(pk__in=incident_pks, rca_projection__state="final").count()
     for value in by_supplier.values():

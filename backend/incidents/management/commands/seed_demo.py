@@ -14,8 +14,7 @@ from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.core.management.base import BaseCommand
 
-from incidents import escalation
-from incidents.intake import create_incident_idempotent
+from incidents.intake import open_incident
 
 # Two users per tier so scheduling has someone to rotate between (ADR-012).
 TIER_USERS = {
@@ -51,15 +50,12 @@ class Command(BaseCommand):
         self.stdout.write("  superuser admin (password from SEED_ADMIN_PASSWORD)")
 
         if not opts["no_incident"]:
-            incident, was_created = create_incident_idempotent(
+            incident, _ = open_incident(
                 source="sumo",
                 title="Demo: disk usage > 90% on web-1",
                 payload={"host": "web-1", "metric": "disk", "value": 0.93},
                 source_event_id="demo-alert-1",
             )
-            if was_created:
-                incident.escalation_execution_arn = escalation.start_escalation(incident)
-                incident.save(update_fields=["escalation_execution_arn", "updated_at"])
-            self.stdout.write(f"  demo incident {incident.id} [{incident.status}/{incident.current_tier}]")
+            self.stdout.write(f"  demo case {incident.number} [{incident.stage}/{incident.current_tier}]")
 
         self.stdout.write(self.style.SUCCESS("seed_demo complete"))

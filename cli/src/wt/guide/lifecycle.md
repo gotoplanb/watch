@@ -1,15 +1,34 @@
-# The incident lifecycle
+# The case lifecycle
 
-ADR-007 (state), ADR-001 and ADR-010 (the escalation engine), ADR-009 (intake dedupe).
+ADR-069 (one case), ADR-007 (incident state), ADR-001 and ADR-010 (the escalation engine), ADR-009
+(intake dedupe).
 
-## State
+## One case, four stages
 
-An incident has two independent fields:
-- **status**: OPEN or RESOLVED.
+Everything that happens about one occurrence is one **case**, with one number for life (CASE-0042)
+and one history. Its **stage** decides which rules apply and who mostly works it:
+
+| Stage | The question | Who mostly works it |
+|---|---|---|
+| **assessing** | Are customers affected? | Automation and AI, then T1/T2; deadline timers still apply |
+| **incident** | Restore service | T2 owns it; T1 automated or human; T3 by escalation |
+| **review** | What did we learn? (the RCA) | T2 drafts; only T3 finalizes |
+| **closed** | | Read-only history |
+
+A signal opens a case at assessing; promoting it makes it an incident on the same page and number.
+A trusted direct intake (`wt intake`) opens a case straight at the incident stage.
+
+**Review is chosen** (`wt review`): T2 or T3 marks a case, and escalation to T3 marks it
+automatically (only T3 can clear that). On resolve, a marked case moves to review; otherwise it
+closes. A closed case can still be sent to review later.
+
+## Incident state
+
+While a case is an incident it has:
 - **current tier**: T1, T2 or T3.
+- when it was **acknowledged** at that tier.
 
-It also records when it was acknowledged. An incident can be resolved at any tier.
-Incidents have human numbers like INC-0042 (ADR-031).
+It can be resolved at any tier. The engine's audit rows call the states OPEN and RESOLVED.
 
 ## The clock
 

@@ -5,7 +5,7 @@ import pytest
 from django.utils import timezone
 
 from incidents import assessments, automation, cadence
-from incidents.models import Assessment, AssessmentPolicy, DiagnosticRule
+from incidents.models import Case, AssessmentPolicy, DiagnosticRule
 from incidents.operations_forms import PolicyForm
 
 pytestmark = pytest.mark.django_db
@@ -26,7 +26,7 @@ def monitoring(customer="A", service="checkout"):
     row = assessments.receive(title="Square unstable", source="statuspage", signal="s",
                               customer=customer, service=service, payload={"fixture": True})[0]
     assessments.dispose(row.pk, actor="t1a", outcome="monitoring", reason="supplier unstable")
-    return Assessment.objects.get(pk=row.pk)
+    return Case.objects.get(pk=row.pk)
 
 
 def test_monitoring_gets_a_recheck_then_reruns_and_closes(policy, settings,
@@ -37,7 +37,7 @@ def test_monitoring_gets_a_recheck_then_reruns_and_closes(policy, settings,
     cadence.tick()
     row.refresh_from_db()
     assert before + timedelta(minutes=29) < row.next_recheck_at < before + timedelta(minutes=31)
-    Assessment.objects.filter(pk=row.pk).update(next_recheck_at=timezone.now() - timedelta(seconds=1))
+    Case.objects.filter(pk=row.pk).update(next_recheck_at=timezone.now() - timedelta(seconds=1))
     counts = cadence.tick()
     row.refresh_from_db()
     assert counts["rechecks"] == 1
@@ -46,7 +46,7 @@ def test_monitoring_gets_a_recheck_then_reruns_and_closes(policy, settings,
     with django_capture_on_commit_callbacks(execute=True):
         automation.run(row.pk)
     row.refresh_from_db()
-    assert row.status == "no_issue"
+    assert row.assessment_status == "no_issue"
 
 
 @pytest.mark.parametrize("change", ["off", "no_policy", "unscoped", "running"])
@@ -58,7 +58,7 @@ def test_not_scheduled(policy, change):
         policy.delete()
     row = monitoring(service="" if change == "unscoped" else "checkout")
     if change == "running":
-        Assessment.objects.filter(pk=row.pk).update(automation_state="running")
+        Case.objects.filter(pk=row.pk).update(automation_state="running")
     cadence.tick()
     row.refresh_from_db()
     assert row.next_recheck_at is None
@@ -66,7 +66,7 @@ def test_not_scheduled(policy, change):
 
 def test_due_recheck_on_a_closed_assessment_just_clears(policy):
     row = monitoring()
-    Assessment.objects.filter(pk=row.pk).update(status="no_issue",
+    Case.objects.filter(pk=row.pk).update(assessment_status="no_issue", stage="closed",
                                                 next_recheck_at=timezone.now() - timedelta(seconds=1))
     assert cadence._recheck_due(row.pk) is False
     row.refresh_from_db()
@@ -76,7 +76,7 @@ def test_due_recheck_on_a_closed_assessment_just_clears(policy):
 
 def test_schedule_skips_rows_already_scheduled_or_not_monitoring(policy):
     row = monitoring()
-    Assessment.objects.filter(pk=row.pk).update(next_recheck_at=timezone.now())
+    Case.objects.filter(pk=row.pk).update(next_recheck_at=timezone.now())
     assert cadence._schedule_recheck(row.pk, timezone.now()) is False
 
 

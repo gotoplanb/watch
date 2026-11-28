@@ -2,7 +2,8 @@
 import pytest
 from django.contrib.auth.models import Group, User
 
-from incidents.models import Incident, Tier
+from incidents.models import Tier
+from incidents.tests.factories import make_incident
 from incidents.permissions import CanActOnIncident, user_tier_rank
 
 
@@ -21,7 +22,7 @@ def test_user_tier_rank_unauthenticated():
 def test_can_act_on_incident_permission_class():
     user = User.objects.create(username="p")
     user.groups.add(Group.objects.get_or_create(name="T2")[0])
-    inc = Incident.objects.create(source="s", payload={}, title="t",
+    inc = make_incident(source="s", payload={}, title="t",
                                   dedupe_key="perm", current_tier=Tier.T1)
 
     class _Req:

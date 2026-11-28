@@ -12,9 +12,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from incidents.models import (
-    Annotation, AnnotationTag, EventType, Incident, LinkKind, Problem, ProblemStatus,
-    Rca, RcaStatus, RecordLink, Status, Tier, TimelineEvent, Transition,
+    Annotation, AnnotationTag, AssessmentStatus, Case, CaseEvent, CaseOutcome, CaseStage, EventType,
+    LinkKind, Problem, ProblemStatus, RcaProjection, RecordLink, Status, Tier, TimelineEvent, Transition,
 )
+
+# Fixture RCA statuses map onto the case's review-stage RCA (ADR-069); "final" is never imported.
+_RCA_STATES = {"draft": "draft", "in_review": "review"}
 
 
 def _required_text(row, key, limit=None):
@@ -51,13 +54,13 @@ def _validate_records(row, key):
     if not isinstance(row.get("facts", {}), dict):
         raise ValueError(f"{key}: facts must be an object")
     for record, statuses, content in (("problem", ProblemStatus.values, "description"),
-                                      ("rca", RcaStatus.values, "document")):
+                                      ("rca", [*_RCA_STATES, "final"], "document")):
         detail = row[record]
         _required_text(detail, "title", 490)
         _required_text(detail, content)
         if detail["status"] not in statuses:
             raise ValueError(f"{key}: invalid {record} status")
-    if row["rca"]["status"] == RcaStatus.FINAL:
+    if row["rca"]["status"] == "final":
         raise ValueError("Exercise RCAs cannot be marked final/approved")
 
 
@@ -141,10 +144,8 @@ def _validate(document, users):
 def _note(incident, step, actor, at):
     # A modeled human handoff is a note, never a claim that a live AI wrote it.
     kind = "exercise_handoff" if step["kind"] == "handoff" else "exercise_note"
-    return TimelineEvent.objects.create(
-        record=incident, type=EventType.NOTE, actor=actor.username,
-        body=step["body"], occurred_at=at, data={"fixture": True, "kind": kind},
-    )
+    return CaseEvent.objects.create(case=incident, kind="comment", actor=actor.username, body=step["body"],
+                                    occurred_at=at, data={"fixture": True, "kind": kind})
 
 
 def _next_acknowledged(kind, at, acknowledged):
@@ -160,7 +161,7 @@ def _transition(incident, step, actor, at, tier, status):
     next_tier = f"T{int(tier[1]) + 1}" if kind == "escalate" else tier
     next_status = Status.RESOLVED if kind == "resolve" else status
     target = Transition.objects.create(
-        incident=incident, from_status=status, from_tier=tier,
+        case=incident, from_status=status, from_tier=tier,
         to_status=next_status, to_tier=next_tier, actor=str(actor.pk), reason=step["body"],
     )
     # These are imported exercise snapshots, not live engine transitions.
@@ -180,14 +181,18 @@ def _timeline(incident, steps, users, start):
             acknowledged = _next_acknowledged(kind, at, acknowledged)
         for annotation in step.get("annotations", []):
             Annotation.objects.create(target=target, author=actor, **annotation)
-    Incident.objects.filter(pk=incident.pk).update(
-        current_tier=tier, status=status, acknowledged_at=acknowledged,
-        created_at=start, updated_at=at,
+    resolved = status == Status.RESOLVED
+    Case.objects.filter(pk=incident.pk).update(
+        current_tier=tier, acknowledged_at=acknowledged, created_at=start, updated_at=at,
+        promoted_at=start, signal_at=start,
+        stage=CaseStage.REVIEW if resolved else CaseStage.INCIDENT,
+        outcome=CaseOutcome.RESOLVED if resolved else "", resolved_at=at if resolved else None,
+        needs_review=True,
     )
 
 
 class Command(BaseCommand):
-    help = "Load local incident exercises and linked Problems/RCAs; reruns preserve existing examples."
+    help = "Load local incident exercises (cases with an RCA) and linked Problems; reruns preserve existing examples."
 
     def add_arguments(self, parser):
         parser.add_argument("fixture", type=Path)
@@ -207,7 +212,7 @@ class Command(BaseCommand):
             for row in scenarios:
                 identity = f"watch-exercise:{collection}:{row['key']}"
                 pk = uuid.uuid5(uuid.NAMESPACE_URL, identity)
-                if Incident.objects.filter(pk=pk).exists():
+                if Case.objects.filter(pk=pk).exists():
                     skipped += 1
                     continue
                 last_minute = row["steps"][-1]["minute"]
@@ -217,12 +222,13 @@ class Command(BaseCommand):
                     "source_reference": row["source_reference"], "facts": row.get("facts", {}),
                     "notice": "Modeled exercise: response steps and recent timestamps are synthetic; not a historical audit or live telemetry.",
                 }
-                incident = Incident.objects.create(
+                incident = Case.objects.create(
                     pk=pk, source="local:exercise", title=f"[EXAMPLE] {row['title']}",
                     dedupe_key=identity, payload=metadata, assignee=users[row["assignee"]],
+                    stage=CaseStage.INCIDENT, assessment_status=AssessmentStatus.PROMOTED,
                 )
-                TimelineEvent.objects.create(
-                    record=incident, type=EventType.SYSTEM, actor="system:fixture",
+                CaseEvent.objects.create(
+                    case=incident, kind="system_event", actor="system:fixture",
                     body=f"LOCAL EXERCISE — {row['summary']}\n{metadata['notice']}\nSource: {row['source_reference']}",
                     occurred_at=start, data=metadata,
                 )
@@ -234,21 +240,16 @@ class Command(BaseCommand):
                     description=row["problem"]["description"], status=row["problem"]["status"],
                     assignee=owner, data=metadata,
                 )
-                rca = Rca.objects.create(
-                    pk=uuid.uuid5(pk, "rca"), title=f"[EXAMPLE] {row['rca']['title']}",
-                    document=row["rca"]["document"], status=row["rca"]["status"],
-                    assignee=owner, data=metadata,
+                RcaProjection.objects.create(case=incident, summary=row["rca"]["document"],
+                                             state=_RCA_STATES[row["rca"]["status"]])
+                TimelineEvent.objects.create(
+                    record=problem, type=EventType.SYSTEM, actor="system:fixture",
+                    body=f"Local exercise linked to {incident.number}. {metadata['notice']}", data=metadata,
                 )
-                for record in (problem, rca):
-                    TimelineEvent.objects.create(
-                        record=record, type=EventType.SYSTEM, actor="system:fixture",
-                        body=f"Local exercise linked to {incident.number}. {metadata['notice']}", data=metadata,
-                    )
                 # A hypothesis is a related Problem, not a confirmed causal assertion.
-                for source, target in ((incident, problem), (rca, incident), (rca, problem)):
-                    RecordLink.objects.create(from_record=source, to_record=target,
-                                              kind=LinkKind.RELATES_TO, created_by=owner)
+                RecordLink.objects.create(from_record=incident, to_record=problem,
+                                          kind=LinkKind.RELATES_TO, created_by=owner)
                 created += 1
-                self.stdout.write(f"{incident.number} {incident.status}/{incident.current_tier}: {incident.title}\n"
-                                  f"  /ui/incidents/{incident.pk}/ · {problem.number} · {rca.number}")
+                self.stdout.write(f"{incident.number} {incident.stage}/{incident.current_tier}: {incident.title}\n"
+                                  f"  /ui/cases/{incident.pk}/ · {problem.number}")
         self.stdout.write(self.style.SUCCESS(f"Created {created} examples; preserved {skipped} existing examples."))

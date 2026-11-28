@@ -2,10 +2,9 @@ import logging
 
 from django.db import transaction
 from django.db.models import Q
-from django.utils import timezone
 
 from . import assessments, communications, diagnostics, evidence_capture
-from .models import Assessment, AssessmentCorrelation, AssessmentPolicy, ServiceDependency
+from .models import OPEN_STAGES, AssessmentCorrelation, AssessmentPolicy, Case, CaseStage, ServiceDependency
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +24,7 @@ def schedule(assessment):
     policy = policy_for(assessment)
     if not policy:
         return False
-    Assessment.objects.filter(pk=assessment.pk, automation_state="manual").update(
+    Case.objects.filter(pk=assessment.pk, automation_state="manual").update(
         automation_state="queued", automation_policy=policy,
     )
     return True
@@ -33,8 +32,8 @@ def schedule(assessment):
 
 SIGNALS_ACTOR = "system:signals"
 ACTIVE, RESOLVED = "active", "resolved"
-# Still being worked: open, or promoted with its incident still open.
-STILL_OPEN = ~Q(status__in=CLOSED_STATUSES) | Q(status="promoted", incident__status="OPEN")
+# Still being worked: the case is assessing or an open incident (ADR-069).
+STILL_OPEN = Q(stage__in=OPEN_STAGES)
 
 
 class Routed(tuple):
@@ -54,14 +53,14 @@ def correlated(source, correlation_key):
     every scope."""
     own = Q(source=source, correlation_key=correlation_key)
     taken_on = Q(correlations__source=source, correlations__key=correlation_key)
-    return list(Assessment.objects.filter(STILL_OPEN).filter(own | taken_on).distinct()
-                .select_related("incident").order_by("created_at"))
+    return list(Case.objects.filter(STILL_OPEN).filter(own | taken_on).distinct()
+                .order_by("created_at"))
 
 
 def recheck(row):
     """Rerun the policy's checks so our own telemetry, not the monitor's recovery, decides."""
     policy = policy_for(row)
-    if row.status in CLOSED_STATUSES or policy is None or row.automation_state in {"queued", "running"}:
+    if row.assessment_status in CLOSED_STATUSES or policy is None or row.automation_state in {"queued", "running"}:
         return False
     row.automation_state, row.automation_policy = "queued", policy
     row.save(update_fields=["automation_state", "automation_policy", "updated_at"])
@@ -75,8 +74,8 @@ def _attach(row, state, data):
         return  # a retried delivery of the same event
     resolved = state == RESOLVED
     note = data["signal"]
-    if resolved and row.status == "promoted":
-        note += f"\n[Source reports recovery. {row.incident.number} stays open until a responder resolves it.]"
+    if resolved and row.stage == CaseStage.INCIDENT:
+        note += f"\n[Source reports recovery. {row.number} stays open until a responder resolves it.]"
     assessments.append(row, "signal_resolved" if resolved else "signal_repeated", note, SIGNALS_ACTOR,
                        {"source_event_id": event_id, "correlation_key": row.correlation_key,
                         "state": state, "payload": data.get("payload") or {}})
@@ -90,7 +89,7 @@ def _attach(row, state, data):
 def correlate(*, correlation_key, state, **data):
     """A signal for a condition we're already assessing attaches to it instead of opening another.
     Returns the rows it attached to; a recovery with nothing open opens nothing."""
-    rows = [Assessment.objects.select_for_update().get(pk=row.pk)
+    rows = [Case.objects.select_for_update().get(pk=row.pk)
             for row in correlated(data["source"], correlation_key)]
     for row in rows:
         _attach(row, state, data)
@@ -114,7 +113,7 @@ def _open_for_scope(customer, service):
     """The assessment already answering "are this customer's users of this service affected?"."""
     if not (customer and service):
         return None  # unscoped signals never merge: there's no shared question to attach to
-    return (Assessment.objects.filter(STILL_OPEN, customer=customer, service=service)
+    return (Case.objects.filter(STILL_OPEN, customer=customer, service=service)
             .order_by("-created_at").first())
 
 
@@ -122,7 +121,7 @@ def _open_for_scope(customer, service):
 def _attach_related(row, data):
     """Another source's signal for a scope already being assessed is evidence on that assessment,
     not a second assessment (ADR-060). Its key is taken on, so its re-fire or recovery finds it."""
-    row = Assessment.objects.select_for_update().get(pk=row.pk)
+    row = Case.objects.select_for_update().get(pk=row.pk)
     event_id = data.get("source_event_id") or ""
     if event_id and row.history.filter(data__source_event_id=event_id).exists():
         return row
@@ -132,7 +131,7 @@ def _attach_related(row, data):
                         "correlation_key": data.get("correlation_key", ""),
                         "supplier": data.get("supplier", ""), "payload": data.get("payload") or {}})
     if data.get("correlation_key"):
-        AssessmentCorrelation.objects.get_or_create(assessment=row, source=data["source"],
+        AssessmentCorrelation.objects.get_or_create(case=row, source=data["source"],
                                                     key=data["correlation_key"])
     row.save(update_fields=["updated_at"])
     return row
@@ -142,7 +141,7 @@ def _route_scope(data, customer, service):
     scoped = {**data, "customer": customer, "service": service}
     if data.get("source_event_id"):
         scoped["source_event_id"] = f"{data['source_event_id']}:{customer}:{service}"
-    is_retry = Assessment.objects.filter(dedupe_key=assessments.dedupe_key(**scoped)).exists()
+    is_retry = Case.objects.filter(dedupe_key=assessments.dedupe_key(**scoped)).exists()
     existing = None if is_retry else _open_for_scope(customer, service)
     if existing is not None:
         return Routed(_attach_related(existing, scoped), "attached")
@@ -226,13 +225,13 @@ def _impact(policy, breached, failed):
 def _claim(pk):
     """Move a queued assessment to running; returns (assessment, policy, started) or None."""
     with transaction.atomic():
-        assessment = Assessment.objects.select_for_update().get(pk=pk)
+        assessment = Case.objects.select_for_update().get(pk=pk)
         if assessment.automation_state != "queued":
             return None
-        if assessment.status in CLOSED_STATUSES:
+        if assessment.assessment_status in CLOSED_STATUSES:
             assessment.automation_state = "complete"
             assessment.save(update_fields=["automation_state", "updated_at"])
-            assessments.append(assessment, "automation_cancelled", "Assessment was already closed or promoted; queued disposition cancelled.", AUTOMATION_ACTOR)
+            assessments.append(assessment, "automation_cancelled", "Case was already closed or promoted; queued disposition cancelled.", AUTOMATION_ACTOR)
             return None
         assessment.automation_state = "running"
         assessment.save(update_fields=["automation_state", "updated_at"])
@@ -253,9 +252,9 @@ def _rules(assessment, policy):
 def _dispose(pk, policy, verdict, breached, reason):
     from . import maintenance
 
-    window = maintenance.active_for(Assessment.objects.get(pk=pk)) if breached else None
+    window = maintenance.active_for(Case.objects.get(pk=pk)) if breached else None
     if breached and policy.auto_promote and window is not None:
-        maintenance.hold_promotion(Assessment.objects.get(pk=pk), window, reason)
+        maintenance.hold_promotion(Case.objects.get(pk=pk), window, reason)
     elif breached and policy.auto_promote:
         assessments.promote(pk, actor=AUTOMATION_ACTOR, reason=reason)
     elif verdict == "no_issue" and policy.auto_close_no_issue and not policy.recipients:
@@ -286,7 +285,7 @@ def _diagnose(pk, assessment, policy, started):
     rules = _rules(assessment, policy)
     runs = [diagnostics.execute(assessment, rule) for rule in rules]
     with transaction.atomic():
-        assessment = Assessment.objects.select_for_update().get(pk=pk)
+        assessment = Case.objects.select_for_update().get(pk=pk)
         if assessment.automation_state != "running":
             return
         policy.refresh_from_db()
@@ -297,7 +296,7 @@ def _diagnose(pk, assessment, policy, started):
             assessment.save(update_fields=["automation_state"])
             assessments.append(assessment, "automation_review_required", "A responder intervened during diagnosis. Results are retained; disposition remains with the responder.", AUTOMATION_ACTOR)
             return
-        if assessment.status in CLOSED_STATUSES:
+        if assessment.assessment_status in CLOSED_STATUSES:
             assessment.automation_state = "complete"
             assessment.save(update_fields=["automation_state"])
             return
@@ -306,10 +305,10 @@ def _diagnose(pk, assessment, policy, started):
 
 def _record_failure(pk, exc):
     with transaction.atomic():
-        assessment = Assessment.objects.select_for_update().get(pk=pk)
+        assessment = Case.objects.select_for_update().get(pk=pk)
         assessment.automation_state = "failed"
         assessment.save(update_fields=["automation_state", "updated_at"])
-        assessments.append(assessment, "automation_failed", "Assessment needs operator attention; automatic processing did not complete.",
+        assessments.append(assessment, "automation_failed", "Case needs operator attention; automatic processing did not complete.",
                            AUTOMATION_ACTOR, {"error_type": type(exc).__name__})
 
 
@@ -327,8 +326,8 @@ def run(pk):
 
 def finalize_no_issue(pk):
     with transaction.atomic():
-        row = Assessment.objects.select_for_update().get(pk=pk)
-        if (row.status not in CLOSED_STATUSES and row.verdict == "no_issue" and row.automation_policy
+        row = Case.objects.select_for_update().get(pk=pk)
+        if (row.assessment_status not in CLOSED_STATUSES and row.verdict == "no_issue" and row.automation_policy
                 and row.automation_policy.active and row.automation_policy.auto_close_no_issue and row.communications.filter(state="sent", purpose="initial").exists()):
             assessments.dispose(pk, actor=AUTOMATION_ACTOR, outcome="no_issue",
                                 reason="Configured checks found no degradation; the initial communication was delivered.")
