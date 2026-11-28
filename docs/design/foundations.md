@@ -11,7 +11,7 @@ anything marked *(assumption)* needs Dave's confirmation. The operating model be
 Design for this person first. When something is unclear, choose what makes their work faster and safer.
 
 - **Who:** a site reliability engineer on the T2 rota. They know the services and the dependencies, and they have authority to act in production.
-- **Why T2 and not T1:** Watch automates as much of Tier 1 as it can. Policies run diagnostics, close no-issue signals, promote confirmed impact, and draft communications; the AI T1 assistant classifies. What automation can't settle lands on T2. So T2 is where the human work concentrates.
+- **Why T2 and not T1:** Watch automates as much of Tier 1 as it can, on timers so required steps (an email, a route to T2) happen even while automation is still working. Policies run diagnostics, close no-issue signals, promote confirmed impact, and draft communications; the AI T1 assistant classifies. What automation can't settle lands on T2. So T2 is where the human work concentrates.
 - **Where and on what:** paged by Grafana IRM, often away from a desk, frequently at night. The first seconds happen on a **folded iPhone Duo** (outer screen). The working minutes happen **unfolded**, or on a laptop if one is close.
 - **What they need, in order:**
   1. *Is this mine, and how much time do I have?* The case, why they were paged, and the tier clock.
@@ -53,7 +53,7 @@ stateDiagram-v2
 
 | Stage | The question | Rules in force | Who mostly works it | Clock |
 |---|---|---|---|---|
-| **Assessing** | Are customers affected? | Policies, diagnostics, correlation, rechecks, maintenance windows (ADR-054–064) | Automation first; T2 when inconclusive | None: the signal isn't an incident yet |
+| **Assessing** | Are customers affected? | Policies, diagnostics, correlation, rechecks, maintenance windows (ADR-054–064) | Automation (scripts and AI enriching the assessment) does most of it; T1 looks and adds evidence; T2 when routed | **Yes, deadline timers** drive what must happen even while automation works: the communication SLA and review window (auto-send), monitoring rechecks, specialist acknowledgement deadlines. The incident tier clock doesn't start until promotion. *Gap: no timer yet routes an unresolved assessment to T2* |
 | **Incident** | Restore service | Tier lifecycle, escalation engine, paging, communications SLAs, race mode (ADR-007, 012, 013, 053, 055, 066) | T2 owns it; T1 automated or human; T3 by escalation; specialists consulted | The tier SLA clock, from promotion |
 | **Review** | What did we learn? | RCA document, curated events, corrective actions with owners and due dates | T2 owner drafts with AI; **only T3 finalizes** | Corrective-action due dates |
 | **Closed** | — | Read-only history; can reopen as a new case | — | — |
