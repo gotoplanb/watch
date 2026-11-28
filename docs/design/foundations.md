@@ -48,7 +48,8 @@ stateDiagram-v2
   [*] --> Incident: direct intake (e.g. T0 bridge)
   Incident --> Review: resolved
   Review --> Closed: RCA final and actions tracked
-  Incident --> Closed: resolved, no review needed (assumption: below a severity)
+  Incident --> Closed: resolved, not marked for review
+  Closed --> Review: sent to review later (T2+)
 ```
 
 | Stage | The question | Rules in force | Who mostly works it | Clock |
@@ -58,7 +59,7 @@ stateDiagram-v2
 | **Review** | What did we learn? | RCA document, curated events, corrective actions with owners and due dates | T2 owner drafts with AI; **only T3 finalizes** | Corrective-action due dates |
 | **Closed** | — | Read-only history; can reopen as a new case | — | — |
 
-A **Problem** is different: it spans many cases (recurring causes), so it stays its own record and links to cases.
+**Review is chosen** (ADR-069): T2 or T3 marks a case for review, and escalation to T3 marks it automatically (only T3 clears that). A **Problem** is different: it spans many cases (recurring causes), so it stays its own record and links to cases.
 
 **What this means for the UI:** there is one **case page**. Its stage decides what's prominent, but the URL, the history and the header never change. The
 "promote" action changes the stage on the same page instead of sending you to a new one.

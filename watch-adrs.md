@@ -571,7 +571,7 @@
 - *Guardrail:* seed is CSPRNG (`secrets`); own-keyring-only rotation; both existing derivations proven to change on rotate and the old key to stop authenticating; tier topics proven unaffected; ≥90% coverage + green Sonar.
 
 ## ADR-031 — Generic ops-record model: Problem + RCA as thin records, generic timeline + links
-**Status:** Accepted · *Extends ADR-021 (timeline) toward a ServiceNow-`task`-style record set*
+**Status:** Accepted; *its standalone `Rca` record is superseded by ADR-069 (the RCA is the case's review stage). Problem stays.* · *Extends ADR-021 (timeline) toward a ServiceNow-`task`-style record set*
 
 **Implementation note (PR #60; decision pending).** The assessment workspace adds `RcaProjection` as a source-linked analytical view while this ADR's stored `Rca` records remain in the older tools. Neither replaces the other yet. Whether to converge them into the existing record model or retain a separate projection needs maintainer confirmation; do not infer that the original record-model decision was superseded.
 
@@ -1403,4 +1403,30 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - MCP grows from a handful of tools to the full case surface. Tool design (names, shapes, state returned) is now product design, reviewed like the UI.
 - The case model (#76) should land first, so the tools are built once around `case`, not twice around assessment and incident.
 - A bearer token reaches the whole case life cycle, as the API already allows (ADR-056 consequence). The per-user, revocable OAuth tokens and key rotation (ADR-030/038) carry that weight.
+
+## ADR-069 — One case: assessment, incident and RCA are stages of one record
+**Status:** Accepted (2026-11-28, Dave). Resolves #76 (spec-gap). Supersedes ADR-031's standalone `Rca` and the assessment/incident split of ADR-054 (its decisions about signals, assessment and promotion stand; only the storage changes). Builds with ADR-068 (MCP for the whole case life cycle), #77 (timers) and #79 (the RCA review stage).
+
+**Context.** One occurrence is stored as an `Assessment`, a separate `Incident` linked one-to-one on promotion (or alone, for direct intake), two timelines (`AssessmentEvent`, `TimelineEvent`) plus `Transition`, and two RCA models (`RcaProjection` and `Rca`, joined by `RecordLink`). It gets two numbers and two detail pages. Conceptually it's one case whose stage decides the rules and who mostly works it (`docs/design/foundations.md` §2).
+
+**Decision.**
+1. **One `Case` table with a `stage`:** `assessing → incident → review → closed`, plus an `outcome` for how it closed (no issue, resolved, …). Its columns are the union of today's assessment and incident. Incident-only fields (tier, SLA deadline, task token, execution ARN, `acknowledged_at`) stay null until the case reaches `incident`. Promotion is a stage change on the same row. Direct intake creates a case at `incident`.
+2. **One number for life: `CASE-0151`.** The stage is a badge, not an identity.
+3. **One history:** an append-only `CaseEvent` replaces `AssessmentEvent` and the case use of `TimelineEvent`. `Transition` stays the engine's audit table (the commit Lambda is still its only writer, ADR-007/010), now pointing at the case, and renders inline in the history.
+4. **Review is chosen, not automatic.**
+   - A case enters `review` on resolve only when it's **marked for review**.
+   - Anyone at T2 or T3 marks it, at any time while it's an incident, or with "Resolve and review".
+   - **Escalation to T3 marks it automatically.** Only T3 can clear that mark.
+   - A closed case can be sent to review later by T2 or T3.
+   - Without the mark, resolve goes straight to `closed`.
+5. **The RCA is the review stage of the case** (#79): sections with their own states, AI drafts, T3 per-section approval, finalize, and internal/external exports. `RcaProjection`, `CuratedEvent`'s assessment link and the standalone `Rca` are replaced.
+6. **Children point at the case:** communications, evidence, specialists, diagnostics, pages, triage decisions, corrective actions, correlations. **Problems stay their own record**, with a many-to-many to cases, the one join that's earned.
+7. **Idempotency (ADR-009) carries over:** the dedupe partial unique index covers open cases (stage `assessing` or `incident`).
+8. **Breaking changes are fine.** Watch is pre-1.0 and has no outside users. `/api/incidents/` and `/api/assessments/` are replaced by `/api/cases/` with stage filters, with no aliases. `wt`, MCP (ADR-068), the status page, webhook event names (`case.*`), IRM payloads, seeds and reports move with it. No data migration: migrations are rewritten for the new model and local databases are reset and reseeded; staging is recreated as usual.
+
+**Consequences.**
+- One page, one number, one history; promotion no longer changes pages. The #75 redesign builds on this.
+- The escalation engine's behavior is unchanged, but its input and handlers move from incident to case (`caseId`), and a guard makes the tier actions apply only at `stage=incident`. The ASL and the Lambdas change in lockstep with platform.
+- A wide `Case` row: the null incident columns are the price of no joins. If the review fields grow large they can move to a one-to-one `CaseReview` without changing the model's meaning.
+- Every local database is wiped once.
 
