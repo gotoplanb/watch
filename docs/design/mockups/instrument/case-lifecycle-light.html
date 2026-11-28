@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch · Direction A · case lifecycle (light)</title>
+<style>*,:after,:before{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/*! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com*/*,:after,:before{box-sizing:border-box;border:0 solid #e5e7eb}:after,:before{--tw-content:""}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;-o-tab-size:4;tab-size:4;font-family:Inter,ui-sans-serif,system-ui,sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:JetBrains Mono,ui-monospace,SFMono-Regular,monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0}fieldset,legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::-moz-placeholder,textarea::-moz-placeholder{opacity:1;color:#9ca3af}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}:root,[data-theme=dark]{--surface:11 15 20;--panel:18 24 33;--raised:26 34 48;--line:38 48 65;--ink:230 235 242;--muted:151 163 182;--accent:92 200 255;--accent-ink:4 19 28;--status-open:255 107 107;--status-ack:255 181 71;--status-monitoring:92 200 255;--status-resolved:74 222 128;--status-noissue:151 163 182;--status-review:196 155 255;--tier-t1:143 179 255;--tier-t2:196 155 255;--tier-t3:255 143 209;--sev-p1:255 93 93;--sev-p2:255 155 66;--sev-p3:232 212 77;--sev-p4:151 163 182;--actor-human:230 235 242;--actor-ai:184 166 255;--actor-system:151 163 182;--race-strong:255 194 26;color-scheme:dark}[data-theme=light]{--surface:244 246 249;--panel:255 255 255;--raised:234 238 243;--line:213 219 227;--ink:17 24 39;--muted:75 85 99;--accent:11 101 168;--accent-ink:255 255 255;--status-open:198 40 40;--status-ack:163 82 0;--status-monitoring:11 101 168;--status-resolved:21 128 61;--status-noissue:75 85 99;--status-review:126 34 206;--tier-t1:29 78 216;--tier-t2:126 34 206;--tier-t3:190 24 93;--sev-p1:198 40 40;--sev-p2:194 65 12;--sev-p3:138 90 0;--sev-p4:75 85 99;--actor-human:17 24 39;--actor-ai:109 40 217;--actor-system:75 85 99;--race-strong:154 103 0;color-scheme:light}.container{width:100%}@media (min-width:640px){.container{max-width:640px}}@media (min-width:1024px){.container{max-width:1024px}}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border-width:0}.absolute{position:absolute}.relative{position:relative}.inset-0{inset:0}.inset-x-0{left:0;right:0}.bottom-0{bottom:0}.left-1{left:.25rem}.top-1{top:.25rem}.-mx-1{margin-left:-.25rem;margin-right:-.25rem}.mx-2{margin-left:.5rem;margin-right:.5rem}.mx-auto{margin-left:auto;margin-right:auto}.mb-1{margin-bottom:.25rem}.mb-10{margin-bottom:2.5rem}.mb-12{margin-bottom:3rem}.mb-2{margin-bottom:.5rem}.mb-3{margin-bottom:.75rem}.mb-4{margin-bottom:1rem}.mb-6{margin-bottom:1.5rem}.ml-1{margin-left:.25rem}.ml-4{margin-left:1rem}.ml-auto{margin-left:auto}.mr-3{margin-right:.75rem}.mt-0{margin-top:0}.mt-0\.5{margin-top:.125rem}.mt-1{margin-top:.25rem}.mt-1\.5{margin-top:.375rem}.mt-2{margin-top:.5rem}.mt-3{margin-top:.75rem}.mt-4{margin-top:1rem}.mt-6{margin-top:1.5rem}.block{display:block}.inline-block{display:inline-block}.flex{display:flex}.inline-flex{display:inline-flex}.table{display:table}.grid{display:grid}.hidden{display:none}.h-1{height:.25rem}.h-1\.5{height:.375rem}.h-full{height:100%}.max-h-\[88\%\]{max-height:88%}.min-h-0{min-height:0}.w-1{width:.25rem}.w-1\/3{width:33.333333%}.w-10{width:2.5rem}.w-12{width:3rem}.w-3{width:.75rem}.w-\[40\%\]{width:40%}.w-\[49\%\]{width:49%}.w-\[80\%\]{width:80%}.w-\[88\%\]{width:88%}.w-full{width:100%}.min-w-0{min-width:0}.max-w-3xl{max-width:48rem}.max-w-\[7\.5rem\]{max-width:7.5rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-x-1{--tw-translate-x:-0.25rem}.-translate-x-1,.-translate-y-1{transform:translate(var(--tw-translate-x),var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.-translate-y-1{--tw-translate-y:-0.25rem}.resize-none{resize:none}.resize-y{resize:vertical}.list-decimal{list-style-type:decimal}.list-disc{list-style-type:disc}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.grid-cols-\[1fr_auto\]{grid-template-columns:1fr auto}.grid-cols-\[1fr_auto_auto\]{grid-template-columns:1fr auto auto}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-end{align-items:flex-end}.items-center{align-items:center}.items-baseline{align-items:baseline}.items-stretch{align-items:stretch}.justify-between{justify-content:space-between}.gap-1{gap:.25rem}.gap-1\.5{gap:.375rem}.gap-2{gap:.5rem}.gap-3{gap:.75rem}.gap-8{gap:2rem}.gap-x-3{-moz-column-gap:.75rem;column-gap:.75rem}.gap-y-1{row-gap:.25rem}.space-y-0>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0px*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0px*var(--tw-space-y-reverse))}.space-y-0\.5>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.125rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.125rem*var(--tw-space-y-reverse))}.space-y-1>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.25rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.25rem*var(--tw-space-y-reverse))}.space-y-1\.5>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.375rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.375rem*var(--tw-space-y-reverse))}.space-y-2>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.5rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.5rem*var(--tw-space-y-reverse))}.space-y-3>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.75rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.75rem*var(--tw-space-y-reverse))}.divide-y>:not([hidden])~:not([hidden]){--tw-divide-y-reverse:0;border-top-width:calc(1px*(1 - var(--tw-divide-y-reverse)));border-bottom-width:calc(1px*var(--tw-divide-y-reverse))}.divide-line>:not([hidden])~:not([hidden]){--tw-divide-opacity:1;border-color:rgb(var(--line)/var(--tw-divide-opacity,1))}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis}.truncate,.whitespace-nowrap{white-space:nowrap}.rounded{border-radius:.25rem}.rounded-\[22px\]{border-radius:22px}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:.5rem}.rounded-md{border-radius:.375rem}.rounded-t-2xl{border-top-left-radius:1rem;border-top-right-radius:1rem}.border{border-width:1px}.border-2{border-width:2px}.border-4{border-width:4px}.border-b{border-bottom-width:1px}.border-b-2{border-bottom-width:2px}.border-l{border-left-width:1px}.border-r{border-right-width:1px}.border-t{border-top-width:1px}.border-dashed{border-style:dashed}.border-accent{--tw-border-opacity:1;border-color:rgb(var(--accent)/var(--tw-border-opacity,1))}.border-actor-ai{--tw-border-opacity:1;border-color:rgb(var(--actor-ai)/var(--tw-border-opacity,1))}.border-actor-ai\/30{border-color:rgb(var(--actor-ai)/.3)}.border-actor-ai\/40{border-color:rgb(var(--actor-ai)/.4)}.border-ink{--tw-border-opacity:1;border-color:rgb(var(--ink)/var(--tw-border-opacity,1))}.border-line{--tw-border-opacity:1;border-color:rgb(var(--line)/var(--tw-border-opacity,1))}.border-race-ink{--tw-border-opacity:1;border-color:rgb(26 19 0/var(--tw-border-opacity,1))}.border-race-ink\/40{border-color:rgba(26,19,0,.4)}.border-race-strong{--tw-border-opacity:1;border-color:rgb(var(--race-strong)/var(--tw-border-opacity,1))}.border-raised{--tw-border-opacity:1;border-color:rgb(var(--raised)/var(--tw-border-opacity,1))}.border-sev-p2{--tw-border-opacity:1;border-color:rgb(var(--sev-p2)/var(--tw-border-opacity,1))}.border-sev-p2\/50{border-color:rgb(var(--sev-p2)/.5)}.border-status-ack{--tw-border-opacity:1;border-color:rgb(var(--status-ack)/var(--tw-border-opacity,1))}.border-status-ack\/50{border-color:rgb(var(--status-ack)/.5)}.border-status-ack\/60{border-color:rgb(var(--status-ack)/.6)}.border-status-monitoring{--tw-border-opacity:1;border-color:rgb(var(--status-monitoring)/var(--tw-border-opacity,1))}.border-status-monitoring\/50{border-color:rgb(var(--status-monitoring)/.5)}.border-status-monitoring\/60{border-color:rgb(var(--status-monitoring)/.6)}.border-status-open{--tw-border-opacity:1;border-color:rgb(var(--status-open)/var(--tw-border-opacity,1))}.border-status-open\/50{border-color:rgb(var(--status-open)/.5)}.border-status-resolved{--tw-border-opacity:1;border-color:rgb(var(--status-resolved)/var(--tw-border-opacity,1))}.border-status-resolved\/40{border-color:rgb(var(--status-resolved)/.4)}.border-status-resolved\/50{border-color:rgb(var(--status-resolved)/.5)}.border-status-resolved\/60{border-color:rgb(var(--status-resolved)/.6)}.border-status-review{--tw-border-opacity:1;border-color:rgb(var(--status-review)/var(--tw-border-opacity,1))}.border-status-review\/50{border-color:rgb(var(--status-review)/.5)}.border-tier-t3{--tw-border-opacity:1;border-color:rgb(var(--tier-t3)/var(--tw-border-opacity,1))}.border-tier-t3\/40{border-color:rgb(var(--tier-t3)/.4)}.border-tier-t3\/60{border-color:rgb(var(--tier-t3)/.6)}.bg-accent{--tw-bg-opacity:1;background-color:rgb(var(--accent)/var(--tw-bg-opacity,1))}.bg-ink{--tw-bg-opacity:1;background-color:rgb(var(--ink)/var(--tw-bg-opacity,1))}.bg-ink\/40{background-color:rgb(var(--ink)/.4)}.bg-line{--tw-bg-opacity:1;background-color:rgb(var(--line)/var(--tw-bg-opacity,1))}.bg-panel{--tw-bg-opacity:1;background-color:rgb(var(--panel)/var(--tw-bg-opacity,1))}.bg-race{--tw-bg-opacity:1;background-color:rgb(255 194 26/var(--tw-bg-opacity,1))}.bg-race-ink{--tw-bg-opacity:1;background-color:rgb(26 19 0/var(--tw-bg-opacity,1))}.bg-raised{--tw-bg-opacity:1;background-color:rgb(var(--raised)/var(--tw-bg-opacity,1))}.bg-status-monitoring{--tw-bg-opacity:1;background-color:rgb(var(--status-monitoring)/var(--tw-bg-opacity,1))}.bg-status-open{--tw-bg-opacity:1;background-color:rgb(var(--status-open)/var(--tw-bg-opacity,1))}.bg-status-resolved{--tw-bg-opacity:1;background-color:rgb(var(--status-resolved)/var(--tw-bg-opacity,1))}.bg-status-resolved\/30{background-color:rgb(var(--status-resolved)/.3)}.bg-status-review{--tw-bg-opacity:1;background-color:rgb(var(--status-review)/var(--tw-bg-opacity,1))}.bg-surface{--tw-bg-opacity:1;background-color:rgb(var(--surface)/var(--tw-bg-opacity,1))}.bg-tier-t2{--tw-bg-opacity:1;background-color:rgb(var(--tier-t2)/var(--tw-bg-opacity,1))}.bg-race-stripes{background-image:repeating-linear-gradient(135deg,#ffc21a 0 14px,#3a2c00 14px 28px)}.p-1{padding:.25rem}.p-2{padding:.5rem}.p-2\.5{padding:.625rem}.p-3{padding:.75rem}.p-4{padding:1rem}.p-6{padding:1.5rem}.px-1{padding-left:.25rem;padding-right:.25rem}.px-1\.5{padding-left:.375rem;padding-right:.375rem}.px-12{padding-left:3rem;padding-right:3rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-2\.5{padding-left:.625rem;padding-right:.625rem}.px-3{padding-left:.75rem;padding-right:.75rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0{padding-top:0;padding-bottom:0}.py-0\.5{padding-top:.125rem;padding-bottom:.125rem}.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-1\.5{padding-top:.375rem;padding-bottom:.375rem}.py-10{padding-top:2.5rem;padding-bottom:2.5rem}.py-2{padding-top:.5rem;padding-bottom:.5rem}.py-2\.5{padding-top:.625rem;padding-bottom:.625rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}.pb-1{padding-bottom:.25rem}.pb-3{padding-bottom:.75rem}.pb-\[max\(0\.5rem\2c env\(safe-area-inset-bottom\)\)\]{padding-bottom:max(.5rem,env(safe-area-inset-bottom))}.pb-\[max\(1rem\2c env\(safe-area-inset-bottom\)\)\]{padding-bottom:max(1rem,env(safe-area-inset-bottom))}.pl-4{padding-left:1rem}.pt-2{padding-top:.5rem}.text-center{text-align:center}.text-right{text-align:right}.font-mono{font-family:JetBrains Mono,ui-monospace,SFMono-Regular,monospace}.font-sans{font-family:Inter,ui-sans-serif,system-ui,sans-serif}.text-2xl{font-size:1.5rem;line-height:2rem}.text-4xl{font-size:2.25rem;line-height:2.5rem}.text-\[10\.5px\]{font-size:10.5px}.text-\[11px\]{font-size:11px}.text-\[8\.5px\]{font-size:8.5px}.text-\[9px\]{font-size:9px}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:.875rem;line-height:1.25rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-xs{font-size:.75rem;line-height:1rem}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-none{line-height:1}.leading-relaxed{line-height:1.625}.leading-snug{line-height:1.375}.leading-tight{line-height:1.25}.tracking-tight{letter-spacing:-.025em}.tracking-wider{letter-spacing:.05em}.tracking-widest{letter-spacing:.1em}.text-accent{--tw-text-opacity:1;color:rgb(var(--accent)/var(--tw-text-opacity,1))}.text-accent-ink{--tw-text-opacity:1;color:rgb(var(--accent-ink)/var(--tw-text-opacity,1))}.text-actor-ai{--tw-text-opacity:1;color:rgb(var(--actor-ai)/var(--tw-text-opacity,1))}.text-actor-human{--tw-text-opacity:1;color:rgb(var(--actor-human)/var(--tw-text-opacity,1))}.text-actor-system{--tw-text-opacity:1;color:rgb(var(--actor-system)/var(--tw-text-opacity,1))}.text-ink{--tw-text-opacity:1;color:rgb(var(--ink)/var(--tw-text-opacity,1))}.text-ink\/60{color:rgb(var(--ink)/.6)}.text-muted{--tw-text-opacity:1;color:rgb(var(--muted)/var(--tw-text-opacity,1))}.text-muted\/50{color:rgb(var(--muted)/.5)}.text-muted\/70{color:rgb(var(--muted)/.7)}.text-panel{--tw-text-opacity:1;color:rgb(var(--panel)/var(--tw-text-opacity,1))}.text-race{--tw-text-opacity:1;color:rgb(255 194 26/var(--tw-text-opacity,1))}.text-race-ink{--tw-text-opacity:1;color:rgb(26 19 0/var(--tw-text-opacity,1))}.text-sev-p2{--tw-text-opacity:1;color:rgb(var(--sev-p2)/var(--tw-text-opacity,1))}.text-status-ack{--tw-text-opacity:1;color:rgb(var(--status-ack)/var(--tw-text-opacity,1))}.text-status-monitoring{--tw-text-opacity:1;color:rgb(var(--status-monitoring)/var(--tw-text-opacity,1))}.text-status-open{--tw-text-opacity:1;color:rgb(var(--status-open)/var(--tw-text-opacity,1))}.text-status-resolved{--tw-text-opacity:1;color:rgb(var(--status-resolved)/var(--tw-text-opacity,1))}.text-status-review{--tw-text-opacity:1;color:rgb(var(--status-review)/var(--tw-text-opacity,1))}.text-surface{--tw-text-opacity:1;color:rgb(var(--surface)/var(--tw-text-opacity,1))}.text-tier-t2{--tw-text-opacity:1;color:rgb(var(--tier-t2)/var(--tw-text-opacity,1))}.text-tier-t3{--tw-text-opacity:1;color:rgb(var(--tier-t3)/var(--tw-text-opacity,1))}.underline{text-decoration-line:underline}.line-through{text-decoration-line:line-through}.decoration-2{text-decoration-thickness:2px}.underline-offset-2{text-underline-offset:2px}.underline-offset-4{text-underline-offset:4px}.accent-\[rgb\(var\(--accent\)\)\]{accent-color:rgb(var(--accent))}.shadow{--tw-shadow:0 1px 3px 0 rgba(0,0,0,.1),0 1px 2px -1px rgba(0,0,0,.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color),0 1px 2px -1px var(--tw-shadow-color)}.shadow,.shadow-2xl{box-shadow:var(--tw-ring-offset-shadow,0 0 #0000),var(--tw-ring-shadow,0 0 #0000),var(--tw-shadow)}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgba(0,0,0,.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color)}.shadow-xl{--tw-shadow:0 20px 25px -5px rgba(0,0,0,.1),0 8px 10px -6px rgba(0,0,0,.1);--tw-shadow-colored:0 20px 25px -5px var(--tw-shadow-color),0 8px 10px -6px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow,0 0 #0000),var(--tw-ring-shadow,0 0 #0000),var(--tw-shadow)}.\@container{container-type:inline-size}.placeholder\:text-muted::-moz-placeholder{--tw-text-opacity:1;color:rgb(var(--muted)/var(--tw-text-opacity,1))}.placeholder\:text-muted::placeholder{--tw-text-opacity:1;color:rgb(var(--muted)/var(--tw-text-opacity,1))}.hover\:border-accent:hover{--tw-border-opacity:1;border-color:rgb(var(--accent)/var(--tw-border-opacity,1))}.hover\:bg-race-ink\/10:hover{background-color:rgba(26,19,0,.1)}.hover\:bg-raised:hover{--tw-bg-opacity:1;background-color:rgb(var(--raised)/var(--tw-bg-opacity,1))}.hover\:underline:hover{text-decoration-line:underline}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.focus\:ring-2:focus{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow),var(--tw-ring-shadow),var(--tw-shadow,0 0 #0000)}.focus\:ring-accent:focus{--tw-ring-opacity:1;--tw-ring-color:rgb(var(--accent)/var(--tw-ring-opacity,1))}@container (min-width: 640px){.\@inner\:inset-x-auto{left:auto;right:auto}.\@inner\:bottom-auto{bottom:auto}.\@inner\:left-1\/2{left:50%}.\@inner\:top-1\/2{top:50%}.\@inner\:block{display:block}.\@inner\:inline{display:inline}.\@inner\:flex{display:flex}.\@inner\:hidden{display:none}.\@inner\:w-\[460px\]{width:460px}.\@inner\:-translate-x-1\/2{--tw-translate-x:-50%}.\@inner\:-translate-x-1\/2,.\@inner\:-translate-y-1\/2{transform:translate(var(--tw-translate-x),var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.\@inner\:-translate-y-1\/2{--tw-translate-y:-50%}.\@inner\:grid-cols-\[1fr_300px\]{grid-template-columns:1fr 300px}.\@inner\:grid-cols-\[340px_1fr\]{grid-template-columns:340px 1fr}.\@inner\:rounded-2xl{border-radius:1rem}.\@inner\:border{border-width:1px}.\@inner\:border-l-4{border-left-width:4px}.\@inner\:text-xl{font-size:1.25rem;line-height:1.75rem}}[data-mode=race] .race\:inline{display:inline}[data-mode=race] .race\:flex{display:flex}[data-mode=race] .race\:hidden{display:none}[data-mode=race] .race\:w-\[49\%\]{width:49%}[data-mode=race] .race\:w-\[77\%\]{width:77%}[data-mode=race] .race\:w-\[78\%\]{width:78%}[data-mode=race] .race\:w-\[80\%\]{width:80%}[data-mode=race] .race\:border-race-ink\/40{border-color:rgba(26,19,0,.4)}[data-mode=race] .race\:bg-race{--tw-bg-opacity:1;background-color:rgb(255 194 26/var(--tw-bg-opacity,1))}[data-mode=race] .race\:bg-race-strong{--tw-bg-opacity:1;background-color:rgb(var(--race-strong)/var(--tw-bg-opacity,1))}[data-mode=race] .race\:text-race-ink{--tw-text-opacity:1;color:rgb(26 19 0/var(--tw-text-opacity,1))}[data-mode=race] .race\:text-race-ink\/70{color:rgba(26,19,0,.7)}</style>
+</head>
+<body class="bg-raised p-6 font-sans text-ink">
+  <header class="mb-6 max-w-3xl">
+    <p class="text-[11px] font-semibold uppercase tracking-wider text-accent">Watch #75 · Direction A · “Instrument”</p>
+    <h1 class="mt-1 text-2xl font-semibold">One case, three stages: CASE-0151 in light mode</h1>
+    <p class="mt-2 text-sm text-muted">The race-mode release from the flow narratives, start to finish. The number, URL, header
+    and history never change; the stage decides the hero of the page and the primary actions. Each stage is shown folded
+    (outer) and unfolded (inner). The same markup and tokens as the dark board; only <span class="font-mono">data-theme</span> differs.</p>
+  </header>
+  
+<section class="mb-10">
+  <div class="mb-3 flex items-baseline gap-3">
+    <span class="font-mono text-sm text-muted">1</span>
+    <h2 class="text-xl font-semibold">Assessing</h2>
+    <span class="text-sm text-muted">Wed 20:32 · race mode</span>
+  </div>
+  <p class="mb-4 max-w-3xl text-sm text-muted">Hero: the signal, the diagnostics and the AI's classification. The clock is the assessment SLA, which pages T2 when it runs out. Primary action: promote.</p>
+  <div class="flex flex-wrap items-start gap-8">
+<figure class="space-y-2">
+  <figcaption class="flex items-center gap-2 text-sm text-muted">
+    <span class="font-semibold text-ink">Outer · folded</span> <span class="font-mono">382×580</span>
+    <span class="rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase bg-race text-race-ink">race</span>
+  </figcaption>
+  <div data-theme="light" data-mode="race" class="overflow-hidden rounded-[22px] border-4 border-line shadow-xl" style="width:382px;height:580px">
+    
+<div class="@container flex h-full flex-col bg-surface text-ink font-sans">
+  
+<div class="hidden race:flex items-stretch bg-race text-race-ink text-xs font-semibold" role="status" aria-label="Race mode is on">
+  <div class="w-3 shrink-0 bg-race-stripes" aria-hidden="true"></div>
+  <div class="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5">
+    <span aria-hidden="true">⚑</span>
+    <span class="tracking-wider">RACE MODE</span>
+    <span class="truncate font-medium">· Release 2026.48 · Maya, 19:50</span>
+    <button class="ml-auto hidden @inner:inline rounded border border-race-ink/40 px-2 py-0.5 hover:bg-race-ink/10">Switch to highway…</button>
+  </div>
+</div>
+
+  
+<div class="flex items-center gap-2 border-b border-line bg-panel px-3 py-2 text-sm">
+  <a class="text-accent" href="#">‹ <span class="@inner:hidden">Cases</span><span class="hidden @inner:inline">My cases</span></a>
+  <span class="font-mono text-muted">CASE-0151</span>
+  <span class="mx-2"><ol class="hidden @inner:flex items-center gap-1.5 text-xs" aria-label="Case stage"><li class="font-semibold text-ink underline decoration-2 underline-offset-4" aria-current=step>Assessing</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Incident</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Review</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Closed</li></ol></span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ml-auto border-status-monitoring/50 text-status-monitoring"><span aria-hidden="true">○</span> Assessing</span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold border-sev-p2/50 text-sev-p2">P2</span>
+</div>
+
+  <div class="grid min-h-0 flex-1 @inner:grid-cols-[1fr_300px]">
+    <main class="min-h-0 space-y-3 overflow-y-auto p-3">
+      <h1 class="text-lg font-semibold leading-tight @inner:text-xl">Checkout pricing errors — Meridian Travel</h1>
+      <div class="@inner:hidden">
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-status-monitoring">Assessment SLA</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">17:40</span><span class="hidden race:inline">7:40</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left, then it<br>pages T2 on call</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[88%] bg-status-monitoring race:w-[77%] race:bg-race-strong"></div>
+  </div>
+</div></div>
+      
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-actor-system">Signal · Sumo SLO monitor · 20:31</div>
+  <p class="text-sm text-ink"><span class="font-mono">checkout-error-rate</span> breached for <strong>Meridian Travel</strong>: 3.1% against a 0.5% objective.
+  <a href="#" class="whitespace-nowrap text-xs text-accent hover:underline">View in Sumo ↗</a></p>
+</section>
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">Diagnostics · run by policy</div>
+  <ul class="space-y-1.5 text-sm">
+    <li class="flex gap-2"><span class="text-status-open" aria-hidden="true">✕</span><span class="sr-only">Failed:</span><span>Session-span check: <strong>3 of 3</strong> fail on <span class="font-mono">/pricing/loyalty</span></span></li>
+    <li class="flex gap-2"><span class="text-status-open" aria-hidden="true">✕</span><span class="sr-only">Failed:</span><span>Recheck at 20:32: still breached</span></li>
+    <li class="flex gap-2"><span class="text-status-resolved" aria-hidden="true">✓</span><span class="sr-only">Passed:</span><span>Suppliers (Square, Sabre): healthy</span></li>
+  </ul>
+</section>
+<section class="rounded-lg border border-actor-ai/30 bg-panel p-3">
+  <div class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-actor-ai"><span aria-hidden="true">✦</span> AI T1 assistant · classification</div>
+  <p class="text-sm text-ink"><strong>Real · internal</strong>, confidence high. Errors began 16 min after the 20:15 deploy and only on the new loyalty-pricing path.</p>
+  <p class="mt-1 text-xs text-muted">Race mode: an auto-close would need a human to confirm.</p>
+</section>
+<section class="hidden @inner:block rounded-lg border border-line bg-panel p-2">
+  <label class="sr-only" for="note">Add to the case</label>
+  <textarea id="note" rows="2" class="w-full resize-none rounded bg-raised p-2 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent" placeholder="Add evidence or a hypothesis…"></textarea>
+  <div class="mt-1.5 flex flex-wrap gap-1.5 text-xs"><button class="rounded bg-accent px-2.5 py-1 font-semibold text-accent-ink">Add note</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Run check</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Evidence</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Hypothesis</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Specialist</button></div>
+</section>
+<section>
+  <h3 class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">History · newest first</h3>
+  <ol class="divide-y divide-line">
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:32</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-ai">✦ AI T1 assistant</span>
+    <p class="text-ink">Classified real · internal. Recommends promote.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:32</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-system">Policy</span>
+    <p class="text-ink">Diagnostics run: session-span check, recheck, supplier status.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:31</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-system">Signal · Sumo SLO</span>
+    <p class="text-ink">Case opened from <span class="font-mono">checkout-error-rate</span>.<a href="#" class="ml-1 whitespace-nowrap text-xs text-accent underline-offset-2 hover:underline">View in Sumo ↗</a></p>
+  </div>
+</li></ol>
+</section>
+    </main>
+    <aside class="hidden @inner:flex min-h-0 flex-col gap-3 overflow-y-auto border-l border-line bg-surface p-3">
+
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-status-monitoring">Assessment SLA</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">17:40</span><span class="hidden race:inline">7:40</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left, then it<br>pages T2 on call</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[88%] bg-status-monitoring race:w-[77%] race:bg-race-strong"></div>
+  </div>
+</div>
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">Current conclusion</div>
+  <p class="mt-1 text-sm text-ink">Customer impact likely</p>
+  <dl class="mt-2 grid grid-cols-2 gap-1 text-xs">
+    <dt class="text-muted">Impact</dt><dd class="text-ink">3.1% of checkouts</dd>
+    <dt class="text-muted">Confidence</dt><dd class="text-ink">High</dd>
+    <dt class="text-muted">Owner</dt><dd class="text-ink">Automation</dd>
+  </dl>
+</section>
+<div class="grid gap-1.5">
+  <button class="rounded-md bg-status-open py-2 text-sm font-semibold text-panel">Promote to incident</button>
+  <div class="grid grid-cols-2 gap-1.5">
+    <button class="rounded-md border border-status-monitoring/60 py-2 text-sm font-semibold text-status-monitoring">Monitor</button>
+    <button class="rounded-md border border-line py-2 text-sm font-semibold text-ink">Close: no issue</button>
+  </div>
+  <button class="py-1 text-xs text-accent">Take ownership</button>
+</div></aside>
+  </div>
+  
+<div class="@inner:hidden border-t border-line bg-panel px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+  <div class="grid grid-cols-[1fr_auto] gap-2">
+    <button class="rounded-lg py-3 text-base font-semibold bg-status-open text-panel">Promote</button>
+    <button class="rounded-lg border px-4 py-3 text-base font-semibold border-status-monitoring/60 text-status-monitoring">Monitor</button>
+  </div>
+</div>
+</div>
+  </div>
+</figure>
+<figure class="space-y-2">
+  <figcaption class="flex items-center gap-2 text-sm text-muted">
+    <span class="font-semibold text-ink">Inner · landscape</span> <span class="font-mono">867×585</span>
+    <span class="rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase bg-race text-race-ink">race</span>
+  </figcaption>
+  <div data-theme="light" data-mode="race" class="overflow-hidden rounded-[22px] border-4 border-line shadow-xl" style="width:867px;height:585px">
+    
+<div class="@container flex h-full flex-col bg-surface text-ink font-sans">
+  
+<div class="hidden race:flex items-stretch bg-race text-race-ink text-xs font-semibold" role="status" aria-label="Race mode is on">
+  <div class="w-3 shrink-0 bg-race-stripes" aria-hidden="true"></div>
+  <div class="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5">
+    <span aria-hidden="true">⚑</span>
+    <span class="tracking-wider">RACE MODE</span>
+    <span class="truncate font-medium">· Release 2026.48 · Maya, 19:50</span>
+    <button class="ml-auto hidden @inner:inline rounded border border-race-ink/40 px-2 py-0.5 hover:bg-race-ink/10">Switch to highway…</button>
+  </div>
+</div>
+
+  
+<div class="flex items-center gap-2 border-b border-line bg-panel px-3 py-2 text-sm">
+  <a class="text-accent" href="#">‹ <span class="@inner:hidden">Cases</span><span class="hidden @inner:inline">My cases</span></a>
+  <span class="font-mono text-muted">CASE-0151</span>
+  <span class="mx-2"><ol class="hidden @inner:flex items-center gap-1.5 text-xs" aria-label="Case stage"><li class="font-semibold text-ink underline decoration-2 underline-offset-4" aria-current=step>Assessing</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Incident</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Review</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Closed</li></ol></span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ml-auto border-status-monitoring/50 text-status-monitoring"><span aria-hidden="true">○</span> Assessing</span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold border-sev-p2/50 text-sev-p2">P2</span>
+</div>
+
+  <div class="grid min-h-0 flex-1 @inner:grid-cols-[1fr_300px]">
+    <main class="min-h-0 space-y-3 overflow-y-auto p-3">
+      <h1 class="text-lg font-semibold leading-tight @inner:text-xl">Checkout pricing errors — Meridian Travel</h1>
+      <div class="@inner:hidden">
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-status-monitoring">Assessment SLA</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">17:40</span><span class="hidden race:inline">7:40</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left, then it<br>pages T2 on call</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[88%] bg-status-monitoring race:w-[77%] race:bg-race-strong"></div>
+  </div>
+</div></div>
+      
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-actor-system">Signal · Sumo SLO monitor · 20:31</div>
+  <p class="text-sm text-ink"><span class="font-mono">checkout-error-rate</span> breached for <strong>Meridian Travel</strong>: 3.1% against a 0.5% objective.
+  <a href="#" class="whitespace-nowrap text-xs text-accent hover:underline">View in Sumo ↗</a></p>
+</section>
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">Diagnostics · run by policy</div>
+  <ul class="space-y-1.5 text-sm">
+    <li class="flex gap-2"><span class="text-status-open" aria-hidden="true">✕</span><span class="sr-only">Failed:</span><span>Session-span check: <strong>3 of 3</strong> fail on <span class="font-mono">/pricing/loyalty</span></span></li>
+    <li class="flex gap-2"><span class="text-status-open" aria-hidden="true">✕</span><span class="sr-only">Failed:</span><span>Recheck at 20:32: still breached</span></li>
+    <li class="flex gap-2"><span class="text-status-resolved" aria-hidden="true">✓</span><span class="sr-only">Passed:</span><span>Suppliers (Square, Sabre): healthy</span></li>
+  </ul>
+</section>
+<section class="rounded-lg border border-actor-ai/30 bg-panel p-3">
+  <div class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-actor-ai"><span aria-hidden="true">✦</span> AI T1 assistant · classification</div>
+  <p class="text-sm text-ink"><strong>Real · internal</strong>, confidence high. Errors began 16 min after the 20:15 deploy and only on the new loyalty-pricing path.</p>
+  <p class="mt-1 text-xs text-muted">Race mode: an auto-close would need a human to confirm.</p>
+</section>
+<section class="hidden @inner:block rounded-lg border border-line bg-panel p-2">
+  <label class="sr-only" for="note">Add to the case</label>
+  <textarea id="note" rows="2" class="w-full resize-none rounded bg-raised p-2 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent" placeholder="Add evidence or a hypothesis…"></textarea>
+  <div class="mt-1.5 flex flex-wrap gap-1.5 text-xs"><button class="rounded bg-accent px-2.5 py-1 font-semibold text-accent-ink">Add note</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Run check</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Evidence</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Hypothesis</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Specialist</button></div>
+</section>
+<section>
+  <h3 class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">History · newest first</h3>
+  <ol class="divide-y divide-line">
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:32</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-ai">✦ AI T1 assistant</span>
+    <p class="text-ink">Classified real · internal. Recommends promote.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:32</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-system">Policy</span>
+    <p class="text-ink">Diagnostics run: session-span check, recheck, supplier status.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:31</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-system">Signal · Sumo SLO</span>
+    <p class="text-ink">Case opened from <span class="font-mono">checkout-error-rate</span>.<a href="#" class="ml-1 whitespace-nowrap text-xs text-accent underline-offset-2 hover:underline">View in Sumo ↗</a></p>
+  </div>
+</li></ol>
+</section>
+    </main>
+    <aside class="hidden @inner:flex min-h-0 flex-col gap-3 overflow-y-auto border-l border-line bg-surface p-3">
+
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-status-monitoring">Assessment SLA</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">17:40</span><span class="hidden race:inline">7:40</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left, then it<br>pages T2 on call</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[88%] bg-status-monitoring race:w-[77%] race:bg-race-strong"></div>
+  </div>
+</div>
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">Current conclusion</div>
+  <p class="mt-1 text-sm text-ink">Customer impact likely</p>
+  <dl class="mt-2 grid grid-cols-2 gap-1 text-xs">
+    <dt class="text-muted">Impact</dt><dd class="text-ink">3.1% of checkouts</dd>
+    <dt class="text-muted">Confidence</dt><dd class="text-ink">High</dd>
+    <dt class="text-muted">Owner</dt><dd class="text-ink">Automation</dd>
+  </dl>
+</section>
+<div class="grid gap-1.5">
+  <button class="rounded-md bg-status-open py-2 text-sm font-semibold text-panel">Promote to incident</button>
+  <div class="grid grid-cols-2 gap-1.5">
+    <button class="rounded-md border border-status-monitoring/60 py-2 text-sm font-semibold text-status-monitoring">Monitor</button>
+    <button class="rounded-md border border-line py-2 text-sm font-semibold text-ink">Close: no issue</button>
+  </div>
+  <button class="py-1 text-xs text-accent">Take ownership</button>
+</div></aside>
+  </div>
+  
+<div class="@inner:hidden border-t border-line bg-panel px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+  <div class="grid grid-cols-[1fr_auto] gap-2">
+    <button class="rounded-lg py-3 text-base font-semibold bg-status-open text-panel">Promote</button>
+    <button class="rounded-lg border px-4 py-3 text-base font-semibold border-status-monitoring/60 text-status-monitoring">Monitor</button>
+  </div>
+</div>
+</div>
+  </div>
+</figure></div>
+</section>
+<section class="mb-10">
+  <div class="mb-3 flex items-baseline gap-3">
+    <span class="font-mono text-sm text-muted">2</span>
+    <h2 class="text-xl font-semibold">Incident</h2>
+    <span class="text-sm text-muted">Wed 20:34 · race mode</span>
+  </div>
+  <p class="mb-4 max-w-3xl text-sm text-muted">Same page after promotion. Hero: tier, clock and the handoff brief. Primary actions: acknowledge, escalate, resolve; the update email counts down beside them.</p>
+  <div class="flex flex-wrap items-start gap-8">
+<figure class="space-y-2">
+  <figcaption class="flex items-center gap-2 text-sm text-muted">
+    <span class="font-semibold text-ink">Outer · folded</span> <span class="font-mono">382×580</span>
+    <span class="rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase bg-race text-race-ink">race</span>
+  </figcaption>
+  <div data-theme="light" data-mode="race" class="overflow-hidden rounded-[22px] border-4 border-line shadow-xl" style="width:382px;height:580px">
+    
+<div class="@container flex h-full flex-col bg-surface text-ink font-sans">
+  
+<div class="hidden race:flex items-stretch bg-race text-race-ink text-xs font-semibold" role="status" aria-label="Race mode is on">
+  <div class="w-3 shrink-0 bg-race-stripes" aria-hidden="true"></div>
+  <div class="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5">
+    <span aria-hidden="true">⚑</span>
+    <span class="tracking-wider">RACE MODE</span>
+    <span class="truncate font-medium">· Release 2026.48 · Maya, 19:50</span>
+    <button class="ml-auto hidden @inner:inline rounded border border-race-ink/40 px-2 py-0.5 hover:bg-race-ink/10">Switch to highway…</button>
+  </div>
+</div>
+
+  
+<div class="flex items-center gap-2 border-b border-line bg-panel px-3 py-2 text-sm">
+  <a class="text-accent" href="#">‹ <span class="@inner:hidden">Cases</span><span class="hidden @inner:inline">My cases</span></a>
+  <span class="font-mono text-muted">CASE-0151</span>
+  <span class="mx-2"><ol class="hidden @inner:flex items-center gap-1.5 text-xs" aria-label="Case stage"><li class="text-muted" >✓ Assessing</li><li aria-hidden="true" class="text-muted/50">›</li><li class="font-semibold text-ink underline decoration-2 underline-offset-4" aria-current=step>Incident</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Review</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Closed</li></ol></span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ml-auto border-status-open/50 text-status-open"><span aria-hidden="true">●</span> Incident</span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold border-sev-p2/50 text-sev-p2">P2</span>
+</div>
+
+  <div class="grid min-h-0 flex-1 @inner:grid-cols-[1fr_300px]">
+    <main class="min-h-0 space-y-3 overflow-y-auto p-3">
+      <h1 class="text-lg font-semibold leading-tight @inner:text-xl">Checkout pricing errors — Meridian Travel</h1>
+      <div class="@inner:hidden">
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-tier-t2">T2 · paged to you</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">24:10</span><span class="hidden race:inline">11:40</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left before it<br>escalates to T3</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[80%] bg-tier-t2 race:w-[78%] race:bg-race-strong"></div>
+  </div>
+</div><div class="mt-1 text-[11px] text-muted"><span class="race:hidden">T2 limit 30 min (highway)</span><span class="hidden race:inline">T2 limit 15 min (race)</span> · paged 20:34 · <span class="text-status-ack">not acknowledged</span></div></div>
+      
+<section class="rounded-lg border border-actor-ai/30 bg-panel p-3">
+  <div class="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-actor-ai"><span aria-hidden="true">✦</span> Why you · handoff brief</div>
+  <p class="text-sm leading-snug text-ink">Pricing 5xx on the loyalty path since the 20:15 deploy. <strong>3.1% of Meridian checkouts</strong> failing. Started with release 2026.48.</p>
+  <p class="mt-1.5 text-xs text-muted">Tried: recheck ×2, session-span check (3 of 3 fail on <span class="font-mono">/pricing/loyalty</span>). Escalated early: customer impact confirmed.</p>
+</section>
+<section class="hidden @inner:block rounded-lg border border-line bg-panel p-2">
+  <label class="sr-only" for="note">Add to the case</label>
+  <textarea id="note" rows="2" class="w-full resize-none rounded bg-raised p-2 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent" placeholder="Add a note, e.g. “Initiating rollback of 2026.48”"></textarea>
+  <div class="mt-1.5 flex flex-wrap gap-1.5 text-xs"><button class="rounded bg-accent px-2.5 py-1 font-semibold text-accent-ink">Add note</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Run check</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Evidence</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Communication</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Specialist</button></div>
+</section>
+<section>
+  <h3 class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">History · newest first</h3>
+  <ol class="divide-y divide-line">
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:34</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-ai">✦ AI T1 assistant</span>
+    <p class="text-ink">Escalated to T2: customer impact confirmed 3 min in. Handoff brief written.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:33</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-system">System</span>
+    <p class="text-ink">Promoted to incident. Same case; tier clock started at T1.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:32</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-ai">✦ AI T1 assistant</span>
+    <p class="text-ink">Classified real · internal. Recommends promote.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:31</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-system">Signal · Sumo SLO</span>
+    <p class="text-ink">Case opened from <span class="font-mono">checkout-error-rate</span>.<a href="#" class="ml-1 whitespace-nowrap text-xs text-accent underline-offset-2 hover:underline">View in Sumo ↗</a></p>
+  </div>
+</li></ol>
+</section>
+    </main>
+    <aside class="hidden @inner:flex min-h-0 flex-col gap-3 overflow-y-auto border-l border-line bg-surface p-3">
+
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-tier-t2">T2 · paged to you</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">24:10</span><span class="hidden race:inline">11:40</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left before it<br>escalates to T3</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[80%] bg-tier-t2 race:w-[78%] race:bg-race-strong"></div>
+  </div>
+</div><div class="mt-1 text-[11px] text-muted"><span class="race:hidden">T2 limit 30 min (highway)</span><span class="hidden race:inline">T2 limit 15 min (race)</span> · paged 20:34 · <span class="text-status-ack">not acknowledged</span></div>
+<div class="grid gap-1.5">
+  <button class="rounded-md bg-accent py-2 text-sm font-semibold text-accent-ink">Acknowledge</button>
+  <div class="grid grid-cols-2 gap-1.5">
+    <button class="rounded-md border border-tier-t3/60 py-2 text-sm font-semibold text-tier-t3">Escalate to T3</button>
+    <button class="rounded-md border border-status-resolved/60 py-2 text-sm font-semibold text-status-resolved">Resolve</button>
+  </div>
+</div>
+
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">Communication · draft</div>
+  <p class="mt-1 text-sm text-ink">Update to Meridian account team</p>
+  <p class="text-xs text-muted">Sends on its own in <span class="font-mono font-semibold text-status-ack"><span class="race:hidden">4:52</span><span class="hidden race:inline">1:52</span></span> unless you act</p>
+  <div class="mt-2 flex gap-1.5 text-xs"><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Edit</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Send now</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Suppress</button></div>
+</section>
+<section class="rounded-lg border border-line bg-panel p-3 text-sm">
+  <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">Specialists</div>
+  <p class="mt-1 text-muted">None engaged. Tier and clock don't change.</p>
+  <button class="mt-1.5 text-xs text-accent">Engage a specialist…</button>
+</section></aside>
+  </div>
+  
+<div class="@inner:hidden border-t border-line bg-panel px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+  <div class="grid grid-cols-[1fr_auto] gap-2">
+    <button class="rounded-lg py-3 text-base font-semibold bg-accent text-accent-ink">Acknowledge</button>
+    <button class="rounded-lg border px-4 py-3 text-base font-semibold border-tier-t3/60 text-tier-t3">Escalate</button>
+  </div>
+</div>
+</div>
+  </div>
+</figure>
+<figure class="space-y-2">
+  <figcaption class="flex items-center gap-2 text-sm text-muted">
+    <span class="font-semibold text-ink">Inner · landscape</span> <span class="font-mono">867×585</span>
+    <span class="rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase bg-race text-race-ink">race</span>
+  </figcaption>
+  <div data-theme="light" data-mode="race" class="overflow-hidden rounded-[22px] border-4 border-line shadow-xl" style="width:867px;height:585px">
+    
+<div class="@container flex h-full flex-col bg-surface text-ink font-sans">
+  
+<div class="hidden race:flex items-stretch bg-race text-race-ink text-xs font-semibold" role="status" aria-label="Race mode is on">
+  <div class="w-3 shrink-0 bg-race-stripes" aria-hidden="true"></div>
+  <div class="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5">
+    <span aria-hidden="true">⚑</span>
+    <span class="tracking-wider">RACE MODE</span>
+    <span class="truncate font-medium">· Release 2026.48 · Maya, 19:50</span>
+    <button class="ml-auto hidden @inner:inline rounded border border-race-ink/40 px-2 py-0.5 hover:bg-race-ink/10">Switch to highway…</button>
+  </div>
+</div>
+
+  
+<div class="flex items-center gap-2 border-b border-line bg-panel px-3 py-2 text-sm">
+  <a class="text-accent" href="#">‹ <span class="@inner:hidden">Cases</span><span class="hidden @inner:inline">My cases</span></a>
+  <span class="font-mono text-muted">CASE-0151</span>
+  <span class="mx-2"><ol class="hidden @inner:flex items-center gap-1.5 text-xs" aria-label="Case stage"><li class="text-muted" >✓ Assessing</li><li aria-hidden="true" class="text-muted/50">›</li><li class="font-semibold text-ink underline decoration-2 underline-offset-4" aria-current=step>Incident</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Review</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Closed</li></ol></span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ml-auto border-status-open/50 text-status-open"><span aria-hidden="true">●</span> Incident</span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold border-sev-p2/50 text-sev-p2">P2</span>
+</div>
+
+  <div class="grid min-h-0 flex-1 @inner:grid-cols-[1fr_300px]">
+    <main class="min-h-0 space-y-3 overflow-y-auto p-3">
+      <h1 class="text-lg font-semibold leading-tight @inner:text-xl">Checkout pricing errors — Meridian Travel</h1>
+      <div class="@inner:hidden">
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-tier-t2">T2 · paged to you</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">24:10</span><span class="hidden race:inline">11:40</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left before it<br>escalates to T3</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[80%] bg-tier-t2 race:w-[78%] race:bg-race-strong"></div>
+  </div>
+</div><div class="mt-1 text-[11px] text-muted"><span class="race:hidden">T2 limit 30 min (highway)</span><span class="hidden race:inline">T2 limit 15 min (race)</span> · paged 20:34 · <span class="text-status-ack">not acknowledged</span></div></div>
+      
+<section class="rounded-lg border border-actor-ai/30 bg-panel p-3">
+  <div class="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-actor-ai"><span aria-hidden="true">✦</span> Why you · handoff brief</div>
+  <p class="text-sm leading-snug text-ink">Pricing 5xx on the loyalty path since the 20:15 deploy. <strong>3.1% of Meridian checkouts</strong> failing. Started with release 2026.48.</p>
+  <p class="mt-1.5 text-xs text-muted">Tried: recheck ×2, session-span check (3 of 3 fail on <span class="font-mono">/pricing/loyalty</span>). Escalated early: customer impact confirmed.</p>
+</section>
+<section class="hidden @inner:block rounded-lg border border-line bg-panel p-2">
+  <label class="sr-only" for="note">Add to the case</label>
+  <textarea id="note" rows="2" class="w-full resize-none rounded bg-raised p-2 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent" placeholder="Add a note, e.g. “Initiating rollback of 2026.48”"></textarea>
+  <div class="mt-1.5 flex flex-wrap gap-1.5 text-xs"><button class="rounded bg-accent px-2.5 py-1 font-semibold text-accent-ink">Add note</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Run check</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Evidence</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Communication</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Specialist</button></div>
+</section>
+<section>
+  <h3 class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">History · newest first</h3>
+  <ol class="divide-y divide-line">
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:34</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-ai">✦ AI T1 assistant</span>
+    <p class="text-ink">Escalated to T2: customer impact confirmed 3 min in. Handoff brief written.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:33</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-system">System</span>
+    <p class="text-ink">Promoted to incident. Same case; tier clock started at T1.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:32</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-ai">✦ AI T1 assistant</span>
+    <p class="text-ink">Classified real · internal. Recommends promote.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:31</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-system">Signal · Sumo SLO</span>
+    <p class="text-ink">Case opened from <span class="font-mono">checkout-error-rate</span>.<a href="#" class="ml-1 whitespace-nowrap text-xs text-accent underline-offset-2 hover:underline">View in Sumo ↗</a></p>
+  </div>
+</li></ol>
+</section>
+    </main>
+    <aside class="hidden @inner:flex min-h-0 flex-col gap-3 overflow-y-auto border-l border-line bg-surface p-3">
+
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-tier-t2">T2 · paged to you</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">24:10</span><span class="hidden race:inline">11:40</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left before it<br>escalates to T3</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[80%] bg-tier-t2 race:w-[78%] race:bg-race-strong"></div>
+  </div>
+</div><div class="mt-1 text-[11px] text-muted"><span class="race:hidden">T2 limit 30 min (highway)</span><span class="hidden race:inline">T2 limit 15 min (race)</span> · paged 20:34 · <span class="text-status-ack">not acknowledged</span></div>
+<div class="grid gap-1.5">
+  <button class="rounded-md bg-accent py-2 text-sm font-semibold text-accent-ink">Acknowledge</button>
+  <div class="grid grid-cols-2 gap-1.5">
+    <button class="rounded-md border border-tier-t3/60 py-2 text-sm font-semibold text-tier-t3">Escalate to T3</button>
+    <button class="rounded-md border border-status-resolved/60 py-2 text-sm font-semibold text-status-resolved">Resolve</button>
+  </div>
+</div>
+
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">Communication · draft</div>
+  <p class="mt-1 text-sm text-ink">Update to Meridian account team</p>
+  <p class="text-xs text-muted">Sends on its own in <span class="font-mono font-semibold text-status-ack"><span class="race:hidden">4:52</span><span class="hidden race:inline">1:52</span></span> unless you act</p>
+  <div class="mt-2 flex gap-1.5 text-xs"><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Edit</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Send now</button><button class="rounded border border-line px-2.5 py-1 text-ink hover:bg-raised">Suppress</button></div>
+</section>
+<section class="rounded-lg border border-line bg-panel p-3 text-sm">
+  <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">Specialists</div>
+  <p class="mt-1 text-muted">None engaged. Tier and clock don't change.</p>
+  <button class="mt-1.5 text-xs text-accent">Engage a specialist…</button>
+</section></aside>
+  </div>
+  
+<div class="@inner:hidden border-t border-line bg-panel px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+  <div class="grid grid-cols-[1fr_auto] gap-2">
+    <button class="rounded-lg py-3 text-base font-semibold bg-accent text-accent-ink">Acknowledge</button>
+    <button class="rounded-lg border px-4 py-3 text-base font-semibold border-tier-t3/60 text-tier-t3">Escalate</button>
+  </div>
+</div>
+</div>
+  </div>
+</figure></div>
+</section>
+<section class="mb-10">
+  <div class="mb-3 flex items-baseline gap-3">
+    <span class="font-mono text-sm text-muted">3</span>
+    <h2 class="text-xl font-semibold">Review</h2>
+    <span class="text-sm text-muted">Thu 09:10 · highway mode (race closed 23:50)</span>
+  </div>
+  <p class="mb-4 max-w-3xl text-sm text-muted">Same page after resolve. Hero: the RCA document, with AI-drafted sections marked for checking. The clock is the internal SLO to get it to T3. Only T3 finalizes.</p>
+  <div class="flex flex-wrap items-start gap-8">
+<figure class="space-y-2">
+  <figcaption class="flex items-center gap-2 text-sm text-muted">
+    <span class="font-semibold text-ink">Outer · folded</span> <span class="font-mono">382×580</span>
+    <span class="rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase bg-raised text-ink border border-line">highway</span>
+  </figcaption>
+  <div data-theme="light" data-mode="highway" class="overflow-hidden rounded-[22px] border-4 border-line shadow-xl" style="width:382px;height:580px">
+    
+<div class="@container flex h-full flex-col bg-surface text-ink font-sans">
+  
+<div class="hidden race:flex items-stretch bg-race text-race-ink text-xs font-semibold" role="status" aria-label="Race mode is on">
+  <div class="w-3 shrink-0 bg-race-stripes" aria-hidden="true"></div>
+  <div class="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5">
+    <span aria-hidden="true">⚑</span>
+    <span class="tracking-wider">RACE MODE</span>
+    <span class="truncate font-medium">· Release 2026.48 · Maya, 19:50</span>
+    <button class="ml-auto hidden @inner:inline rounded border border-race-ink/40 px-2 py-0.5 hover:bg-race-ink/10">Switch to highway…</button>
+  </div>
+</div>
+
+  
+<div class="flex items-center gap-2 border-b border-line bg-panel px-3 py-2 text-sm">
+  <a class="text-accent" href="#">‹ <span class="@inner:hidden">Cases</span><span class="hidden @inner:inline">My cases</span></a>
+  <span class="font-mono text-muted">CASE-0151</span>
+  <span class="mx-2"><ol class="hidden @inner:flex items-center gap-1.5 text-xs" aria-label="Case stage"><li class="text-muted" >✓ Assessing</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted" >✓ Incident</li><li aria-hidden="true" class="text-muted/50">›</li><li class="font-semibold text-ink underline decoration-2 underline-offset-4" aria-current=step>Review</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Closed</li></ol></span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ml-auto border-status-review/50 text-status-review"><span aria-hidden="true">✎</span> Review</span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold border-sev-p2/50 text-sev-p2">P2</span>
+</div>
+
+  <div class="grid min-h-0 flex-1 @inner:grid-cols-[1fr_300px]">
+    <main class="min-h-0 space-y-3 overflow-y-auto p-3">
+      <h1 class="text-lg font-semibold leading-tight @inner:text-xl">Checkout pricing errors — Meridian Travel</h1>
+      <div class="@inner:hidden">
+
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-status-review">RCA to T3 · internal SLO</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">11h 42m</span><span class="hidden race:inline">11h 42m</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left · due<br>Thu 20:52</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[49%] bg-status-review race:w-[49%] race:bg-race-strong"></div>
+  </div>
+</div>
+<div class="mt-3 rounded-lg border border-line bg-panel p-3 text-sm">
+  <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">RCA progress</div>
+  <p class="mt-1 text-ink">2 drafted · 2 AI drafts to check · <span class="text-status-ack font-semibold">1 needs you</span></p>
+  <p class="mt-1 text-xs text-muted">Unfold to edit. Reading and approving AI drafts works folded.</p>
+</div></div>
+      <p class="hidden @inner:block text-xs text-muted">Resolved 20:52 Wed · author Maya (T2) · reviewer T3 on call</p>
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="mb-1 flex items-center justify-between gap-2"><h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Summary and impact</h3><span class="text-[11px] font-semibold"><span class="text-status-resolved">✓ Drafted</span></span></div>
+  <div class="text-sm text-ink">Release 2026.48 shipped a loyalty-pricing change that returned 5xx for 3.1% of Meridian Travel checkouts from 20:15 to 20:52 (37 min). Rolled back; cache flushed.</div>
+</section>
+<section class="rounded-lg border border-actor-ai/40 bg-panel p-3">
+  <div class="mb-1 flex items-center justify-between gap-2"><h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Five whys</h3><span class="text-[11px] font-semibold"><span class="text-actor-ai">✦ AI draft · check it</span></span></div>
+  <div class="text-sm text-ink"><ol class="list-decimal space-y-0.5 pl-4"><li>Pricing calls failed for loyalty bookings.</li><li>The new path read a cache key the old writer never set.</li><li>The migration ran after deploy, not before.</li><li class="text-muted">Why did the pipeline allow that order? …</li></ol></div>
+</section>
+<section class="rounded-lg border border-actor-ai/40 bg-panel p-3">
+  <div class="mb-1 flex items-center justify-between gap-2"><h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Defect classification</h3><span class="text-[11px] font-semibold"><span class="text-actor-ai">✦ AI draft · check it</span></span></div>
+  <div class="text-sm text-ink"><span class="mr-3">☑ Functional</span><span class="text-muted">☐ Process</span></div>
+</section>
+<section class="rounded-lg border border-status-ack/50 bg-panel p-3">
+  <div class="mb-1 flex items-center justify-between gap-2"><h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Escalation correctness audit</h3><span class="text-[11px] font-semibold"><span class="text-status-ack">● Needs you</span></span></div>
+  <div class="text-sm text-ink">T1 → T2 at 3 min: correct. Specialist (database) at 20:41: correct; cut the cache question to 4 min. <span class="text-muted">Would earlier SME involvement have changed the outcome?</span></div>
+</section>
+    </main>
+    <aside class="hidden @inner:flex min-h-0 flex-col gap-3 overflow-y-auto border-l border-line bg-surface p-3">
+
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-status-review">RCA to T3 · internal SLO</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">11h 42m</span><span class="hidden race:inline">11h 42m</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left · due<br>Thu 20:52</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[49%] bg-status-review race:w-[49%] race:bg-race-strong"></div>
+  </div>
+</div>
+<div class="text-[11px] text-muted">External RCA SLA: 2 business days · P2</div>
+<div class="grid gap-1.5">
+  <button class="rounded-md bg-accent py-2 text-sm font-semibold text-accent-ink">Send to T3 for review</button>
+  <p class="text-center text-[11px] text-muted">Only T3 can finalize. 1 section still needs you.</p>
+</div>
+
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="mb-2 flex items-center justify-between"><h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Corrective actions</h3><button class="text-xs text-accent">+ Add</button></div>
+  <ul class="space-y-2 text-sm">
+    <li><p class="text-ink">Run schema migrations before deploy in the pricing pipeline</p><p class="text-xs text-muted">Owner: Priya (platform) · due Dec 4</p></li>
+    <li><p class="text-ink">Runbook: release-correlation check for pricing SLO alerts</p><p class="text-xs text-muted">Owner: Maya · due Dec 2</p></li>
+    <li><p class="text-status-ack">Needs an owner</p><p class="text-xs text-muted">Alert on cache-miss ratio for loyalty keys</p></li>
+  </ul>
+</section>
+
+<section>
+  <h3 class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">Curated timeline · 5 of 23 events</h3>
+  <ol class="divide-y divide-line">
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:52</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-human">Maya</span>
+    <p class="text-ink">Rollback complete, cache flushed, errors at baseline. Resolved.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:41</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-human">Maya</span>
+    <p class="text-ink">Engaged database specialist: does the pricing cache need a flush?</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:36</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-human">Maya</span>
+    <p class="text-ink">Initiating rollback of 2026.48.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:34</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-ai">✦ AI T1 assistant</span>
+    <p class="text-ink">Escalated to T2 with handoff brief.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:31</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-system">Signal · Sumo SLO</span>
+    <p class="text-ink">Case opened.<a href="#" class="ml-1 whitespace-nowrap text-xs text-accent underline-offset-2 hover:underline">View in Sumo ↗</a></p>
+  </div>
+</li></ol>
+</section></aside>
+  </div>
+  
+<div class="@inner:hidden border-t border-line bg-panel px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+  <div class="grid grid-cols-[1fr_auto] gap-2">
+    <button class="rounded-lg py-3 text-base font-semibold bg-accent text-accent-ink">Continue RCA</button>
+    <button class="rounded-lg border px-4 py-3 text-base font-semibold border-line text-ink">Send to T3</button>
+  </div>
+</div>
+</div>
+  </div>
+</figure>
+<figure class="space-y-2">
+  <figcaption class="flex items-center gap-2 text-sm text-muted">
+    <span class="font-semibold text-ink">Inner · portrait</span> <span class="font-mono">669×867</span>
+    <span class="rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase bg-raised text-ink border border-line">highway</span>
+  </figcaption>
+  <div data-theme="light" data-mode="highway" class="overflow-hidden rounded-[22px] border-4 border-line shadow-xl" style="width:669px;height:867px">
+    
+<div class="@container flex h-full flex-col bg-surface text-ink font-sans">
+  
+<div class="hidden race:flex items-stretch bg-race text-race-ink text-xs font-semibold" role="status" aria-label="Race mode is on">
+  <div class="w-3 shrink-0 bg-race-stripes" aria-hidden="true"></div>
+  <div class="flex min-w-0 flex-1 items-center gap-2 px-3 py-1.5">
+    <span aria-hidden="true">⚑</span>
+    <span class="tracking-wider">RACE MODE</span>
+    <span class="truncate font-medium">· Release 2026.48 · Maya, 19:50</span>
+    <button class="ml-auto hidden @inner:inline rounded border border-race-ink/40 px-2 py-0.5 hover:bg-race-ink/10">Switch to highway…</button>
+  </div>
+</div>
+
+  
+<div class="flex items-center gap-2 border-b border-line bg-panel px-3 py-2 text-sm">
+  <a class="text-accent" href="#">‹ <span class="@inner:hidden">Cases</span><span class="hidden @inner:inline">My cases</span></a>
+  <span class="font-mono text-muted">CASE-0151</span>
+  <span class="mx-2"><ol class="hidden @inner:flex items-center gap-1.5 text-xs" aria-label="Case stage"><li class="text-muted" >✓ Assessing</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted" >✓ Incident</li><li aria-hidden="true" class="text-muted/50">›</li><li class="font-semibold text-ink underline decoration-2 underline-offset-4" aria-current=step>Review</li><li aria-hidden="true" class="text-muted/50">›</li><li class="text-muted/70" >Closed</li></ol></span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ml-auto border-status-review/50 text-status-review"><span aria-hidden="true">✎</span> Review</span>
+  <span class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold border-sev-p2/50 text-sev-p2">P2</span>
+</div>
+
+  <div class="grid min-h-0 flex-1 @inner:grid-cols-[1fr_300px]">
+    <main class="min-h-0 space-y-3 overflow-y-auto p-3">
+      <h1 class="text-lg font-semibold leading-tight @inner:text-xl">Checkout pricing errors — Meridian Travel</h1>
+      <div class="@inner:hidden">
+
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-status-review">RCA to T3 · internal SLO</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">11h 42m</span><span class="hidden race:inline">11h 42m</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left · due<br>Thu 20:52</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[49%] bg-status-review race:w-[49%] race:bg-race-strong"></div>
+  </div>
+</div>
+<div class="mt-3 rounded-lg border border-line bg-panel p-3 text-sm">
+  <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">RCA progress</div>
+  <p class="mt-1 text-ink">2 drafted · 2 AI drafts to check · <span class="text-status-ack font-semibold">1 needs you</span></p>
+  <p class="mt-1 text-xs text-muted">Unfold to edit. Reading and approving AI drafts works folded.</p>
+</div></div>
+      <p class="hidden @inner:block text-xs text-muted">Resolved 20:52 Wed · author Maya (T2) · reviewer T3 on call</p>
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="mb-1 flex items-center justify-between gap-2"><h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Summary and impact</h3><span class="text-[11px] font-semibold"><span class="text-status-resolved">✓ Drafted</span></span></div>
+  <div class="text-sm text-ink">Release 2026.48 shipped a loyalty-pricing change that returned 5xx for 3.1% of Meridian Travel checkouts from 20:15 to 20:52 (37 min). Rolled back; cache flushed.</div>
+</section>
+<section class="rounded-lg border border-actor-ai/40 bg-panel p-3">
+  <div class="mb-1 flex items-center justify-between gap-2"><h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Five whys</h3><span class="text-[11px] font-semibold"><span class="text-actor-ai">✦ AI draft · check it</span></span></div>
+  <div class="text-sm text-ink"><ol class="list-decimal space-y-0.5 pl-4"><li>Pricing calls failed for loyalty bookings.</li><li>The new path read a cache key the old writer never set.</li><li>The migration ran after deploy, not before.</li><li class="text-muted">Why did the pipeline allow that order? …</li></ol></div>
+</section>
+<section class="rounded-lg border border-actor-ai/40 bg-panel p-3">
+  <div class="mb-1 flex items-center justify-between gap-2"><h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Defect classification</h3><span class="text-[11px] font-semibold"><span class="text-actor-ai">✦ AI draft · check it</span></span></div>
+  <div class="text-sm text-ink"><span class="mr-3">☑ Functional</span><span class="text-muted">☐ Process</span></div>
+</section>
+<section class="rounded-lg border border-status-ack/50 bg-panel p-3">
+  <div class="mb-1 flex items-center justify-between gap-2"><h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Escalation correctness audit</h3><span class="text-[11px] font-semibold"><span class="text-status-ack">● Needs you</span></span></div>
+  <div class="text-sm text-ink">T1 → T2 at 3 min: correct. Specialist (database) at 20:41: correct; cut the cache question to 4 min. <span class="text-muted">Would earlier SME involvement have changed the outcome?</span></div>
+</section>
+    </main>
+    <aside class="hidden @inner:flex min-h-0 flex-col gap-3 overflow-y-auto border-l border-line bg-surface p-3">
+
+<div>
+  <div class="flex items-end gap-3">
+    <div>
+      <div class="text-[11px] font-semibold uppercase tracking-wider text-status-review">RCA to T3 · internal SLO</div>
+      <div class="font-mono text-4xl font-semibold leading-none text-ink">
+        <span class="race:hidden">11h 42m</span><span class="hidden race:inline">11h 42m</span>
+      </div>
+    </div>
+    <div class="pb-1 text-xs text-muted">left · due<br>Thu 20:52</div>
+  </div>
+  <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden="true">
+    <div class="h-full rounded-full w-[49%] bg-status-review race:w-[49%] race:bg-race-strong"></div>
+  </div>
+</div>
+<div class="text-[11px] text-muted">External RCA SLA: 2 business days · P2</div>
+<div class="grid gap-1.5">
+  <button class="rounded-md bg-accent py-2 text-sm font-semibold text-accent-ink">Send to T3 for review</button>
+  <p class="text-center text-[11px] text-muted">Only T3 can finalize. 1 section still needs you.</p>
+</div>
+
+<section class="rounded-lg border border-line bg-panel p-3">
+  <div class="mb-2 flex items-center justify-between"><h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Corrective actions</h3><button class="text-xs text-accent">+ Add</button></div>
+  <ul class="space-y-2 text-sm">
+    <li><p class="text-ink">Run schema migrations before deploy in the pricing pipeline</p><p class="text-xs text-muted">Owner: Priya (platform) · due Dec 4</p></li>
+    <li><p class="text-ink">Runbook: release-correlation check for pricing SLO alerts</p><p class="text-xs text-muted">Owner: Maya · due Dec 2</p></li>
+    <li><p class="text-status-ack">Needs an owner</p><p class="text-xs text-muted">Alert on cache-miss ratio for loyalty keys</p></li>
+  </ul>
+</section>
+
+<section>
+  <h3 class="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">Curated timeline · 5 of 23 events</h3>
+  <ol class="divide-y divide-line">
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:52</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-human">Maya</span>
+    <p class="text-ink">Rollback complete, cache flushed, errors at baseline. Resolved.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:41</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-human">Maya</span>
+    <p class="text-ink">Engaged database specialist: does the pricing cache need a flush?</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:36</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-human">Maya</span>
+    <p class="text-ink">Initiating rollback of 2026.48.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:34</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-ai">✦ AI T1 assistant</span>
+    <p class="text-ink">Escalated to T2 with handoff brief.</p>
+  </div>
+</li>
+<li class="flex gap-3 py-2">
+  <span class="w-10 shrink-0 font-mono text-xs text-muted">20:31</span>
+  <div class="min-w-0 text-sm">
+    <span class="text-[11px] font-semibold uppercase tracking-wider text-actor-system">Signal · Sumo SLO</span>
+    <p class="text-ink">Case opened.<a href="#" class="ml-1 whitespace-nowrap text-xs text-accent underline-offset-2 hover:underline">View in Sumo ↗</a></p>
+  </div>
+</li></ol>
+</section></aside>
+  </div>
+  
+<div class="@inner:hidden border-t border-line bg-panel px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+  <div class="grid grid-cols-[1fr_auto] gap-2">
+    <button class="rounded-lg py-3 text-base font-semibold bg-accent text-accent-ink">Continue RCA</button>
+    <button class="rounded-lg border px-4 py-3 text-base font-semibold border-line text-ink">Send to T3</button>
+  </div>
+</div>
+</div>
+  </div>
+</figure></div>
+</section>
+</body>
+</html>
