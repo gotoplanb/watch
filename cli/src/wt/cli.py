@@ -162,6 +162,9 @@ def run(args, client: Api):
             return _workspace(args, client)
         case "mode":
             _mode(args, client)
+        case "digest":
+            reply = client.get("digest/")
+            _out(args, reply, lambda r: print(_digest_text(r["digest"])))
         case "timers":
             _out(args, client.get("timers/"), _print_timers)
         case "timer":
@@ -387,6 +390,13 @@ def _print_timers(reply):
     print(f"mode: {reply['mode']}")
     for t in reply["timers"]:
         print(_timer_line(t))
+
+
+def _digest_text(digest) -> str:
+    if not digest:
+        return "No T2 digest yet (one an hour while incidents are open at T2; none in race mode)."
+    head = f"T2 digest {digest['created_at'][:16]}" + (f" to {digest['recipient']}" if digest.get("recipient") else "")
+    return f"{head}\n{digest['body']}"
 
 
 def _mode_line(status) -> str:

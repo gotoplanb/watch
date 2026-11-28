@@ -402,3 +402,14 @@ def test_mode_show_switch_keep_and_dismiss(server, capsys):
         cli.main(["--as", "t1a", "mode", "highway"])
     with pytest.raises(SystemExit, match="suggestion id"):
         cli.main(["--as", "t1a", "mode", "dismiss"])
+
+
+def test_digest_shows_the_latest_or_explains(server, capsys):
+    server.reply("GET", "/api/digest/", body={"digest": None})
+    cli.main(["--as", "t1a", "digest"])
+    server.reply("GET", "/api/digest/", body={"digest": {"created_at": "2026-11-28T18:00:00Z", "recipient": "t2a",
+                                                         "body": "2 open T2 incidents.", "cases": []}})
+    cli.main(["--as", "t1a", "digest"])
+    out = capsys.readouterr().out
+    assert "No T2 digest yet" in out
+    assert "T2 digest 2026-11-28T18:00 to t2a\n2 open T2 incidents." in out

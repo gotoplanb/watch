@@ -1043,7 +1043,7 @@ It bit exactly as you'd predict. A single **seeded demo incident**, left unresol
 ---
 
 ## ADR-051 — Per-tier assistant cadence, and the drafted update email with a countdown
-**Status:** Accepted (design; not yet built) · *Resolves watch#53 (spec-gap). Builds on ADR-040 (handoff brief), ADR-025/042 (queue), ADR-013 (paging seam), ADR-035/053 (mode). Adds an email seam.*
+**Status:** Accepted; built 2026-11-28 (as built at the end) · *Resolves watch#53 (spec-gap). Builds on ADR-040 (handoff brief), ADR-025/042 (queue), ADR-013 (paging seam), ADR-035/053 (mode). Adds an email seam.*
 
 **Implementation state after PR #60: partially built locally, with deviations pending confirmation.** Versioned drafts, bounded review, send/suppress, deadline processing and transactional local outbox receipts exist in the assessment workspace. Recurring T1 nudges, lapse-to-nudge behavior, T2 digests, per-mode cadence, recipient-list defaults, the email-provider seam and `incident.update_sent` remain open.
 
@@ -1067,6 +1067,36 @@ The prototype uses a separate `operations_tick` command, per-communication autom
 - *Cost:* effectively shortens T1's window from the SLA to ~N×nudge interval for an *inactive* T1; intended, and tunable via N.
 - *Cost / risk:* auto-sending AI-drafted mail to external recipients means a wrong sentence can reach a customer with no human reading it. Accepted by explicit per-list opt-in; mitigated by labeling, the kill switch, and the audit row. Revisit if a bad auto-send ever happens.
 - *Dependency:* the cadence runs on the worker (ECS), not the escalation Lambdas, so it isn't blocked by watch#57; but anything it calls inside `services` that is *also* Lambda-reachable must not rely on flags until #57 lands.
+
+**As built (2026-11-28).**
+- **Runtime:** the operations sweep (`make operations` locally) is the cadence runtime. `incidents/assistant.py` holds the three cadences.
+- **Flags:** each cadence has its ADR-003 flag, default off: `cadence_t1_nudge`, `update_email_drafts`, `cadence_t2_digest`. They're on in `local/flags`.
+- **Timers:** the intervals are catalog timers (ADR-070):
+  - `t1_nudge` 5m / 3m in race;
+  - `update_cadence` 30m / 15m;
+  - `t2_digest` 1h.
+
+  The draft countdown is the existing `review_window` (5m / 2m).
+- **§2 nudges:**
+  - Case fields `next_nudge_at`, `last_nudge_at` and `unanswered_nudges`.
+  - A nudge is answered by any history entry from a person since it was posted.
+  - `NUDGE_ESCALATE_AFTER` (2) unanswered nudges escalate through `services.act` as `system:nudge`.
+  - The nudge text comes from `NUDGE_AI_PROVIDER` (stub | conduct | bedrock), falling back to the stub so a nudge always posts.
+- **§3 drafts:**
+  - Drafts are ordinary communications written by `system:t1-assistant`, one waiting for review at a time.
+  - An untouched AI draft that isn't authorized to send itself lapses and adds an unanswered nudge.
+  - An auto-sent AI draft is labeled in the history and in the email footer.
+- **§4 recipients:**
+  - The draft goes to the case's automation-policy recipients, and inherits the policy's `auto_send` toggle (per policy, default off).
+  - The kill switch is the `update_email_autosend` flag (default off), which replaces the prototype's `WATCH_AUTO_SEND_ENABLED` setting.
+  - **Not built:** per-incident recipient lists, each with its own toggle.
+- **§5 email seam:**
+  - `incidents/notify_email.py`, with `WATCH_DELIVERY_MODE` set to `local` (the outbox only) or `django` (Django's `EMAIL_BACKEND`: console locally, SES later).
+  - Every send keeps its `OutboxMessage` receipt, now with a `transport`.
+  - Every send emits `case.update_sent` (ADR-069 naming).
+- **§6 digest:**
+  - A `TierDigest` record, emailed to the T2 on call when they have an address. It's never empty, and there's none in race mode (ADR-053).
+  - It's shown on the incident list, at `GET /api/digest/`, by MCP `get_t2_digest` and by `wt digest`.
 
 ---
 
@@ -1123,7 +1153,8 @@ The prototype uses a separate `operations_tick` command, per-communication autom
 - **"Still racing?":** the prompt is a catalog timer (`still_racing`, 4h, ADR-070). Answering it (`keep_racing` / `wt mode keep`) resets the interval, and race mode never closes itself.
 - **Suggestions:** after `RACE_SUGGEST_AFTER` (3) real, internal triage decisions in `RACE_SUGGEST_WINDOW_MINUTES` (30), triage creates a `RaceSuggestion`. There is one open at a time, and only in highway. Starting race mode accepts it; dismissing needs a reason; both are recorded.
 - **Consequences in force:** race timer values (ADR-070) and the false-positive human confirm (ADR-036).
-- **Not built:** the T2 digest suppression, because the ADR-051 digest itself isn't built yet. The thresholds are settings, not yet routing-matrix entries.
+- **The T2 digest suppression** was built with the digest (ADR-051, 2026-11-28).
+- **Not built:** the suggestion thresholds are settings, not yet routing-matrix entries.
 
 ---
 

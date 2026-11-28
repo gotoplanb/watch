@@ -103,8 +103,13 @@ def test_bad_communication_does_not_block_other_deadlines(case, operator, django
     incidents().filter(pk=incident.pk).update(sla_deadline_at=timezone.now() - timedelta(seconds=1))
     handoff = SmeEngagement.objects.create(case=case, requested_by=operator, target=operator, reason="Inspect example", ack_deadline=timezone.now() - timedelta(seconds=1))
     settings.WATCH_DELIVERY_MODE = "unconfigured"
-    with django_capture_on_commit_callbacks(execute=True):
-        counts = cadence.tick()
+    from incidents import flags
+    flags.set_provider_for_tests(flags.InMemoryProvider({communications.AUTOSEND_FLAG: True}))
+    try:
+        with django_capture_on_commit_callbacks(execute=True):
+            counts = cadence.tick()
+    finally:
+        flags.set_provider_for_tests(None)
     incident.refresh_from_db(); handoff.refresh_from_db(); message.refresh_from_db()
     assert incident.current_tier == "T2"
     assert handoff.state == "overdue"

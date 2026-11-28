@@ -12,7 +12,7 @@ from django.core.management import call_command
 from django.test import Client
 from django.utils import timezone
 
-from incidents import assessments, automation, cadence, communications, diagnostics, operations, reporting, services
+from incidents import assessments, automation, cadence, communications, diagnostics, flags, operations, reporting, services
 from incidents.tests.factories import incidents
 from incidents.models import (
     Case,
@@ -24,6 +24,14 @@ from incidents.operations_forms import DiagnosticRuleForm, PolicyForm
 
 pytestmark = pytest.mark.django_db
 
+
+
+@pytest.fixture(autouse=True)
+def _autosend_on():
+    """ADR-051: auto-send is the `update_email_autosend` flag (default off); these tests exercise it on."""
+    flags.set_provider_for_tests(flags.InMemoryProvider({communications.AUTOSEND_FLAG: True}))
+    yield
+    flags.set_provider_for_tests(None)
 
 @pytest.fixture
 def actor():
@@ -122,7 +130,7 @@ def test_deadline_authorization_and_suppression(row, settings):
     assert OutboxMessage.objects.count() == 2
     disabled = mail(row, auto_send=True)
     due(disabled)
-    settings.WATCH_AUTO_SEND_ENABLED = False
+    flags.set_provider_for_tests(flags.InMemoryProvider({communications.AUTOSEND_FLAG: False}))  # the kill switch
     assert communications.send(disabled.pk, actor="system", automatic=True).state == "expired"
     assert OperationsHeartbeat.objects.get(name="operations").last_tick
 
@@ -143,7 +151,7 @@ def test_expired_edits_and_unsupported_delivery_are_explicit(row, settings):
     with pytest.raises(assessments.AssessmentConflict):
         communications.suppress(item.pk, actor="operator", expected_version=1, reason="Too late")
     settings.WATCH_DELIVERY_MODE = "smtp"
-    with pytest.raises(ValueError, match="local outbox"):
+    with pytest.raises(ValueError, match="No email transport"):
         communications.send(item.pk, actor="operator")
     assert not OutboxMessage.objects.exists()
     revision = item.current

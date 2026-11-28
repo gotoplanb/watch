@@ -11,7 +11,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import assessments, automation, communications, escalation, heartbeats, irm_schedule, services, timers
+from . import assessments, assistant, automation, communications, escalation, heartbeats, irm_schedule, services, timers
 from .models import Case, CaseStage, Communication, DiagnosticRun, OperationsHeartbeat, SmeEngagement, Tier
 
 logger = logging.getLogger(__name__)
@@ -136,7 +136,7 @@ def _expire_assessment_sla(pk, now):
 
 def tick():
     counts = {"communications": 0, "handoffs": 0, "escalations": 0, "rechecks": 0, "silent": 0,
-              "assessment_slas": 0, "errors": 0}
+              "assessment_slas": 0, "nudges": 0, "update_drafts": 0, "digests": 0, "errors": 0}
     now = timezone.now()
     cutoff = now - timedelta(hours=1)
     _sweep(Case.objects.filter(automation_state="running", updated_at__lt=cutoff).values_list("pk", flat=True),
@@ -162,6 +162,7 @@ def tick():
     _sweep(Case.objects.filter(stage=CaseStage.ASSESSING, assessment_escalated_at__isnull=True,
                                assessment_due_at__lte=now).values_list("pk", flat=True),
            lambda pk: _expire_assessment_sla(pk, now), counts, "assessment_slas")
+    assistant.run(now, counts)  # ADR-051: T1 nudges, update drafts, the T2 digest (each flag-gated)
     try:
         irm_schedule.sync_if_due(now)  # ADR-066 §7; a no-op unless IRM schedules are configured
     except Exception:

@@ -172,6 +172,12 @@ class Case(models.Model):
 
     # Review (ADR-069 §4): chosen, not automatic. Escalation to T3 marks it; only T3 clears that mark.
     needs_review = models.BooleanField(default=False)
+    # ADR-051: the T1 assistant's cadence. A nudge is due at next_nudge_at; nudges nobody answered
+    # (no human activity since) count up, and N of them escalate. Update drafts have their own clock.
+    next_nudge_at = models.DateTimeField(null=True, blank=True)
+    last_nudge_at = models.DateTimeField(null=True, blank=True)
+    unanswered_nudges = models.PositiveSmallIntegerField(default=0)
+    next_update_draft_at = models.DateTimeField(null=True, blank=True)
     review_marked_by_t3_escalation = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -953,11 +959,30 @@ class CommunicationRevision(models.Model):
 
 
 class OutboxMessage(models.Model):
-    """The local delivery transport: one durable receipt per communication, no network send."""
+    """One durable delivery receipt per communication (ADR-051 §5): the audit row for every send,
+    whichever transport carried it (`local` = the outbox only; `django` = Django's email backend)."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     communication = models.OneToOneField(Communication, related_name="receipt", on_delete=models.PROTECT)
     revision = models.ForeignKey(CommunicationRevision, on_delete=models.PROTECT)
     delivered_at = models.DateTimeField(default=timezone.now)
+    transport = models.CharField(max_length=16, default="local")
+
+
+class TierDigest(models.Model):
+    """The T2 hourly digest (ADR-051 §6): open T2 incidents, what moved, what stalled. Kept so the
+    incident list, the API and MCP can show the latest; emailed to the T2 on call when they have an
+    address."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tier = models.CharField(max_length=2, default="T2")
+    created_at = models.DateTimeField(default=timezone.now)
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    body = models.TextField()
+    # One entry per open T2 case: its number, title, and whether it moved in the last hour.
+    cases = models.JSONField(default=list)
+    transport = models.CharField(max_length=16, blank=True, default="")  # blank when not emailed
+
+    class Meta:
+        ordering = ["-created_at"]
 
 
 class EvidenceAttachment(models.Model):

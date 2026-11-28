@@ -316,6 +316,7 @@ def open_case(title: str, signal: str, customer: str = "", service: str = "", su
     """Open a case by hand at the assessing stage (what "new assessment" does on the page). You
     become its owner. source: operator | customer | supplier | monitor."""
     import uuid
+
     from . import assessments, automation
     from .assessment_forms import SignalForm
     user = _user()
@@ -364,6 +365,7 @@ def attach_evidence(number: str, filename: str, content_base64: str, description
     """Attach a file (PNG, JPEG, WebP, PDF or plain text, up to 5 MB) as evidence, base64-encoded."""
     import base64
     import binascii
+
     from django.core.files.uploadedfile import SimpleUploadedFile
     from django.utils.datastructures import MultiValueDict
     try:
@@ -735,6 +737,20 @@ LIFECYCLE_TOOLS = {
     "mode": {"status": "get_operating_mode", "switch": "switch_mode", "still_racing": "keep_racing",
              "dismiss": "dismiss_race_suggestion"},
 }
+
+
+# --- tools: the T2 digest (ADR-051 §6) ---
+
+@_tool
+def get_t2_digest() -> dict:
+    """The latest T2 digest: open T2 incidents, which moved in the last hour and which stalled."""
+    from .models import TierDigest
+    _user()
+    digest = TierDigest.objects.select_related("recipient").first()
+    if digest is None:
+        return {"digest": None}
+    return {"digest": {"created_at": digest.created_at.isoformat(), "body": digest.body, "cases": digest.cases,
+                       "recipient": digest.recipient.username if digest.recipient else None}}
 
 
 # --- tools: operating mode (ADR-053: T2 or T3 switches, with a reason; the AI only suggests) ---

@@ -36,6 +36,7 @@ from .models import (
     SessionCheck,
     Status,
     Tier,
+    TierDigest,
     WebhookDelivery,
     WebhookSubscription,
 )
@@ -78,6 +79,7 @@ def incident_list(request):
         "q": q,
         "statuses": Status.choices,
         "tiers": Tier.choices,
+        "digest": TierDigest.objects.select_related("recipient").first(),  # ADR-051 §6
     }
     template = "incidents/_results.html" if request.headers.get("HX-Request") else "incidents/list.html"
     return render(request, template, ctx)

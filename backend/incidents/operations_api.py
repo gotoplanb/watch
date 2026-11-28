@@ -21,14 +21,23 @@ from rest_framework.response import Response
 
 from . import assessments, communications, operations, reporting, services, timers
 from .models import (
-    Communication, DiagnosticRule, MaintenanceWindow, OutboxMessage, RemediationTask, SmeEngagement,
+    Communication,
+    DiagnosticRule,
+    MaintenanceWindow,
+    OutboxMessage,
+    RemediationTask,
+    SmeEngagement,
     SubjectArea,
 )
 from .operations_forms import RevisionForm
-from .permissions import user_tier_rank
 from .operations_ui import (
-    PARTICIPANT_ACTIONS, WORKSPACE_ACTIONS, _can_manage_case, _forms, participates,
+    PARTICIPANT_ACTIONS,
+    WORKSPACE_ACTIONS,
+    _can_manage_case,
+    _forms,
+    participates,
 )
+from .permissions import user_tier_rank
 
 USER_FIELDS = {"target", "owner"}
 COMMUNICATION_ACTIONS = {"edit", "send", "suppress"}
@@ -409,3 +418,15 @@ def mode_still_racing(request):
 def mode_dismiss(request, pk):
     from . import modes
     return _mode_step(lambda: modes.dismiss(request.user, pk, str(request.data.get("reason", ""))))
+
+
+@api_view(["GET"])
+def t2_digest(request):
+    """The latest T2 digest (ADR-051 §6): open T2 incidents, what moved and what stalled."""
+    from .models import TierDigest
+    digest = TierDigest.objects.select_related("recipient").first()
+    if digest is None:
+        return Response({"digest": None})
+    return Response({"digest": {"created_at": digest.created_at.isoformat(), "tier": digest.tier,
+                                "recipient": digest.recipient.username if digest.recipient else None,
+                                "body": digest.body, "cases": digest.cases, "emailed": bool(digest.transport)}})

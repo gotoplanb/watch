@@ -1,4 +1,5 @@
-"""Versioned review windows and transactional local delivery. No SMTP/network send."""
+"""Versioned review windows and delivery through the email seam (ADR-051 §5: the local outbox by
+default, Django's email backend when configured)."""
 from datetime import timedelta
 from email.message import EmailMessage
 
@@ -6,11 +7,16 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
-from . import timers
+from . import events, flags, notify_email, timers
 from .assessments import AssessmentConflict, append
 from .models import Case, Communication, CommunicationRevision, OutboxMessage
+
+AUTOSEND_FLAG = "update_email_autosend"  # ADR-051 §4: the one kill switch for every auto-send
+ASSISTANT = "system:t1-assistant"         # who drafts the cadence updates (ADR-051 §3)
+AI_FOOTER = "\n\n-- \nThis update was drafted by Watch's AI assistant and sent automatically."
 
 
 def validate_recipients(recipients):
@@ -118,6 +124,46 @@ def suppress(pk, *, actor, expected_version, reason):
     return row
 
 
+def _lapse_unless_authorized(assessment, row, revision) -> bool:
+    """The review window ran out untouched: True if the draft may send itself, else it lapses.
+    ADR-051 §4: per-message opt-in, and one kill switch for all auto-send (default off)."""
+    append(assessment, "review_window_expired", "Communication review window expired without intervention.",
+           data={"communication_id": str(row.pk), "revision": row.revision})
+    if row.auto_send and revision.auto_send_approved and flags.is_enabled(AUTOSEND_FLAG, default=False):
+        return True
+    row.state = "expired"
+    row.save(update_fields=["state"])
+    append(assessment, "communication_expired", "Automatic delivery is not authorized; manual action required.",
+           data={"communication_id": str(row.pk)})
+    if revision.actor == ASSISTANT:  # an AI draft nobody touched counts as an unanswered nudge
+        Case.objects.filter(pk=assessment.pk).update(unanswered_nudges=F("unanswered_nudges") + 1)
+    return False
+
+
+def _deliver(assessment, row, revision, *, actor, automatic):
+    """Send through the email seam, keep the receipt, record it, and announce `case.update_sent`."""
+    via = notify_email.transport()
+    now = timezone.now()
+    ai_drafted = revision.actor == ASSISTANT
+    notify_email.send(revision.recipients, revision.subject,
+                      revision.body + (AI_FOOTER if automatic and ai_drafted else ""))
+    OutboxMessage.objects.get_or_create(communication=row, defaults={"revision": revision, "delivered_at": now,
+                                                                      "transport": via})
+    row.state, row.sent_at, row.sent_by, row.is_automatic = "sent", now, actor, automatic
+    row.save(update_fields=["state", "sent_at", "sent_by", "is_automatic"])
+    label = "AI-drafted, auto-sent" if automatic and ai_drafted else "Delivered"
+    where = "the local outbox" if via == "local" else "email"
+    append(assessment, "communication_auto_sent" if automatic else "communication_sent",
+           f"{label} to {where}: {revision.subject}", actor,
+           {"communication_id": str(row.pk), "revision": revision.version, "transport": via,
+            "ai_drafted": ai_drafted, "sla_met": row.sla_met, "sla_deadline": row.sla_deadline.isoformat(),
+            "sent_at": now.isoformat()})
+    transaction.on_commit(lambda: events.emit("case.update_sent", {
+        "case": assessment.number, "communication_id": str(row.pk), "subject": revision.subject,
+        "recipients": revision.recipients, "automatic": automatic, "ai_drafted": ai_drafted, "transport": via}))
+    return row
+
+
 @transaction.atomic
 def send(pk, *, actor, expected_version=None, automatic=False):
     assessment, row = _lock(pk)
@@ -131,25 +177,9 @@ def send(pk, *, actor, expected_version=None, automatic=False):
     if automatic:
         if row.state != "review" or timezone.now() < row.review_deadline:
             return row
-        append(assessment, "review_window_expired", "Communication review window expired without intervention.",
-               data={"communication_id": str(row.pk), "revision": row.revision})
-        if not (row.auto_send and revision.auto_send_approved and settings.WATCH_AUTO_SEND_ENABLED):
-            row.state = "expired"
-            row.save(update_fields=["state"])
-            append(assessment, "communication_expired", "Automatic delivery is not authorized; manual action required.",
-                   data={"communication_id": str(row.pk)})
+        if not _lapse_unless_authorized(assessment, row, revision):
             return row
-    if settings.WATCH_DELIVERY_MODE != "local":
-        raise ValueError("Only the local outbox is enabled. No external email transport is configured.")
-    now = timezone.now()
-    OutboxMessage.objects.get_or_create(communication=row, defaults={"revision": revision, "delivered_at": now})
-    row.state, row.sent_at, row.sent_by, row.is_automatic = "sent", now, actor, automatic
-    row.save(update_fields=["state", "sent_at", "sent_by", "is_automatic"])
-    append(assessment, "communication_auto_sent" if automatic else "communication_sent",
-           f"Delivered to the local outbox: {revision.subject}", actor,
-           {"communication_id": str(row.pk), "revision": revision.version, "transport": "local",
-            "sla_met": row.sla_met, "sla_deadline": row.sla_deadline.isoformat(), "sent_at": now.isoformat()})
-    return row
+    return _deliver(assessment, row, revision, actor=actor, automatic=automatic)
 
 
 def draft_text(assessment):
@@ -172,5 +202,6 @@ def message_bytes(receipt):
     message["From"] = f"watch@{settings.WATCH_EMAIL_DOMAIN}"
     message["Message-ID"] = f"<{receipt.pk}@{settings.WATCH_EMAIL_DOMAIN}>"
     message["X-Watch-Delivery"] = "local-outbox"
-    message.set_content(revision.body + "\n\nLocal delivery preview. No external email was transmitted.")
+    footer = AI_FOOTER if receipt.communication.is_automatic and revision.actor == ASSISTANT else ""
+    message.set_content(revision.body + footer + "\n\nLocal delivery preview. No external email was transmitted.")
     return message.as_bytes()

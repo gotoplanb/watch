@@ -3,5 +3,9 @@
   "auto_route_on_escalation": true,
   "rca_ai_draft": true,
   "check_incident_bridge": true,
-  "handoff_brief": true
+  "handoff_brief": true,
+  "cadence_t1_nudge": true,
+  "update_email_drafts": true,
+  "cadence_t2_digest": true,
+  "update_email_autosend": true
 }

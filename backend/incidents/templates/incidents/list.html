@@ -24,5 +24,11 @@
   </select>
 </form>
 
+{% if digest %}
+<details class="{{ ui.card_tight }} mb-4" aria-label="T2 digest">
+  <summary class="cursor-pointer text-sm text-ink"><span class="{{ ui.eyebrow }} text-actor-ai"><span aria-hidden="true">✦</span> T2 digest</span> · {{ digest.created_at|date:"M j, H:i" }}{% if digest.recipient %} · to {{ digest.recipient.username }}{% endif %} · {{ digest.cases|length }} open at T2</summary>
+  <p class="mt-2 whitespace-pre-line text-sm text-ink">{{ digest.body }}</p>
+</details>
+{% endif %}
 {% include "incidents/_results.html" %}
 {% endblock %}

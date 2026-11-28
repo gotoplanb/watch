@@ -66,6 +66,7 @@ def build() -> argparse.ArgumentParser:
     _signals(sub)
     _workspace(sub)
     _mode(sub)
+    _digest(sub)
     _timers(sub)
     _raw(sub)
     return p
@@ -390,6 +391,14 @@ def _specialists_and_rca(sub):
                    "checked. Its owner may update it, as may anyone who can act on the case.", ["wt --as t2a remediation <id> state=done verification=\"canary live\""])
     fix.add_argument("id")
     fix.add_argument("pairs", nargs="+", help=PAIRS_HELP)
+
+
+def _digest(sub):
+    _command(sub, "digest", "The latest T2 digest.",
+             "Once an hour while incidents are open at T2, the assistant writes a digest for the T2 on call: "
+             "which incidents moved in the last hour and which stalled. It's emailed to them when they have an "
+             "address, and shown here and on the incident list. None in race mode (ADR-051, ADR-053).",
+             ["wt --as t2a digest"])
 
 
 def _mode(sub):

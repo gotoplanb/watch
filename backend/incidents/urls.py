@@ -38,6 +38,7 @@ urlpatterns = [
     path("outbox/", operations_api.outbox, name="api-outbox"),
     path("timers/", operations_api.timer_list, name="api-timers"),
     path("mode/", operations_api.mode, name="api-mode"),
+    path("digest/", operations_api.t2_digest, name="api-t2-digest"),
     path("mode/still-racing/", operations_api.mode_still_racing, name="api-mode-still-racing"),
     path("mode/suggestions/<uuid:pk>/dismiss/", operations_api.mode_dismiss, name="api-mode-dismiss"),
     path("timers/<str:key>/", operations_api.timer_update, name="api-timer"),

@@ -332,7 +332,11 @@ WORKER_BATCH_SIZE = int(_env("WORKER_BATCH_SIZE", "10") or "10")
 
 STATIC_URL = "static/"
 WATCH_DELIVERY_MODE = _env("WATCH_DELIVERY_MODE", "local")
-WATCH_AUTO_SEND_ENABLED = _bool("WATCH_AUTO_SEND_ENABLED", True)
+# ADR-051: auto-send is the `update_email_autosend` flag (default off), not a setting. Email goes through
+# incidents/notify_email.py: WATCH_DELIVERY_MODE local (outbox only) | django (EMAIL_BACKEND as well).
+EMAIL_BACKEND = _env("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+NUDGE_ESCALATE_AFTER = int(_env("NUDGE_ESCALATE_AFTER", "2"))  # ADR-051 §2: unanswered T1 nudges before escalating
+NUDGE_AI_PROVIDER = _env("NUDGE_AI_PROVIDER", "stub")  # stub | bedrock | conduct
 WATCH_PROMETHEUS_URL = _env("WATCH_PROMETHEUS_URL", "http://localhost:9090")
 WATCH_DIAGNOSTIC_TIMEOUT = int(_env("WATCH_DIAGNOSTIC_TIMEOUT", "10"))
 STATIC_ROOT = BASE_DIR / "staticfiles"
