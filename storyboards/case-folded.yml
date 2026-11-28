@@ -1,0 +1,22 @@
+# as: t2a
+# Demo (ADR-072): a case on the iPhone Duo's outer screen (382x580). Clock first, then "why you",
+# the history, and two thumbs above the safe area. Stage it with storyboards/prepare.sh.
+output: case-folded.webm
+url: http://localhost:8010/ui/incidents/?q=Demo:+checkout
+viewport:
+  width: 382
+  height: 580
+cursor: true
+wait_for: 'a:has-text("Demo: checkout pricing errors") >> visible=true >> nth=0'
+scenes:
+- name: Folded
+  do:
+  - click: 'a:has-text("Demo: checkout pricing errors") >> visible=true >> nth=0'
+  - wait_for: '[data-testid="case-tier"]'
+  - pause: 2.5
+- name: Scroll the history
+  do:
+  - scroll:
+      y: 700
+      duration: 1.2
+  - pause: 2

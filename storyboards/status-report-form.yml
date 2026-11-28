@@ -1,4 +1,5 @@
-# Demo (ADR-027): the public, unauthenticated report form on the status SPA.
+# as: public
+# Demo (ADR-027/072): the public, unauthenticated report form on the status page.
 # Record: shot-scraper video storyboards/status-report-form.yml -o /tmp/status-report-form.webm --mp4
 # Needs the local status page on :5173 + backend on :8010 (make dev + make status-page).
 output: status-report-form.webm

@@ -28,7 +28,7 @@ questions. With the local stack running (`make dev`), `wt guide tour` walks thro
 ```
 backend/        Django + DRF — system of record (incidents app)
 escalation/     Step Functions ASL + Python decision Lambdas (the escalation engine)
-frontend/       React SPA on S3 + CloudFront (honest-degradation probe)
+frontend/       status page: plain HTML/JS on S3 + CloudFront (honest-degradation banner, ADR-072)
 infra/          Terragrunt multi-stack IaC (network/data/app/escalation/pipeline/frontend)
 observability/  OTel Collector config (→ Watchtower / LGTM)
 local/          docker-compose support (AppConfig flags, etc.)

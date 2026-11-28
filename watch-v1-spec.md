@@ -10,9 +10,9 @@
 > bounded evidence uploads, curated RCA and separate assessment/incident reporting.
 > Incident clocks start at promotion and preserve the original signal history.
 > Delivery is currently a local outbox/in-app receipt; external provider connections
-> require separate configuration. Existing incident-only integrations keep their
-> contract until deliberately migrated. The original vertical slice below remains
-> the compatibility baseline; ADR-054/055 describe the operational extension.
+> require separate configuration. ADR-069 (1.0) made assessment, incident and review stages
+> of one `Case` and deliberately replaced the incident-only API with `/api/cases/`. The
+> vertical slice below is updated to that model; ADR-054/055/069 describe the extension.
 
 ---
 
@@ -44,7 +44,7 @@ API Gateway ──► SQS ──► Intake consumer ──► Incident (Postgres
                                      Django/DRF on ECS Fargate ◄──► RDS Postgres (Multi-AZ)
                                                ▲                     Valkey (sessions)
                                                │ REST
-React SPA (S3 + CloudFront) ───────────────────┘
+status page (S3 + CloudFront) ─────────────────┘
 ```
 
 - **Django is system-of-record.** Incident state lives in Postgres.
@@ -55,16 +55,17 @@ React SPA (S3 + CloudFront) ─────────────────�
 
 ## 3. Domain model (v1)
 
-**Incident**
-- `id`, `source`, `payload` (raw intake), `title`, `created_at`
-- **Lifecycle is two orthogonal fields** (ADR-007): `status` ∈ `{OPEN, RESOLVED}` and `current_tier` ∈ `{T1, T2, T3}`, plus `acknowledged_at` (nullable — set when a human acks the *current* tier, cleared on escalation). `RESOLVED` is reachable from any tier. (Replaces the old linear `NEW→…→RESOLVED` enum: `NEW = (OPEN, T1, ack=null)`, `TRIAGED_T1 = (OPEN, T1, ack=set)`.)
+**Case** (ADR-069: one row for an occurrence, `CASE-0042` for life)
+- `id`, `number`, `source`, `payload` (raw intake), `title`, `created_at`, `customer`, `service`, `supplier`, `correlation_key`
+- **`stage`** ∈ `{assessing, incident, review, closed}` with an `outcome`; promotion is a stage change, never a new record. Every change is an append-only `CaseEvent` in one history.
+- **While an incident** (ADR-007): `current_tier` ∈ `{T1, T2, T3}` plus `acknowledged_at` (set when a human acks the *current* tier, cleared on escalation); `engine_status` (OPEN/RESOLVED) is derived from `resolved_at`. Resolve is reachable from any tier, and moves the case to review (if marked) or closed.
 - `assignee` (user/role)
 - `sla_deadline_at` (current tier's deadline), `escalation_execution_arn`
-- `current_task_token` — the outstanding `waitForTaskToken` for the current tier; exactly one per incident, written atomically with `current_tier`/`sla_deadline_at` by the tier-entering Lambda, nulled on consume (ADR-007).
+- `current_task_token` — the outstanding `waitForTaskToken` for the current tier; exactly one per case at the incident stage, written atomically with `current_tier`/`sla_deadline_at` by the tier-entering Lambda, nulled on consume (ADR-007).
 - relationships: `transitions[]` (audit), `documents[]` (attachments — v1: metadata only)
 
 **Transition (append-only audit record)**
-- `incident_id`, `from_state`, `to_state`, `actor` (user id *or* `system:auto-escalation`), `reason`, `at`
+- `case`, `from_status`/`from_tier`, `to_status`/`to_tier`, `actor` (user id, `system:auto-escalation` or `system:nudge`), `reason`, `at`
 - Manual and automatic escalations write the **same record shape** — the audit trail is agnostic to *how* a transition happened.
 
 **Role/tier** — T1, T2, T3 as roles (Django Groups); users belong to one or more. Group membership = **capability/authz** (who *may* act, tier-or-above — ADR-008).
@@ -78,10 +79,10 @@ React SPA (S3 + CloudFront) ─────────────────�
 ## 4. Layers
 
 ### 4.1 Intake
-- `Alerting-platform webhook → API Gateway → SQS → consumer`. One vendor-neutral contract (`source`, `title`, `source_event_id`, `payload`); senders map their alert onto it with their own webhook template — Watch has no per-vendor parsers (ADR-049).
+- `Alerting-platform webhook → API Gateway → SQS → consumer`. One vendor-neutral contract (`source`, `title`, `source_event_id`, `payload`); senders map their alert onto it with their own webhook template (ADR-049). Watch also ships thin source adapters: Uptime Robot, Alertmanager, Statuspage (ADR-065), email in (ADR-058) and the Sumo playbook endpoint (ADR-073).
 - **Webhook auth (ADR-008):** machine-to-machine, separate from human sessions — API Gateway authorizes via shared secret / request signature (or IAM), validated *before* enqueue. No shared credentials with the user-facing path.
 - **Ack on enqueue, not on processing.** The source never waits on Django/RDS. (ADR-002)
-- **Idempotent consumer (ADR-009):** dedupe key = source-provided event id when present, else `sha256(normalize(payload))` (volatile fields stripped). Enforced in Postgres via a **partial unique index `UNIQUE(dedupe_key) WHERE status = OPEN`** + `INSERT … ON CONFLICT DO NOTHING` — retries while OPEN are no-ops; a re-fire after `RESOLVED` opens a new incident. SQS stays standard (not FIFO); the DB constraint is the authority and resolves the concurrent-consumer race.
+- **Idempotent consumer (ADR-009):** dedupe key = source-provided event id when present, else `sha256(normalize(payload))` (volatile fields stripped). Enforced in Postgres via a **partial unique index `UNIQUE(dedupe_key) WHERE stage IN (assessing, incident)`** + `INSERT … ON CONFLICT DO NOTHING` — retries while OPEN are no-ops; a re-fire after `RESOLVED` opens a new incident. SQS stays standard (not FIFO); the DB constraint is the authority and resolves the concurrent-consumer race.
 - Consumer creates the Incident, then **starts one Step Functions execution** for it.
 
 ### 4.2 Escalation engine (Step Functions)
@@ -103,14 +104,14 @@ React SPA (S3 + CloudFront) ─────────────────�
 - Secrets via SSM **SecureString** (static) and **Secrets Manager** (RDS rotation), referenced through the task definition's `secrets` block — never inline `environment`. Plain config goes inline.
 
 ### 4.4 Frontend
-- **Working surface = server-rendered Django + HTMX + Alpine + Tailwind** (`/ui/...`, ADR-011): the internal investigation UI (view / comment / ack / escalate / resolve), reusing the same `services` + tier authz as the API. Assets via CDN in v1; Tailwind compiled to a fingerprinted bundle in prod (§4.6).
-- **React SPA on S3 + CloudFront** (lineage: `gotoplanb/hermit-watch-gen`) — narrowed to a **read-only status page** (health + incident posture), per ADR-011.
+- **Working surface = server-rendered Django + HTMX + Alpine + Tailwind** (`/ui/...`, ADR-011): the internal investigation UI (view / comment / ack / escalate / resolve), reusing the same `services` + tier authz as the API. Tailwind is compiled by the standalone CLI from the theme's tokens, with no CDN (ADR-072).
+- **Status page on S3 + CloudFront**: plain HTML and one module, styled from the same theme, nothing from a CDN (ADR-072), narrowed to a **read-only status page** (health) plus the anonymous report form, per ADR-011/027.
 - **Fingerprinted assets (long TTL) + short-TTL `index.html`** — a deploy never serves a half-old/half-new bundle.
 - **Honest degradation is a first-class feature:** the SPA probes backend health and, when the app tier is unreachable, shows a loud read-only/stale banner plus a pointer to the team's documented fallback (Watch names no external system — ADR-049). The static shell staying up must never *imply* liveness it doesn't have. (ADR-005)
 
 ### 4.5 Feature flags / rollout modes
 - All evaluation behind a thin seam (ADR-003/014). The seam resolves a **rollout mode** —
-  `on` / `off` / `sample:<rate>` — via `rollout.active(name, key=None)` (deterministic
+  `on` / `off` / `sample:<rate>` — via `flags.active(name, key=None)` (deterministic
   sampling: a given entity is consistently in/out); `flags.is_enabled(name, default)` is
   the on/off wrapper. Swapping providers/format later = one class.
 - **Pluggable providers** (one value format): **env var** (static per-env via Terraform/
@@ -153,7 +154,7 @@ React SPA (S3 + CloudFront) ─────────────────�
 ---
 
 ## 5. Local development
-- **docker-compose** brings up: Django, Postgres, Valkey, AppConfig Agent, Step Functions Local + Lambda containers, OTel Collector → Watchtower.
+- **`make dev`** runs Postgres, Valkey, the AppConfig Agent and Step Functions Local in Docker and Django on the host venv; `make operations` runs the background sweep and `make mcp-dev` the MCP server. Telemetry goes to the existing Watchtower. (`make up`, the fully containerized stack, is for CI.)
 - **ngrok** exposes the local stack (phone-first loop).
 - Honest tax: **Step Functions Local is clunkier than a plain scheduler** — accepted in exchange for provable escalation (ADR-001). Unit tests avoid it entirely (below).
 
@@ -169,7 +170,6 @@ React SPA (S3 + CloudFront) ─────────────────�
 - Multi-region / active-passive failover (v1 is single-region Multi-AZ; seams left clean — ADR-005).
 - Synchronization with any other ticketing system. Integrations ride the outbound event webhook (ADR-023/049); fan-out to several systems is the alerting platform's job.
 - Enterprise cross-system reporting (local assessment/incident reporting is included under ADR-055).
-- On-call / paging integration.
 - General-purpose document management (bounded case evidence uploads are included under ADR-055).
 
 ---
@@ -196,9 +196,10 @@ checks/evidence revoke automatic approval. Suppression requires an audited reaso
 The active workspace projects one canonical history, with evidence uploads/image
 paste, operational observations/hypotheses, owned incident actions, named/subject-area
 specialist handoffs, acknowledgement and action receipts. Handoffs never pause or
-change incident tier clocks. RCA is a curated projection referencing source events,
-with analysis and owned corrective actions requiring completion verification.
+change incident tier clocks. The RCA is the case's review stage (ADR-071): ten sections drafted by T2 (with AI
+proposals), approved section by section and finalized by T3, curated source evidence,
+corrective actions requiring completion verification, and internal/partner PDF exports.
 Reports separate assessment receipt and incident promotion cohorts, exclude no-issue
 assessments from MTTA/MTTR, and expose source-linked drilldowns and scoped filters.
-Legacy incident-only intake remains compatible; new collectors use assessment/signal
-intake. Provider accounts and actual external delivery are separate integration work.
+Direct incident intake still opens a case at the incident stage; collectors use
+signal intake or a source adapter. Provider accounts and actual external delivery are separate integration work.

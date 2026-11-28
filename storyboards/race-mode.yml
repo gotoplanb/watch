@@ -1,0 +1,38 @@
+# as: t2a
+# Demo (ADR-053): T2 starts race mode with a reason; the hazard band follows every page and the
+# deadlines tighten; the all-clear switches back. Stage it with storyboards/prepare.sh (highway on).
+output: race-mode.webm
+url: http://localhost:8010/ui/mode/
+viewport:
+  width: 1280
+  height: 800
+cursor: true
+wait_for: 'button:has-text("Start race mode")'
+scenes:
+- name: Highway is the default
+  do:
+  - pause: 1.5
+- name: Start race mode, saying why
+  do:
+  - type:
+      into: "input[name=reason]"
+      text: "Release 2026.48: checkout pricing"
+      delay_ms: 25
+  - click: 'button:has-text("Start race mode")'
+  - wait_for: '[aria-label="Operating mode"]'
+  - pause: 1.5
+- name: The band follows every page; deadlines tighten
+  do:
+  - open: "http://localhost:8010/ui/timers/"
+  - wait_for: '[aria-label="Operating mode"]'
+  - pause: 2.5
+- name: The all-clear
+  do:
+  - open: "http://localhost:8010/ui/mode/"
+  - type:
+      into: "input[name=reason]"
+      text: "Release verified; healthy for 30 minutes"
+      delay_ms: 20
+  - click: 'button:has-text("Switch to highway")'
+  - wait_for: "text=Now: Highway"
+  - pause: 2

@@ -1,0 +1,37 @@
+# as: t2a
+# Demo (ADR-069/072): the case page at the incident stage. Acknowledge, escalate with a reason, and
+# the handoff brief that leads the page for the next tier. Stage it with storyboards/prepare.sh.
+output: case-incident.webm
+url: http://localhost:8010/ui/incidents/?q=Demo:+checkout
+viewport:
+  width: 1280
+  height: 800
+cursor: true
+wait_for: 'a:has-text("Demo: checkout pricing errors") >> visible=true >> nth=0'
+scenes:
+- name: The incident list
+  do:
+  - pause: 1
+  - click: 'a:has-text("Demo: checkout pricing errors") >> visible=true >> nth=0'
+  - wait_for: 'button:has-text("Acknowledge incident")'
+  - pause: 2
+- name: Acknowledge (the clock keeps running)
+  do:
+  - click: 'button:has-text("Acknowledge incident")'
+  - wait_for: "text=Acknowledged · the clock keeps running"
+  - pause: 1.5
+- name: Escalate, saying why
+  do:
+  - click: 'button:has-text("Escalate to T2")'
+  - type:
+      into: "#escalate-reason"
+      text: "5xx on the loyalty pricing path since the 20:15 deploy; needs T2 to own it."
+      delay_ms: 20
+  - pause: 0.8
+  - click: '[data-testid="escalate-confirm"]'
+  - wait_for: '[data-testid="case-tier"]:has-text("T2")'
+  - pause: 1.5
+- name: Why you, for T2
+  do:
+  - wait_for: '#handoff-card'
+  - pause: 4

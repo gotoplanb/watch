@@ -93,6 +93,7 @@
 
 ## ADR-007 — Incident lifecycle: orthogonal `status` × `tier`, ack doesn't stop the clock, one task token per tier
 **Status:** Accepted
+*(Amended by ADR-069: `Case.stage` replaces `status`, the fields live on `Case`, `engine_status` is derived; and by ADR-070: tier limits come from the timer catalog.)*
 
 **Context.** Spec review surfaced three coupled gaps (#1/#2/#3). The original model used a single linear enum (`NEW → TRIAGED_T1 → ESCALATED_T2 → ESCALATED_T3 → RESOLVED`), which (a) conflated *tier* with *lifecycle* — implying resolution only follows T3, when most incidents resolve at T1/T2; (b) carried a `TRIAGED_T1` state with no T2/T3 equivalent (asymmetric); (c) left the `waitForTaskToken` token absent from the domain model, so the manual-escalation path had nothing to call `SendTaskSuccess` with; and (d) never said what resolution does to a still-parked execution — a resolved incident could later auto-escalate via timeout (zombie timer). Underneath all four sits one question: *what ends a tier's wait, and what merely annotates it?*
 
@@ -137,12 +138,13 @@
 
 ## ADR-009 — Intake idempotency: source-id-first key, dedupe scoped to the open incident
 **Status:** Accepted · *Refines ADR-002*
+*(Amended by ADR-069 §7: the partial index is on open stages.)*
 
 **Context.** ADR-002 required an idempotent consumer that "dedupes on a source key / payload hash," but spec review (#4) found that under-specified: a source key and a payload hash are **not** equivalent, and neither alone handles both retried deliveries *and* legitimate recurrences. A pure content hash conflates "the same alert fired again next week" with "this delivery was retried"; requiring a source id outright is brittle if a source can't emit one.
 
 **Decision.**
 1. **Dedupe key** = the source-provided event/delivery id when present, **else** `sha256` over a **normalized** payload (volatile fields — firing timestamp, delivery/sequence ids — stripped before hashing; the exact strip-list is per-source config).
-2. **Dedupe is scoped to the open incident:** a partial unique constraint `UNIQUE(dedupe_key) WHERE status = OPEN`. The consumer creates via `INSERT … ON CONFLICT DO NOTHING`.
+2. **Dedupe is scoped to the open incident:** a partial unique constraint `UNIQUE(dedupe_key) WHERE stage IN (assessing, incident)` (amended by ADR-069 §7). The consumer creates via `INSERT … ON CONFLICT DO NOTHING`.
    - Retries/redeliveries while the incident is `OPEN` → idempotent no-op.
    - A re-fire **after** the incident is `RESOLVED` → a new incident (recurrence honored).
 3. **Enforcement is in Postgres** (system-of-record), not the queue. SQS stays **standard** (not FIFO); FIFO content-dedup (5-min window, ordering/throughput constraints) is neither durable nor authoritative enough for this guarantee. The DB constraint also resolves the concurrent-consumer race.
@@ -171,12 +173,13 @@
 - *Gain:* manual and automatic transitions are identical in shape and idempotent; SFN retries and the LOCAL_MODE/real overlap are safe.
 - *Cost:* the host shim is a local-only stand-in for deployed Lambdas (prod packages the same handlers via the Terragrunt escalation stack). It speaks just enough of the Lambda Invoke API — notably **chunked** request bodies and the function-error header.
 - *Cost:* two code paths (LOCAL_MODE direct-call vs real engine). Accepted: LOCAL_MODE keeps units hermetic and the phone-first loop simple.
-- *Guardrail:* each tier wait sets `ResultPath` so the task output never clobbers `incidentId`; transitions stay idempotent (ADR-001).
+- *Guardrail:* each tier wait sets `ResultPath` so the task output never clobbers `caseId`; transitions stay idempotent (ADR-001).
 
 ---
 
 ## ADR-011 — Server-rendered working surface (Django + HTMX) + React status page
 **Status:** Accepted · *Refines §4.4*
+*(Amended by ADR-072: compiled Tailwind with no CDN, a plain-HTML status page, one case page; and by ADR-021/069: `Comment` became `CaseEvent`.)*
 
 **Context.** §4.4 specified a single React SPA on S3+CloudFront as *the* frontend. But two needs are distinct: (a) the **internal working surface** where investigators view / comment / ack / escalate / resolve — high-interaction, auth-gated, tightly coupled to the Django domain and its tier authz; and (b) a **public, at-a-glance status page**. Building (a) as an SPA duplicates the domain + authz across a JSON API and a client, and adds a JS build/deploy pipeline for what is mostly server-driven forms over existing models.
 
@@ -234,11 +237,12 @@
 
 ## ADR-014 — Rollout modes: generalize the flag seam (on/off/sample), env-var + AppConfig providers
 **Status:** Accepted · *Refines ADR-003*
+*(Built as `flags.active()` in `incidents/flags.py`.)*
 
 **Context.** ADR-003 put a thin `flags.is_enabled(name, default)` seam in front of AppConfig so the provider is swappable. Two needs push past a boolean: (a) some controls want **always-on / always-off / random-sampling** — e.g. run AWS DevOps Agent on a *fraction* of incidents (`gotoplanb/platform#17`), or sample any expensive/experimental path; and (b) the right *storage* differs by case. A stable, reviewed per-environment posture ("always on for work") is better as an **env var set via Terraform** — a change is a PR + `plan` diff + redeploy, audited in the IaC (ADR-006/004) — while an occasional/on-demand toggle or a live-tuned sample rate ("occasionally in the personal project") wants **AppConfig**'s runtime flip (~45s, CloudTrail). So *env var vs feature flag is a **provider** choice behind the one seam, not an either/or.*
 
 **Decision.**
-1. **Generalize the seam to a rollout mode.** A control resolves to `on`, `off`, or `sample:<rate>` (0.0–1.0). The seam exposes `rollout.active(name, key=None) -> bool`: `on`→True, `off`→False, `sample:R`→**deterministic** `hash(key) < R` (stable per entity — a given incident is consistently in or out), or random when no `key`. `flags.is_enabled(name, default)` stays as the on/off convenience wrapper.
+1. **Generalize the seam to a rollout mode.** A control resolves to `on`, `off`, or `sample:<rate>` (0.0–1.0). The seam exposes `flags.active(name, key=None) -> bool`: `on`→True, `off`→False, `sample:R`→**deterministic** `hash(key) < R` (stable per entity — a given incident is consistently in or out), or random when no `key`. `flags.is_enabled(name, default)` stays as the on/off convenience wrapper.
 2. **Pluggable providers, one value format** (`on|off|sample:0.1`): **env var** (static per-env via Terraform/ECS task def — the **default**; keeps config changes in the IaC audit trail), **AppConfig** (runtime toggle + live-tunable rate via the agent; identical `localhost:2772` path, ADR-003), **in-memory** (tests).
 3. **Flag taxonomy.** **Release flags** are short-lived forks ("done" = both branches tested + a documented removal step, ADR-003). **Operational toggles / kill-switches** (`devops_agent.*`, `paging_enabled`) are **permanent** — kept indefinitely, both branches tested forever; the removal step does not apply.
 4. **Implementation lands with the first consumer** (paging `gotoplanb/watch#8` or DevOps Agent #17), behind the existing `incidents/flags.py` seam, with both branches + the sampling boundary unit-tested (90% gate). Built ahead of a consumer = unused, so deferred.
@@ -377,6 +381,7 @@
 
 ## ADR-021 — Incident timeline: unified event stream + annotations, feeding RCA
 **Status:** Accepted · *Refines ADR-011 (Comment); relates to ADR-007/010 (Transition), §8 AI triage*
+*(For cases, superseded by ADR-069's `CaseEvent`; `TimelineEvent` remains for Problems.)*
 
 **Context.** The incident detail view is where an escalation's whole story should live — human notes, escalation-engine narrative (auto-escalation / SLA / paging), and AI-assisted triage (§8, #17) — and it is the natural input to a root-cause writeup. Today `Transition` records state changes (authoritative, commit-Lambda-written, ADR-007/010) and a flat `Comment` records human notes; `_timeline` merges them. But `Comment` can't represent automated/AI entries (its `author` is a `User` FK, so a system note renders "unknown"), and nothing lets you **annotate a past event** ("this escalation shouldn't have fired", "root cause starts here") for RCA.
 
@@ -424,6 +429,7 @@
 
 ## ADR-023 — Outbound event webhook: HMAC-signed server-to-server event delivery
 **Status:** Accepted · *Realizes #29; the outbound counterpart of intake (ADR-009); unblocks the Session Check cloud path + E2E dogfood (ADR-022)*
+*(Event names amended by ADR-069/073 (`case.*`); generalized by ADR-073: case filters, retries, admin-only.)*
 
 **Context.** Watch needs to **push** domain events to other systems — the reusable primitive behind the Session Check E2E dogfood, ChatOps, external dashboards, and future integrations. It is the outbound counterpart to the inbound intake webhook (ADR-009): same M2M discipline, opposite direction. A browser can't be a target (that's SSE, #28) — this is server↔server.
 
@@ -520,6 +526,7 @@
 
 ## ADR-028 — Per-environment ops status + digests: schema-less ingest, authenticated display
 **Status:** Accepted · *Migrates the useful half of the `hermit-watch-gen` precursor*
+*(1.0 audit: the reads are `GET …/status/latest` and `GET …/digests`.)*
 
 **Context.** A precursor project (`hermit-watch-gen`) runs an external AI-SRE agent that, per environment, produces (a) a rich **ops status** object and (b) periodic **health digests** (markdown, pasted into Slack), and serves them behind a token page. We want that **ops-facing detail in Watch** — richer than the public posture (ADR-011) — but **Watch is only the store + display**: the existing tooling keeps generating the content and just re-points its POSTs at Watch. So Watch adds no AI, no triage, no scheduler, no "service" model. Two things make this unlike the rest of Watch's API: the status has **no rigid schema** (the posted JSON itself defines the groupings), and everything is keyed by **environment** (`prod`/`nonprod` today).
 
@@ -572,8 +579,9 @@
 
 ## ADR-031 — Generic ops-record model: Problem + RCA as thin records, generic timeline + links
 **Status:** Accepted; *its standalone `Rca` record is superseded by ADR-069 (the RCA is the case's review stage). Problem stays.* · *Extends ADR-021 (timeline) toward a ServiceNow-`task`-style record set*
+*(Incident record and INC-/RCA- numbering superseded by ADR-069 (`CASE-`); links resolve `CASE-` and `PRB-`.)*
 
-**Implementation note (PR #60; decision pending).** The assessment workspace adds `RcaProjection` as a source-linked analytical view while this ADR's stored `Rca` records remain in the older tools. Neither replaces the other yet. Whether to converge them into the existing record model or retain a separate projection needs maintainer confirmation; do not infer that the original record-model decision was superseded.
+*(1.0 audit: resolved by ADR-069/071. The RCA is the case's review stage, with sections, T3 approval and exports; there is no separate `Rca` record.)*
 
 **Context.** Watch has **incidents** (rich, escalation-bearing) and **checks** (probes). We're accumulating information that wants two more record types — **problems** (understand a recurring root cause behind many incidents) and **RCAs** (assemble incidents/checks/traces into a writeup). In real ops these are **loosely** interconnected (a problem groups N incidents; an RCA references a few incidents + checks; a parent incident; a check that turns into an incident). The pull is toward the ServiceNow model where `incident`/`problem`/`change` all extend a `task` base and share number/state/work-notes/audit — but the goal is that shape **without** either a wide catch-all table or a sprawl of type tables, and **without** diluting the Incident, which carries genuinely relational machinery (tiers, SLA, Step Functions tokens, the dedupe partial-unique index, paging, on-call).
 
@@ -618,8 +626,9 @@
 
 ## ADR-033 — AI-drafted RCA via Amazon Bedrock (Claude Sonnet), flag-gated
 **Status:** Accepted · *Realizes the deferred AI-draft layer of ADR-021 (§6) / ADR-031 (§4); deviates from their "Anthropic API" sketch to Bedrock*
+*(Draft flow superseded by ADR-071: `rca.draft(case)` writes per-section proposals.)*
 
-**Implementation note (PR #60; decision pending).** The new assessment RCA projection does not extend this ADR's existing RCA-record workflow. Its final/review state and owned corrective actions are local prototype behavior. Model and lifecycle convergence with the stored RCA workflow remains an explicit maintainer decision.
+*(1.0 audit: resolved by ADR-069/071; see ADR-031's note.)*
 
 **Context.** ADR-021 (§6) and ADR-031 (§4) both earmarked an **AI-drafted RCA** as the immediate follow-up to the assembly work: `services.rca_markdown(incident)` already renders an incident's annotated timeline to clean, reviewable Markdown, and both ADRs said an LLM should draft the narrative sections (summary / root cause / contributing factors / follow-ups) from **that same text**, **behind `flags.is_enabled`** (ADR-003), with the human still owning the final document. The deferred layer is now being built. Two things were left open: **which model provider**, and **how it fits the runtime's audit/credential boundary**. The original ADRs sketched the **Anthropic API**; the model chosen is **Claude Sonnet** (a good fit — strong writing, fast, cheap enough for on-demand drafting).
 
@@ -642,6 +651,7 @@
 
 ## ADR-034 — Pluggable AI-RCA provider: local models via Conduct alongside Bedrock
 **Status:** Accepted · *Refines ADR-033; resolves watch#41 (spec-gap). Generalizes the single Bedrock module into a provider seam.*
+*(The `services.draft_rca` call site is superseded by ADR-071's `rca.draft`; the provider seam stands.)*
 
 **Context.** ADR-033 shipped AI-drafted RCA against **one** backend, Amazon Bedrock, gated by `BEDROCK_LOCAL_MODE` (real vs. a local stub). Two forces then converged: (1) Bedrock is **inert until Anthropic use-case approval + a per-account model-access grant** (watch#40) — so we couldn't actually iterate on AI-RCA; and (2) a sister project, **`conduct`**, already fronts a fleet of **local models** (Ollama) behind a tiered routing API. ADR-033's own guardrail anticipated this: "provider stays swappable behind `incidents/bedrock.py` + `services.draft_rca` + the flag." watch#41 is to realize that: draft locally through Conduct **now**, keep Bedrock for the cloud, and make the backend a config choice.
 
@@ -664,6 +674,7 @@
 
 ## ADR-035 — Operating modes: highway / race as audited system state (stubbed to highway)
 **Status:** Accepted · *Resolves watch#42 (spec-gap). Grounds the auto-shop operations manual's modality system ("Highway Mode, Race Mode", davestanton.com 2026-06-05) in the domain model.*
+*(§3 superseded by ADR-053: T2 or T3 switches the mode from the UI, API, MCP and `wt`.)*
 
 **Context.** The operations manual watch implements defines two operating postures: **highway mode** (default — systems assumed healthy until an alert fires) and **race mode** (release / high-risk windows — healthy must be *proven*; a declared start, an actor, and a declared all-clear; tighter response SLAs). Automated triage decisions (ADR-036) must differ by mode — the first concrete divergence is the false-positive gate (auto-resolve in highway, require human confirm in race). The question was how mode is represented. A feature flag (ADR-003) was considered and rejected: flags are **rollout control** (which code paths are live), while mode is **audited operational domain state** — who declared race mode, why, when it started, when the all-clear came. Conflating them would bury an accountability-bearing operational act in configuration.
 
@@ -684,6 +695,7 @@
 
 ## ADR-036 — Check→incident bridge (T0) + T1 triage assistant: AI classifies, code disposes
 **Status:** Accepted · *Resolves watch#43 (spec-gap). First slice of the operations manual's AI Assistant Stack; builds on ADR-022 (Session Check), ADR-009 (idempotent intake), ADR-031 (RecordLink), ADR-034 (pluggable AI provider), ADR-035 (mode).*
+*(Historical as-built names here predate ADR-069/072.)*
 
 **Context.** The manual's Tier 1 assistant "runs every 5 minutes; narrow decision surface: is anything wrong right now?" — and its escalation policy makes the AI a **resource to exhaust before escalating**. Watch already has the sensing half: `SessionCheck` (ADR-022) queries the trace store for error spans and records `clean | errors_found:N | indeterminate`. What's missing is the acting half: nothing turns a failing check into an incident, and nothing triages the resulting incident against telemetry to decide *false positive or real*. Design discussion (2026-07-11, watch#43) settled four axes: reuse the existing intake (no new endpoint); a two-dimensional classification taxonomy; a strict AI/code boundary; and a deliberately minimal v1 disposition.
 
@@ -728,6 +740,7 @@
 
 ## ADR-038 — Watch as an MCP server: uniform tools, server-side tier authz, OAuth + derived key
 **Status:** Accepted · *Resolves watch#45 (spec-gap). Models the tool surface on conduct's MCP server; realizes the manual's "work the problem with your assistant" by making watch itself the assistant's tool.*
+*(Tool surface superseded by ADR-068; the mode tools by ADR-053 (`switch_mode`, T2 or T3).)*
 
 **Context.** AI assistants should operate watch the way humans do — from Claude Code/Desktop and as a claude.ai custom connector (conduct's deployment shape: local process behind a tunnel). The design question was role handling: different tool lists per role, or one surface? Watch's own model answers it: capability is **per-incident, per-call** (tier-or-higher against the incident's *current* tier, ADR-008) — a property listing-time filtering cannot express. `/ui/settings` (ADR-029/030/013) already surfaces the ops key + ntfy topics; it needed the MCP connection config. Conduct's OAuth exists because claude.ai connectors require OAuth; Dave chose OAuth from day one over bearer-first.
 
@@ -749,6 +762,7 @@
 
 ## ADR-039 — UI doctrine: mobile-first, Tailwind-only, WCAG 2.1 AA — enforced by an axe-core gate
 **Status:** Accepted · *Resolves watch#46 (spec-gap). Hardens ADR-011's working surface with three standing rules and a gate that enforces two of them.*
+*(Palette rules superseded by ADR-072's tokens; the utilities-on-elements rule stands.)*
 
 **Context.** The `/ui/` surface grew feature-by-feature: Tailwind was adopted mid-stream (one hand-written `ops-*` CSS block survived in the environments renderer), the design was never verified at phone widths, and the dark-on-dark secondary text (`text-slate-500/600` on slate-900/950, ≈4.0:1) sat below the WCAG AA 4.5:1 floor across ~90 usages. Dave's directive (2026-07-11): flip to a **mobile-first philosophy** (phenomenal phone experience first, desktop adds), meet **minimum accessibility standards**, and gate it — locally and in the staging pipeline — "using Google Lighthouse or a similar tool."
 
@@ -771,6 +785,7 @@
 
 ## ADR-040 — Tier handoff briefs: the assistant writes the incoming responder's first read
 **Status:** Accepted · *Resolves watch#48 (spec-gap). Extends the ADR-036 assistant layer to the escalation handoff; realizes the manual's "confidence scaffold" at the moment a human inherits an incident.*
+*(Historical as-built names here predate ADR-069/072.)*
 
 **Context.** Design the detail page from the human need at each tier (Dave, 2026-07-12): a responder who has just been escalated-to opens the incident asking three questions — *what has happened, why am I engaged, what do you need from me?* The timeline answered the first only if read bottom-up and in full; nothing answered the other two. Meanwhile every escalation already flows through ONE function (`services.escalate`, ADR-001/010 — manual API/UI and the auto-escalation commit Lambda alike), and `post_ai_event` (ADR-021) already lands AI findings on the timeline.
 
@@ -793,6 +808,7 @@
 
 ## ADR-041 — The escalating human's stated reason: optional, captured, and read first
 **Status:** Accepted · *Resolves watch#49. Completes ADR-040 (the brief now has a human's WHY to quote) and closes a latent gap: the UI captured no reason at all.*
+*(Historical as-built names here predate ADR-069/072.)*
 
 **Context.** ADR-040's handoff brief answers "why is this tier engaged" — but for a *deliberate* escalation, only the escalating human knows the real answer. The operations manual names three legitimate escalation triggers (exhausted capabilities, exhausted resources, the SLA clock); a human escalating is implicitly attesting to one. Dave's framing (2026-07-12): *"psychologically there's something helpful about not quite forcing the human to say why — but I want to know they exhausted their resources and are escalating for this reason."* Meanwhile the UI's escalate button posted with a bare browser `confirm()` and **captured no reason** (transitions recorded the default "escalated"); the commit Lambda already read `event["reason"]`, but `send_outcome` never sent it — the reason was dropped between the API and the engine on the cloud path.
 
@@ -819,6 +835,7 @@
 
 ## ADR-042 — Get the brief off the hot path; ask what fixed it
 **Status:** Accepted · *Resolves watch#49 and watch#50. Refines ADR-040 (handoff briefs) and ADR-041 (escalation reason); realizes the ADR-025 queue seam for a third job kind.*
+*(Amended by ADR-072: the pending card polls `/ui/cases/<id>/handoff/`.)*
 
 **Context.** ADR-040/041 shipped with two loose ends the live verification made obvious. **(a)** The brief is written in a `transaction.on_commit` hook, so the escalation is durable before the model is called — but the *request* still waits for it: ~2.3s with Conduct/`gemma4:e4b`, and Bedrock will be worse. The escalating human sits on a spinner for work that isn't theirs. **(b)** ADR-041 asks the escalating human *why*, and then the terminal transition — the one event that says whether any of it worked — records the string `"resolved"`. The RCA assembly, which is the whole reason the timeline is annotated, gets nothing from the moment the incident actually ended.
 
@@ -1000,6 +1017,7 @@ It bit exactly as you'd predict. A single **seeded demo incident**, left unresol
 
 ## ADR-049 — Watch is a peer system: a webhook in, webhooks out, and no named external system
 **Status:** Accepted · *Refines ADR-002 (intake), ADR-005 (degradation), ADR-023 (outbound events). Retires the "runs alongside ServiceNow" framing from spec §1.*
+*(§1/§3 amended by ADR-057/058/065/073: Watch ships source adapters and the Sumo playbook endpoint; event names are `case.*`.)*
 
 **Context.** v1 framed Watch as running *alongside* ServiceNow, named ServiceNow as the fallback in the status page's degraded banner, and drew intake as "Sumo webhook → …". None of that was architecture — the code never depended on either — but it read like a dependency: an adopter would reasonably conclude Watch needs ServiceNow behind it and Sumo in front of it. It also put a routing decision in the wrong place. Whether an alert goes to Watch, to another ticketing system, or to both is decided where the alert is *configured* — the alerting platform chooses where its outbound webhook points, or orchestrates a fan-out. That is the operator's concern, and Watch can't observe it anyway.
 
@@ -1021,7 +1039,7 @@ It bit exactly as you'd predict. A single **seeded demo incident**, left unresol
 ## ADR-050 — Escalation correctness: a review conversation grades the judgment, timestamps grade the timing
 **Status:** Accepted; amended and built 2026-11-28 (see the amendment) · *Resolves watch#52 (spec-gap). Consumes ADR-041/042 (stated reasons), ADR-036 (TriageDecision), ADR-021 (Annotation).*
 
-**Implementation state after PR #60.** Escalation grading, grader jobs, grade visibility and grading flags remain unimplemented. Assessment/incident reporting in ADR-054 is not a grading implementation and does not replace this decision.
+*(1.0 audit: the PR #60 implementation note here was superseded by the amendment below, which is built.)*
 
 **Context.** The operating model's central measure is escalating *correctly*, not fast and not rarely: a T1 who escalates what they could have fixed burns T2's time; a T1 who sits on what they can't fix burns the customer's. Watch records every escalation, and since ADR-041/042 it records the human's *why I escalated* and *what fixed it* — but grades nothing, so nobody learns. The hard part is that "correct" mixes two different questions. *Was escalating the right call?* is a judgment that needs to read the reasons. *Was it on time?* is a fact the timestamps already know. An auto-escalation (the SLA ran out, nobody acted) has no judgment to grade at all — it is, by definition, a timing failure.
 
@@ -1054,7 +1072,7 @@ It bit exactly as you'd predict. A single **seeded demo incident**, left unresol
 ## ADR-051 — Per-tier assistant cadence, and the drafted update email with a countdown
 **Status:** Accepted; built 2026-11-28 (as built at the end) · *Resolves watch#53 (spec-gap). Builds on ADR-040 (handoff brief), ADR-025/042 (queue), ADR-013 (paging seam), ADR-035/053 (mode). Adds an email seam.*
 
-**Implementation state after PR #60: partially built locally, with deviations pending confirmation.** Versioned drafts, bounded review, send/suppress, deadline processing and transactional local outbox receipts exist in the assessment workspace. Recurring T1 nudges, lapse-to-nudge behavior, T2 digests, per-mode cadence, recipient-list defaults, the email-provider seam and `incident.update_sent` remain open.
+*(1.0 audit: the PR #60 implementation note was superseded by the as-built section below: the cadences, the `update_email_autosend` flag and `case.update_sent` are built; `WATCH_AUTO_SEND_ENABLED` is gone.)*
 
 The prototype uses a separate `operations_tick` command, per-communication automatic-send approval and an additional setting `WATCH_AUTO_SEND_ENABLED` that defaults on for local outbox delivery. It does not implement this ADR's `update_email_autosend` default-off flag or put the new behavior behind ADR-003 flags. These are deviations to decide, not replacements of ADR-003/051. Before external delivery, converge on the existing queue/cadence runtime, default-off flags and the approved provider/recipient contract. No cloud runtime or email transport is supplied by PR #60.
 
@@ -1110,9 +1128,9 @@ The prototype uses a separate `operations_tick` command, per-communication autom
 ---
 
 ## ADR-052 — The SME layer: subject areas, engaged without touching the tier or the clock
-**Status:** Accepted; mostly built (subject areas, Engage specialist, `SmeEngagement`, paging; the tier and clock are untouched). Not built: §3's AI-written specialist brief and §4's suggested areas from `match_hints` · *Resolves watch#54 (spec-gap). Orthogonal to ADR-007 (tiers/tokens), ADR-012 (on-call), ADR-008 (authz).*
+**Status:** Accepted; partly built. Built: `SubjectArea`, Engage specialist (tier and clock untouched), `SmeEngagement` with an acknowledgement deadline, and an in-app page record. Not built: paging through the `notify` seam, `match_hints` suggestions, the `case.sme_engaged` event and the AI-written brief. · *Resolves watch#54 (spec-gap). Orthogonal to ADR-007 (tiers/tokens), ADR-012 (on-call), ADR-008 (authz).*
 
-**Implementation state after PR #60: partially built locally, with deviations pending confirmation.** Named/subject-area selection, reason/evidence handoff, in-app paging receipts, acknowledgement deadlines and specialist actions exist; tier/token/SLA independence is preserved. The record belongs to the assessment root. Match hints/suggestions, an authored SME brief, provider-backed paging and `incident.sme_engaged` remain open. The prototype is not gated by the ADR-003 feature-flag seam. Routing/runtime/model convergence needs maintainer confirmation; the remaining decisions below are not silently superseded.
+*(1.0 audit: see the status line for what's built. The PR #60 note was superseded.)*
 
 **Context.** Escalating T2→T3 buys *authority*; it doesn't buy the one engineer who knows the payments SDK integration. Today the only lever in the UI is *escalate*, which is the wrong lever for "I need the person who knows this", and using it for that both distorts the escalation-correctness signal (ADR-050) and spends T3's time.
 
@@ -1134,7 +1152,7 @@ The prototype uses a separate `operations_tick` command, per-communication autom
 ## ADR-053 — Race mode becomes visible and consequential; humans switch it, AI only proposes
 **Status:** Accepted; built 2026-11-28 (#78, as built below) · *Resolves watch#55 (spec-gap). Realizes the deferred behavior of ADR-035; ties together ADR-036 (triage), ADR-051 (cadence), ADR-050 (grading).*
 
-**Implementation state after PR #60.** The visible race-mode shell, proposals, mode-aware deadlines/cadence and the ASL changes below remain unimplemented. The new workspace theme and communication review windows do not implement or replace those decisions.
+*(1.0 audit: the PR #60 note was superseded by the as-built section below: the band, suggestions, mode-aware deadlines and the ASL `TimeoutSecondsPath` change are built.)*
 
 **Context.** ADR-035 made highway/race an audited system state and stubbed it to highway, with Django admin as the only toggle. So the mode is a fact the system knows and no human can see or act on — the opposite of the operating model, where race mode is supposed to change how everyone behaves. The real question (watch#55) was **who switches it, on what evidence, and what switches it back**.
 
@@ -1169,11 +1187,12 @@ The prototype uses a separate `operations_tick` command, per-communication autom
 
 ## ADR-054 — Assess signals before creating incidents; measure response from promotion
 **Status:** Accepted; implemented in the assessment workflow. Refines ADR-009, ADR-021 and ADR-031; preserves ADR-001/007/010's incident engine.
+*(Storage superseded by ADR-069 (one `Case`); dedupe is open-cases-only (ADR-009/069 §7); ADR-069 §8 deliberately broke the incident-only contract.)*
 
 **Context.** A reported concern is a request to establish customer impact. Treating every concern as an incident mixes healthy investigations with service failures and makes incident response metrics misleading. A supplier advisory is useful evidence, but does not establish impact for every customer using that supplier. Evidence gathered before an incident must remain available throughout investigation and review.
 
 **Decision.**
-1. **Assessment is the entry point.** Customer concerns, monitor signals, supplier notices and operator reports create an Assessment containing the original signal, source, signal/receipt times, customer, service, supplier, owner and delivery identity. Delivery deduplication is source-scoped and remains effective after closure. New occurrences use new delivery identities.
+1. **Assessment is the entry point.** Customer concerns, monitor signals, supplier notices and operator reports create an Assessment containing the original signal, source, signal/receipt times, customer, service, supplier, owner and delivery identity. Delivery deduplication is source-scoped and applies to open cases (ADR-009/069 §7); a re-delivery after closure opens a new case. New occurrences use new delivery identities.
 2. **Three explicit outcomes.** Recorded evidence supports no-issue closure, monitoring/inconclusive, or promotion to an Incident. A determinate conclusion needs evidence and a confidence level. Missing, stale, ambiguous or insufficient data does not establish health. New checks/evidence require reconsideration of the current conclusion. No-issue closure creates no Incident or incident execution.
 3. **Customer-scoped diagnosis.** Explicit supplier/service/customer mappings fan an advisory into separate assessments. Saved read-only checks retain the provider, rendered query, observation window, sample coverage, comparator, threshold, baseline where relevant, result and execution outcome. Volume comparisons can allow expected variability. A healthy unrelated operation does not clear a failing customer journey. Operator-recorded results are labeled separately from executed diagnostics; example data is never represented as live evidence.
 4. **Explicit automation policy.** The most specific active matching policy chooses diagnostic checks and permitted dispositions. Confirmed degradation may promote automatically; independently established health may close without human intervention. Inconclusive diagnosis remains an assessment. Responder intervention during automated diagnosis leaves disposition for human review. An immediate-incident policy exception requires an audited reason; a model cannot invent authorization.
@@ -1194,7 +1213,7 @@ The prototype uses a separate `operations_tick` command, per-communication autom
 ## ADR-055 — Reviewable communication and a shared workspace from investigation to RCA
 **Status:** Accepted; implemented with local delivery. Refines ADR-011/021/031/051/052 and builds on ADR-054. This does not claim completion of every earlier cadence, grading or operating-mode proposal.
 
-**Open decisions / local-only boundary (PR #60 review).** The assessment landing page and primary navigation, hand-written component CSS, separate RCA projection, local worker command and setting-based auto-send gate are prototype deviations awaiting maintainer confirmation. They do not supersede the Tailwind-utilities convention, ADR-003/051 flag policy, ADR-025 worker seam or ADR-031/033 record model. ADR-050–053 now identify the parts built and still open.
+*(1.0 audit: these open decisions were resolved: CSS by ADR-072, the RCA by ADR-069/071, auto-send by ADR-051's `update_email_autosend` flag.)*
 
 For development only, `cadence.tick` directly invokes idempotent tier transitions when `ESCALATION_LOCAL_MODE` is on and an assessment-driven local execution's stored SLA expires. This deliberately substitutes for running Step Functions Local; it is a deviation from ADR-001 limited to that mode. In cloud mode the sweep does not run this timer: Step Functions and the commit Lambda remain responsible for incident escalation. There is no staging/production runtime for the new operations command in this PR. Cloud integration with the existing worker/platform and default-off flags is required before using those features there.
 
@@ -1220,6 +1239,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 
 ## ADR-056 — `wt`: a development CLI over the API, ahead of the browser and MCP
 **Status:** Accepted. Refines ADR-038 (MCP) and ADR-029/030 (derived per-user keys). The CLI is a development tool, not an operations product. *§1's "MCP subset" is superseded by ADR-068: the whole case life cycle goes to MCP.*
+*(1.0: the endpoints are `/api/cases/` and `/api/cases/<n>/actions/<name>/`; the workspace is fully on the API.)*
 
 **Context.** Verifying features has meant raw `curl` calls with hand-built headers, or driving Playwright through flows that only need a state check. Both are slow, and neither exercises tier authorization as a particular user without a browser login. Dave has had good results giving other projects their own CLI (`zm`, in `zeromission-cli`). Watch already has the pieces: a DRF API under `/api/`, per-user derived keys, and OAuth access tokens (ADR-038).
 
@@ -1227,7 +1247,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 1. **The order we build in: API → CLI → browser → MCP subset.** A feature is drivable through `/api/` and verified with `wt` first, then verified in the browser, then (only where an assistant should have it) exposed as an MCP tool. The CLI covers the whole development surface; MCP stays a curated subset for assistants (ADR-038). A feature with no API is a gap to fill on the server, not something the CLI works around.
 2. **`wt` talks to the server's HTTP API only.** It never opens the database or runs `manage.py`, so every call goes through the same serializers, permissions and services as the UI. The one exception is bootstrapping local keys (point 4).
 3. **The API accepts user bearer credentials.** A DRF authentication class accepts `Authorization: Bearer` with the ADR-038 `wm_` key or an OAuth access token, alongside session auth. The `wk_` ops-ingest key stays ingest-only (ADR-029). Actions are attributed to the key's user, exactly as in the UI.
-4. **Acting as any seeded user is the point.** `wt --as t2a escalate INC-0042` uses that user's key. `make cli-keys` writes each active user's `wm_` key for the local server to `~/.config/wt/keys.json` (mode 600). For any other server, keys are added by hand from `/ui/settings` (`wt key set`).
+4. **Acting as any seeded user is the point.** `wt --as t2a escalate CASE-0042` uses that user's key. `make cli-keys` writes each active user's `wm_` key for the local server to `~/.config/wt/keys.json` (mode 600). For any other server, keys are added by hand from `/ui/settings` (`wt key set`).
 5. **Shape, borrowed from `zm`.** Standard library only, Python 3.12+. Global `--server` (`local` by default, or a URL), `--as` and `--json`. `wt api <path>` reaches any endpoint raw. Webhook intake uses the shared secret (the `make dev` value by default, `WT_WEBHOOK_SECRET` overrides). `wt wait` polls until a condition holds, so scripted checks don't sleep blindly.
 6. **It lives in this repo, in `cli/`,** as its own package (`uv tool install -e ./cli`), versioned with the API it drives. It has its own tests (`make cli-test`) and sits outside the backend coverage/Sonar gates. If it ever becomes how people operate a cloud estate, it can move to its own repo the way `zm` did.
 7. **Named `wt`, not `watch`,** because `watch(1)` (procps) is a standard Unix command.
@@ -1264,7 +1284,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 **Decision.**
 1. **SES on a dedicated subdomain** (e.g. `watch.<company domain>`) for both receiving and sending. The receipt rule stores the raw message in S3, then a Lambda passes it to the parser. Outbound communications use SES behind the outbox's transport interface. Bounces and complaints arrive via SNS and are recorded in the communication's history. Infrastructure lives in `gotoplanb/platform` as Terraform (#72).
 2. **Why not Google Workspace:** reading a mailbox through the Gmail API needs a service account with domain-wide delegation, a much broader grant than Watch needs. SES on a subdomain is isolated: the company's main domain, its mail and the ServiceNow address are untouched, and the only IT dependency is DNS for the subdomain. An inbound-parse vendor would add a third party that sees customer email.
-3. **The parser is independent of the transport** (#71): a raw RFC 822 message becomes a new signal, a reply on an existing assessment, or is ignored. It maps senders to customers or suppliers, threads replies (`In-Reply-To`/`References`, or an `[ASM-…]` subject token), dedupes on `Message-ID`, stores attachments as evidence within existing limits, drops auto-replies, bounces and our own mail, and keeps the SPF/DKIM/DMARC verdict on the assessment. It is built and tested locally (`wt email-in message.eml`).
+3. **The parser is independent of the transport** (#71): a raw RFC 822 message becomes a new signal, a reply on an existing assessment, or is ignored. It maps senders to customers or suppliers, threads replies (`In-Reply-To`/`References`, or a `[CASE-…]` subject token), dedupes on `Message-ID`, stores attachments as evidence within existing limits, drops auto-replies, bounces and our own mail, and keeps the SPF/DKIM/DMARC verdict on the assessment. It is built and tested locally (`wt email-in message.eml`).
 4. **Cutover:** while both systems run, the ServiceNow address also forwards a copy to the Watch address.
 
 **Consequences.**
@@ -1374,6 +1394,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 
 ## ADR-065 — Thin adapters for vendors that can't send Watch's signal shape
 **Status:** Accepted. Refines ADR-057 and ADR-064. Resolves #69.
+*(§3 amended by ADR-073: Sumo playbooks call `/api/signals/sumo`.)*
 
 **Context.** `POST /api/signals/intake` expects Watch's own shape and secret header. Sumo Logic can template both. Uptime Robot can send custom headers and a templated JSON body, but its up/down state is its own `alertType` code. Alertmanager and Grafana send their own fixed payload and can only authenticate with a bearer token. Atlassian Statuspage (used by Square, GitHub and many suppliers) sends its own payload and can't send headers at all.
 
@@ -1391,7 +1412,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - A Statuspage webhook token in the wrong hands can inject signals for that one supplier, or announce fake maintenance that holds automatic promotion for its scope (capped at 7 days, and never holding a person). Tokens are random per page and visible only in the admin.
 
 ## ADR-066 — Production telemetry goes to Sumo Logic, Grafana Cloud as a cross-check; Grafana IRM delivers pages
-**Status:** Accepted (direction; not yet built). Amends ADR-016 §2 (prod's vendor), ADR-013 (paging provider), ADR-012 (where the on-call schedule lives) and ADR-026 (which trace store reads Watch's own prod telemetry).
+**Status:** Accepted; IRM paging (§5) and the schedule copy (§7) built and verified 2026-11-20/23; the Sumo export is `cloud` work. Amends ADR-016 §2 (prod's vendor), ADR-013 (paging provider), ADR-012 (where the on-call schedule lives) and ADR-026 (which trace store reads Watch's own prod telemetry).
 
 **Context.** ADR-016 left prod's last hop as "a managed vendor (Grafana Cloud / Datadog / Sumo)" and its amendments assumed Grafana Cloud. Sumo Logic is what work already runs, so that is where prod telemetry is most useful. ADR-013 pages through ntfy, which has no on-call schedules, acknowledgement or phone/SMS escalation. Grafana's open-source OnCall was archived on 2026-03-24; Grafana Cloud IRM replaces it.
 
@@ -1453,7 +1474,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - A bearer token reaches the whole case life cycle, as the API already allows (ADR-056 consequence). The per-user, revocable OAuth tokens and key rotation (ADR-030/038) carry that weight.
 
 **As built (2026-11-28).**
-- **38 tools** in `incidents/mcp_server.py`, replacing ADR-038's nine:
+- **38 tools** at first in `incidents/mcp_server.py` (56 at 1.0, with the ADR-050/051/053/071/073 additions), replacing ADR-038's nine:
   - **Assessing:** `open_case`, `add_evidence`, `run_check` / `list_saved_checks`, `attach_evidence` (base64), `conclude`, `monitor`, `close_no_issue`, `set_severity`, `take_ownership`, `retry`.
   - **Incident:** `promote`, `acknowledge`, `escalate`, `resolve`, `record_action`, `draft_communication` / `edit_communication` / `send_communication` / `suppress_communication` / `list_communications`, `engage_specialist` / `list_subject_areas` / `respond_to_engagement`.
   - **Review:** `mark_for_review`, `get_rca`, `update_rca`, `curate_rca`, `add_corrective_action`, `update_corrective_action`.
@@ -1461,7 +1482,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - **One code path:** the tools call `operations_api.perform_action` / `perform_communication`, the same form, handler and permission check the page and `/api/cases/` use, so the three can't drift.
 - **Conversation-shaped replies:** each action returns the case as it now stands, the history entries it added, and `next` (what a responder would usually do at that stage).
 - **The contract test** (`test_mcp_lifecycle.py`) checks that every workspace action, communication action and `/api/cases/` action maps to a registered tool (`mcp_server.LIFECYCLE_TOOLS`). It also drives one case from a hand-opened signal to a T3-finalized RCA using MCP tools only.
-- **Still to come:** #79's per-section RCA review tools will be added the same way.
+- The #79 RCA review tools were added the same way (ADR-071).
 
 ## ADR-069 — One case: assessment, incident and RCA are stages of one record
 **Status:** Accepted (2026-11-28, Dave). Resolves #76 (spec-gap). Supersedes ADR-031's standalone `Rca` and the assessment/incident split of ADR-054 (its decisions about signals, assessment and promotion stand; only the storage changes). Builds with ADR-068 (MCP for the whole case life cycle), #77 (timers) and #79 (the RCA review stage).
@@ -1479,7 +1500,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
    - A closed case can be sent to review later by T2 or T3.
    - Without the mark, resolve goes straight to `closed`.
 5. **The RCA is the review stage of the case** (#79): sections with their own states, AI drafts, T3 per-section approval, finalize, and internal/external exports. `RcaProjection`, `CuratedEvent`'s assessment link and the standalone `Rca` are replaced.
-6. **Children point at the case:** communications, evidence, specialists, diagnostics, pages, triage decisions, corrective actions, correlations. **Problems stay their own record**, with a many-to-many to cases, the one join that's earned.
+6. **Children point at the case:** communications, evidence, specialists, diagnostics, pages, triage decisions, corrective actions, correlations. **Problems stay their own record**, linked to cases through the generic `RecordLink` (ADR-031).
 7. **Idempotency (ADR-009) carries over:** the dedupe partial unique index covers open cases (stage `assessing` or `incident`).
 8. **Breaking changes are fine.** Watch is pre-1.0 and has no outside users. `/api/incidents/` and `/api/assessments/` are replaced by `/api/cases/` with stage filters, with no aliases. `wt`, MCP (ADR-068), the status page, webhook event names (`case.*`), IRM payloads, seeds and reports move with it. No data migration: migrations are rewritten for the new model and local databases are reset and reseeded; staging is recreated as usual.
 
@@ -1498,7 +1519,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - **API:** `/api/cases/` with `ack`, `escalate`, `resolve` and `review` actions, plus filters `stage` (including `open`), `current_tier`, `assessment_status` and `outcome`. Intake endpoints keep their paths and return `cases`.
 - **Events:** `case.opened`, `case.promoted`, `case.escalated`, `case.resolved`, `case.triaged`. The ASL and Lambdas use `caseId`; the deployed copy in platform must follow before the next deploy.
 - **Clients:** MCP tools `list_cases`, `get_case`, `acknowledge`, `escalate`, `resolve`, `add_note`, `mark_for_review`; the rest of the ADR-068 case surface follows. `wt` has `cases`, `review` and `wait --stage`, plus `incidents` and `assessments` as stage shortcuts.
-- **UI:** until #75, `/ui/cases/<id>/` opens the assessment workspace (for cases that began from a signal) or the incident page (direct intake). The standalone RCA pages are gone.
+- **UI:** every case, however it was opened, has one case page (ADR-072 §7); `/ui/cases/<id>/` and `/ui/incidents/<id>/` both open it. The standalone RCA pages are gone.
 
 ## ADR-070 — Timers in one catalog, with highway and race values
 **Status:** Accepted (2026-11-28). Resolves #77 (spec-gap). Realizes ADR-053 §4's mode-aware deadlines (the tier limits move to `TimeoutSecondsPath`); refines ADR-007 (tier SLAs are no longer deployment env vars), ADR-061 (recheck), ADR-055 (communication windows) and ADR-052 (specialist acknowledgement).
@@ -1522,7 +1543,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 **Consequences.**
 - One place to see and tune every deadline, and race mode finally changes them.
 - **Engine compatibility:** the ASL now needs `slaSeconds` in the start input and in the commit result. Deploy watch and platform's copy of the ASL together, as with ADR-069.
-- `SLA_T*_SECONDS` / `TIER_SLA_SECONDS` no longer drive anything and can be removed.
+- `SLA_T*_SECONDS` / `TIER_SLA_SECONDS` are removed.
 
 ## ADR-071 — The RCA review stage: sections, T3 approval, exports
 **Status:** Accepted (2026-11-28, Dave). Resolves #79. Builds on ADR-069 (the RCA is the case's review stage) and ADR-068 (API and MCP first). Supersedes ADR-055's single-state RCA ("final needs a summary, root cause and evidence").
@@ -1595,7 +1616,6 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - Every page uses the same vocabulary. A new page uses `{{ ui.* }}` and the tokens, never a palette color (`slate-400`, `emerald-300`…).
 - Tests assert on ids, roles and `data-*` hooks, not on class names.
 - **Not yet done:**
-  - The DRF login page is still unthemed.
 
 ## ADR-073 — Hooks on case life-cycle events; the Sumo playbook → Watch → IRM pattern
 **Status:** Accepted; built 2026-11-28 (as built at the end) · *Resolves #80 (spec-gap). Builds on ADR-023 (signed event webhooks), ADR-059 (correlating by the source's id), ADR-066 (IRM paging), ADR-070 (the assessment SLA).*

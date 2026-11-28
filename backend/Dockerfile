@@ -12,10 +12,11 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.txt .
+# The lock (exact versions the tests ran against); requirements.txt holds the declared ranges.
+COPY requirements.lock .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv venv /app/.venv \
-    && uv pip install --python /app/.venv/bin/python -r requirements.txt
+    && uv pip install --python /app/.venv/bin/python -r requirements.lock
 
 
 # ECR Public mirror of the Docker official image — avoids Docker Hub anonymous pull

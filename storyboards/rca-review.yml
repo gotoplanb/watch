@@ -1,0 +1,37 @@
+# as: t3a
+# Demo (ADR-071): the review stage. T2 drafted the RCA with AI help and sent it to T3; T3 approves
+# the ready sections and finalizes, which closes the case. Stage it with storyboards/prepare.sh.
+output: rca-review.webm
+url: http://localhost:8010/ui/incidents/?q=Demo:+payments
+viewport:
+  width: 1280
+  height: 800
+cursor: true
+wait_for: 'a:has-text("Demo: payments outage") >> visible=true >> nth=0'
+scenes:
+- name: A case in review
+  do:
+  - click: 'a:has-text("Demo: payments outage") >> visible=true >> nth=0'
+  - wait_for: 'nav[aria-label="Case views"]'
+  - click: 'nav[aria-label="Case views"] a:has-text("RCA")'
+  - wait_for: "#rca-review-heading"
+  - scroll:
+      to: "#rca-review-heading"
+      duration: 0.8
+  - pause: 3
+- name: T3 approves what's ready
+  do:
+  - click: 'button:has-text("Approve all ready sections")'
+  - wait_for: "#rca-review-heading"
+  - scroll:
+      to: "#rca-review-heading"
+      duration: 0.6
+  - pause: 2
+- name: Finalize closes the case
+  do:
+  - click: 'button:has-text("Finalize RCA")'
+  - wait_for: "text=RCA · Final"
+  - scroll:
+      to: "#rca-review-heading"
+      duration: 0.6
+  - pause: 2.5

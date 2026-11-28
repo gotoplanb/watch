@@ -146,7 +146,7 @@ coverage gate is hard, the Sonar gate runs when SonarQube is reachable. Bypass w
 - **Long-running processes go in the `watch` tmux session** (windows `server`/`infra`/
   `shell`), not Claude background shells. Start with `tmux send-keys -t watch:<win> …`.
 - **UI verification via the Playwright MCP.** The `/ui/` working surface (:8010) and the
-  React status page (:5173) can be driven in a real browser through the `MCP_DOCKER`
+  status page (:5173, `make status-page`) can be driven in a real browser through the `MCP_DOCKER`
   gateway (`mcp/playwright`). The container has **no host mount**, so
   `browser_take_screenshot` writes to `/home/node/<file>.png` *inside* it — retrieve with
   `docker cp $(docker ps --filter ancestor=mcp/playwright -q):/home/node/<file>.png <host>`

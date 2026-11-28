@@ -34,7 +34,7 @@ outcome is named.
 | Outcome | What it means | What people see |
 |---|---|---|
 | **Closed · no issue** | Evidence shows no customer impact. | History only. With a policy, this happens automatically (`auto_close_no_issue`). |
-| **Monitoring** | Inconclusive, or the supplier is still unstable. | Assessment stays open; nobody is paged for an incident. Rechecks are by hand today (gap 8). |
+| **Monitoring** | Inconclusive, or the supplier is still unstable. | Assessment stays open; nobody is paged for an incident. Monitoring cases recheck on a timer (ADR-061). |
 | **Promoted → incident** | Impact confirmed. The incident clock starts at promotion (ADR-054). | Tier T1 is paged (or T2 when the policy routes there), and the SLA timer runs. |
 | **Communication** | Customers or stakeholders need to hear about it. | A draft enters the review window, then is sent or suppressed (ADR-055). |
 | **Specialist engaged** | Subject knowledge is needed, not more authority. | The specialist is paged; the tier and the clock are unchanged (ADR-052). |
@@ -44,11 +44,11 @@ outcome is named.
 
 | Source | Arrives via | Watch endpoint today | Identity (dedupe) | Scope it carries | Status |
 |---|---|---|---|---|---|
-| **Sumo Logic monitor** (our logs/metrics) | Outbound webhook; the payload is templated in Sumo | `POST /api/signals/intake` | Sumo alert id | service (+ customer if the query is scoped) | Works. The template still needs writing. |
-| **Prometheus / Grafana alert** (Watchtower) | Alertmanager or Grafana webhook | `POST /api/signals/intake` | alert fingerprint | service | Needs a small adapter: Alertmanager's body isn't our schema. |
+| **Sumo Logic monitor** (our logs/metrics) | Outbound webhook; the payload is templated in Sumo | `POST /api/signals/sumo` (a playbook's first step, ADR-073), or `POST /api/signals/intake` | Sumo alert id | service (+ customer if the query is scoped) | Works: the Sumo endpoint acks at once with the page group (ADR-073). |
+| **Prometheus / Grafana alert** (Watchtower) | Alertmanager or Grafana webhook | `POST /api/signals/alertmanager` | alert fingerprint | service | Works (ADR-065 adapter). |
 | **Synthetic check on our endpoints** | Uptime Robot (or similar) webhook | `POST /api/signals/intake` | monitor id + down-event time | service | Works if the vendor can template the body and send our secret header. |
 | **Synthetic check on a supplier** (e.g. Square API) | Uptime Robot webhook | `POST /api/signals/intake` with `supplier=Square` | monitor id + down-event time | supplier → fans out | Works. Fan-out needs `ServiceDependency` rows. |
-| **Supplier status page** (Square, GitHub) | The status page's webhook or email subscription | `signals/intake` (webhook) or email-in | incident id from the status page | supplier → fans out | Webhook: an adapter. Email: needs email-in. |
+| **Supplier status page** (Square, GitHub) | The status page's webhook or email subscription | `POST /api/signals/statuspage/<token>` (webhook) or email-in | incident id from the status page | supplier → fans out | Works: the Statuspage adapter (ADR-065), or email-in. |
 | **Email from a person** (customer, supplier, colleague) | Today an address hosted by ServiceNow; SES on a subdomain later (#72) | `POST /api/email/inbound` (raw message) | `Message-ID` | `EmailRoute`: sender address or domain → customer/service/supplier | Parser works locally (`wt email-in`); the SES transport is still to come. |
 | **Reply to a Watch email** | email | `POST /api/email/inbound` | `In-Reply-To` / `References` / `[CASE-0025]` token | the existing assessment | Works locally. |
 | **Operator by hand** | UI or `wt new` | `POST /api/cases/` | generated | whatever they enter | Works. |

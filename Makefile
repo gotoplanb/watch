@@ -10,7 +10,7 @@ PY := python3.12
 VENV := backend/.venv
 PYTEST := $(VENV)/bin/pytest
 
-.PHONY: help css css-watch css-check duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations operations migrate-dev smoke cli-keys cli-install cli-test \
+.PHONY: help lock css css-watch css-check duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations operations migrate-dev smoke cli-keys cli-install cli-test \
         coverage sonar-scan sonar-scan-only install-hooks integration clean \
         tunnel-domain tunnel-up tunnel-down tunnel-status
 
@@ -56,18 +56,22 @@ help: ## Show this list (any target with a trailing comment)
 venv:
 	$(PY) -m venv $(VENV)
 	$(VENV)/bin/pip install -q --upgrade pip
-	$(VENV)/bin/pip install -q -r backend/requirements.txt
+	$(VENV)/bin/pip install -q -r backend/requirements.lock
 
 infra: ## Start only Postgres/Valkey/AppConfig in Docker
 	@test -f .env || cp .env.example .env
 	docker compose up -d postgres valkey appconfig-agent
 
-# Serve the build-less React status page (ADR-011). Expects the API on :8010.
+# Serve the plain-HTML status page (ADR-011). Expects the API on :8010.
 status-page: ## Serve the status page (plain HTML/JS, no CDN) on :5173 (API on :8010)
 	@echo "status page -> http://localhost:5173  (API at http://localhost:8010)"
 	cd frontend && python3 -m http.server 5173
 
 # One-command working loop (no image build): infra in Docker, app on the host.
+lock: ## Re-pin backend/requirements.lock to what the venv runs (after changing requirements.txt and testing)
+	uv pip freeze --python $(VENV)/bin/python > .bin/installed.txt
+	cd backend && uv pip compile requirements.txt -c ../.bin/installed.txt --universal --python-version 3.12 -o requirements.lock --no-header -q
+
 css: ## Compile the theme (Tailwind standalone CLI, pinned + checksummed; no Node): /ui/ watch.css + the status page's status.css
 	scripts/tailwind.sh
 	scripts/tailwind.sh -o $(CURDIR)/frontend/status.css --content '../../frontend/index.html,../../frontend/src/*.js'
@@ -117,12 +121,15 @@ E2E_INSTALL ?= 0
 # Needs the local stack up (make dev + make status-page) and shot-scraper installed
 # (`uv tool install shot-scraper`; seed its Playwright browser out-of-band — see storyboards/README.md).
 DEMO_OUT ?= /tmp/watch-demos
-demo: ## Record release demo videos from storyboards (shot-scraper; needs the stack up)
+demo: ## Record release demo videos from storyboards (shot-scraper; needs make dev + make status-page)
 	@command -v shot-scraper >/dev/null || { echo "shot-scraper not installed (uv tool install shot-scraper); see storyboards/README.md"; exit 1; }
 	@mkdir -p $(DEMO_OUT)
+	@storyboards/prepare.sh
 	@for s in storyboards/*.yml; do \
-	  echo "recording $$s"; \
-	  shot-scraper video $$s -o $(DEMO_OUT)/$$(basename $$s .yml).webm --mp4 || exit 1; \
+	  user=$$(sed -n 's/^# as: \([a-z0-9]*\).*/\1/p' $$s | head -1); \
+	  auth=""; [ -f .bin/demo-auth-$$user.json ] && auth="--auth .bin/demo-auth-$$user.json"; \
+	  echo "recording $$s $$user"; \
+	  shot-scraper video $$s $$auth -o $(DEMO_OUT)/$$(basename $$s .yml).webm --mp4 || exit 1; \
 	done
 	@echo "demos -> $(DEMO_OUT)"
 
