@@ -36,7 +36,7 @@ Roles stay as today: tiers are Django groups, and acting needs the case's curren
 ## 2. One occurrence = one case
 
 An assessment, an incident and an RCA aren't three things that point at each other. They're
-**three stages of one case**, and different rules apply and different people do most of the work at each stage.
+**stages of one case**, and different rules apply and different people do most of the work at each stage.
 
 ```mermaid
 stateDiagram-v2
@@ -88,7 +88,16 @@ Unfolding mid-task keeps the URL, scroll position and any unsent draft: it's one
 - **Admin, separate:** Automation and routing, dependencies, subject areas, heartbeats, webhooks, users and settings.
 - **Global state, always visible:** race mode (the band from ADR-053) and your own on-call status.
 
-## 5. One vocabulary everywhere
+## 5. Much of the work happens through an assistant
+
+A T2 working a case is often **talking to Claude or Codex**, which acts on Watch through MCP: adding notes, running checks, drafting and approving RCA sections, escalating. So:
+
+- **Everything a person can do on the case page, they can do over MCP** (and `wt`), built API → `wt` → MCP → UI. Today's MCP only covers incident actions, so the case model (#76) needs case-wide tools.
+- **The page reflects changes made elsewhere** without a reload. An action over MCP appears in the history as the person *via* their assistant ("Maya via Claude").
+- **Bulk where a conversation would be:** "apply and approve every section that's ready" is one call, and it reports what it skipped and why (#79).
+- The UI is for seeing the whole case at once and for the paged moment on the phone. It isn't the only way in.
+
+## 6. One vocabulary everywhere
 
 UI, `wt`, the MCP tools, IRM page titles, emails and briefs should all use the same words:
 **case**, with stage *assessing / incident / review / closed*; **signal** (what arrives); **tier**; **page**; **handoff brief**;
