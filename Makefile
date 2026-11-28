@@ -10,7 +10,7 @@ PY := python3.12
 VENV := backend/.venv
 PYTEST := $(VENV)/bin/pytest
 
-.PHONY: help duo-open duo-screens venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations operations migrate-dev smoke cli-keys cli-install cli-test \
+.PHONY: help duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations operations migrate-dev smoke cli-keys cli-install cli-test \
         coverage sonar-scan sonar-scan-only install-hooks integration clean \
         tunnel-domain tunnel-up tunnel-down tunnel-status
 
@@ -74,6 +74,9 @@ dev: venv infra ## PRIMARY local loop — infra in Docker + backend on host (:80
 	cd backend && $(HOSTENV) .venv/bin/python manage.py migrate
 	$(SEED_CMD)
 	cd backend && { set -a; test -f ../.env && . ../.env; set +a; } && $(HOSTENV) .venv/bin/python manage.py runserver 0.0.0.0:8010
+
+mcp-dev: venv infra ## Run the MCP server (:8011) against the make-dev DB; wm_ keys from `make cli-keys` work (ADR-038/068)
+	cd backend && { set -a; test -f ../.env && . ../.env; set +a; } && $(HOSTENV) ESCALATION_LOCAL_MODE=1 .venv/bin/python manage.py mcp --port 8011
 
 test: venv ## Run hermetic unit tests (no Docker)
 	cd backend && .venv/bin/pytest

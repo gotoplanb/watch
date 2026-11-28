@@ -106,6 +106,8 @@ can't reach PyPI, so `make dev` is the working loop.
   (`config.settings_integration`); integration tests are marked and skip cleanly when a
   dependency container is down.
 
+- **MCP locally:** `make mcp-dev` serves the MCP tools on :8011 against the dev DB; any `wm_` key
+  from `make cli-keys` authenticates. Every case action has a tool (ADR-068, `test_mcp_lifecycle.py`).
 - **iPhone Duo screenshots (watch#75).** `make duo-screens` captures `/ui/` pages on a dedicated
   "Watch Duo" simulator in all three postures (outer, inner portrait, inner landscape) with AXe;
   `make duo-open` once to sign in. Measured Safari CSS viewports: outer 382×580, inner landscape
