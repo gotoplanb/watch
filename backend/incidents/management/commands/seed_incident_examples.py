@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from incidents.models import (
     Annotation, AnnotationTag, AssessmentStatus, Case, CaseEvent, CaseOutcome, CaseStage, EventType,
-    LinkKind, Problem, ProblemStatus, RcaProjection, RecordLink, Status, Tier, TimelineEvent, Transition,
+    LinkKind, Problem, ProblemStatus, RecordLink, Status, Tier, TimelineEvent, Transition,
 )
 
 # Fixture RCA statuses map onto the case's review-stage RCA (ADR-069); "final" is never imported.
@@ -240,8 +240,11 @@ class Command(BaseCommand):
                     description=row["problem"]["description"], status=row["problem"]["status"],
                     assignee=owner, data=metadata,
                 )
-                RcaProjection.objects.create(case=incident, summary=row["rca"]["document"],
-                                             state=_RCA_STATES[row["rca"]["status"]])
+                from incidents import rca
+                projection = rca.ensure(incident)
+                projection.state = _RCA_STATES[row["rca"]["status"]]
+                projection.save(update_fields=["state"])
+                projection.sections.filter(key="summary").update(body=row["rca"]["document"], state="drafted")
                 TimelineEvent.objects.create(
                     record=problem, type=EventType.SYSTEM, actor="system:fixture",
                     body=f"Local exercise linked to {incident.number}. {metadata['notice']}", data=metadata,

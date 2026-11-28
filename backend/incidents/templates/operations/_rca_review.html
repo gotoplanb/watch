@@ -1,0 +1,48 @@
+{% comment %}RCA review stage (#79): each section's state, and the steps for T2 and T3. Interim UI until #75.{% endcomment %}
+<section class="bg-slate-900 border border-slate-700 rounded-lg p-4 mb-5" aria-labelledby="rca-review-heading">
+  <div class="flex flex-wrap items-baseline justify-between gap-2">
+    <h2 id="rca-review-heading" class="text-base font-semibold text-slate-100">RCA · {% if rca.state == 'review' %}With T3{% elif rca.state == 'final' %}Final{% else %}Draft{% endif %}</h2>
+    <p class="text-sm text-slate-300">{% if rca.finalized_by %}Finalized by {{ rca.finalized_by }}{% elif rca.sent_to_t3_at %}With T3 since {{ rca.sent_to_t3_at|slice:":16" }}{% else %}T2 drafts; only T3 finalizes{% endif %}{% if rca.due.rca_to_t3 %} · to T3 by {{ rca.due.rca_to_t3|slice:":16" }}{% endif %}</p>
+  </div>
+  <ul class="mt-3 grid gap-2 sm:grid-cols-2">
+    {% for s in rca.sections %}
+    <li class="flex items-center justify-between gap-2 border border-slate-800 rounded px-3 py-2 text-sm">
+      <span class="text-slate-100">{{ s.label }}</span>
+      <span class="text-xs px-2 py-0.5 rounded {% if s.state == 'approved' %}bg-emerald-900 text-emerald-200{% elif s.state == 'changes_requested' %}bg-rose-900 text-rose-200{% elif s.state == 'ai_draft' %}bg-violet-900 text-violet-200{% elif s.state == 'drafted' %}bg-sky-900 text-sky-200{% else %}bg-slate-800 text-slate-300{% endif %}">{% if s.state == 'ai_draft' %}AI draft · check it{% else %}{{ s.state|cut:"_"|capfirst }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if rca.finalize_blocked_by and rca.state != 'final' %}<p class="text-sm text-slate-300 mt-3">Before it can be final: {{ rca.finalize_blocked_by|join:", " }}.</p>{% endif %}
+  {% if can_work_rca and rca.state != 'final' %}
+  <form method="post" action="{% url 'ui:case_rca_step' assessment.pk %}" class="mt-3 flex flex-wrap gap-2">
+    {% csrf_token %}
+    <button name="step" value="draft" class="px-3 py-2 rounded bg-slate-700 hover:bg-slate-600 text-sm text-slate-100">Draft empty sections with AI</button>
+    <button name="step" value="apply" class="px-3 py-2 rounded bg-slate-700 hover:bg-slate-600 text-sm text-slate-100">Apply AI drafts</button>
+    {% if rca.state == 'draft' %}<button name="step" value="send" class="px-3 py-2 rounded bg-indigo-600 hover:bg-indigo-500 text-sm text-white">Send to T3</button>{% endif %}
+    {% if is_t3 %}<button name="step" value="approve" class="px-3 py-2 rounded bg-emerald-700 hover:bg-emerald-600 text-sm text-white">Approve all ready sections</button>
+    <button name="step" value="finalize" class="px-3 py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-sm text-white">Finalize RCA</button>{% endif %}
+  </form>
+  {% if is_t3 %}
+  <form method="post" action="{% url 'ui:case_rca_step' assessment.pk %}" class="mt-3 grid gap-2 sm:grid-cols-[auto_1fr_auto] items-end">
+    {% csrf_token %}<input type="hidden" name="step" value="changes">
+    <label class="flex flex-col gap-1 text-sm text-slate-300">Section
+      <select name="section" class="border border-slate-700 rounded px-2 py-1 bg-slate-800 text-base md:text-sm text-slate-100">{% for s in rca.sections %}<option value="{{ s.key }}">{{ s.label }}</option>{% endfor %}</select></label>
+    <label class="flex flex-col gap-1 text-sm text-slate-300">What needs to change
+      <input name="body" required class="border border-slate-700 rounded px-2 py-1 bg-slate-800 text-base md:text-sm text-slate-100"></label>
+    <button class="px-3 py-2 rounded bg-rose-700 hover:bg-rose-600 text-sm text-white">Request changes</button>
+  </form>
+  {% endif %}
+  {% endif %}
+  <p class="mt-3 text-sm flex flex-wrap gap-3">
+    <a class="text-indigo-300 underline" href="{% url 'ui:case_rca_pdf' assessment.pk %}?version=internal">Internal PDF</a>
+    {% if rca.state == 'final' and rca.legal_cleared_at %}<a class="text-indigo-300 underline" href="{% url 'ui:case_rca_pdf' assessment.pk %}?version=external">Partner PDF</a>{% elif rca.state == 'final' %}<span class="text-slate-300">Partner PDF after legal clearance</span>{% endif %}
+  </p>
+  {% if is_t3 and rca.state == 'final' and not rca.legal_cleared_at %}
+  <form method="post" action="{% url 'ui:case_rca_step' assessment.pk %}" class="mt-2 flex flex-wrap gap-2 items-end">
+    {% csrf_token %}<input type="hidden" name="step" value="legal">
+    <label class="flex flex-col gap-1 text-sm text-slate-300">Legal clearance (who, how)
+      <input name="note" required class="border border-slate-700 rounded px-2 py-1 bg-slate-800 text-base md:text-sm text-slate-100"></label>
+    <button class="px-3 py-2 rounded bg-slate-700 hover:bg-slate-600 text-sm text-slate-100">Record clearance</button>
+  </form>
+  {% endif %}
+</section>

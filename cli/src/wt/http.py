@@ -54,9 +54,9 @@ def multipart(fields: dict, files: dict[str, list[str]]) -> tuple[bytes, str]:
 
 
 def request(method: str, url: str, *, body=None, files=None, raw=None, headers=None,
-            timeout: float = 30):
+            timeout: float = 30, raw_response: bool = False):
     """Send JSON, multipart (files) or raw bytes (`raw=(bytes, content_type)`); return the decoded
-    reply. Raises ApiError."""
+    reply, or its bytes with `raw_response` (a PDF). Raises ApiError."""
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json", **(headers or {})}
     data = None
     if raw is not None:
@@ -69,7 +69,8 @@ def request(method: str, url: str, *, body=None, files=None, raw=None, headers=N
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return _decode(resp.read())
+            content = resp.read()
+            return content if raw_response else _decode(content)
     except urllib.error.HTTPError as exc:
         raise ApiError(exc.code, _decode(exc.read())) from None
     except urllib.error.URLError as exc:

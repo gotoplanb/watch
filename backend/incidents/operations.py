@@ -8,8 +8,7 @@ from django.utils import timezone
 
 from . import assessments, timers
 from .models import (
-    Case, CuratedEvent, EvidenceAttachment, RcaProjection,
-    RemediationTask, SmeEngagement,
+    Case, CuratedEvent, EvidenceAttachment, RemediationTask, SmeEngagement,
 )
 from .permissions import can_act_on, user_tier_rank
 
@@ -180,14 +179,14 @@ def curate(pk, *, user, event, section, note="", remove=False):
     evidence_ids(row, [event.pk])
     if section not in dict(CuratedEvent._meta.get_field("section").choices):
         raise ValueError("Choose an RCA section.")
-    projection, _ = RcaProjection.objects.get_or_create(case=row)
+    from . import rca
+    projection = rca.ensure(row)
+    if projection.state == "final":
+        raise ValueError("The RCA is final.")
     if remove:
         CuratedEvent.objects.filter(projection=projection, event=event, section=section).delete()
     else:
         CuratedEvent.objects.update_or_create(projection=projection, event=event, section=section, defaults={"note": note})
-    if projection.state == "final":
-        projection.state = "review"
-        projection.save(update_fields=["state", "updated_at"])
     assessments.append(row, "rca_selection_changed", f"{'Removed from' if remove else 'Selected for'} RCA {section}: event {event.pk}",
                        user.username, {"source_event_id": event.pk, "section": section, "note": note})
     return projection
@@ -195,25 +194,25 @@ def curate(pk, *, user, event, section, note="", remove=False):
 
 @transaction.atomic
 def save_rca(pk, *, user, **data):
+    """The workspace's RCA form: write the sections it carries, then move the review on (#79).
+    state=review sends it to T3; state=final is T3's finalize, under the same rules as everywhere."""
+    from . import rca
     row = lock_case(pk, user)
     if not row.promoted_at:
         raise ValueError("RCA is available after incident promotion.")
-    projection, _ = RcaProjection.objects.get_or_create(case=row)
-    for key in ("summary", "impact", "root_cause", "contributing_factors", "detection_gaps", "state"):
-        if key in data:
-            setattr(projection, key, data[key])
-    if projection.state not in {"draft", "review", "final"}:
+    projection = rca.ensure(row)
+    current = {s.key: s.body for s in projection.sections.all()}
+    for key in ("summary", "impact", "root_cause", "contributing_factors", "detection_gaps"):
+        if key in data and (data[key] or "").strip() != current.get(key, ""):
+            rca.edit(row, key, user=user, body=data[key] or "")
+    target = data.get("state", projection.state)
+    if target not in {"draft", "review", "final"}:
         raise ValueError("Choose a valid RCA state.")
-    if projection.state == "final" and (row.resolved_at is None or not projection.summary.strip()
-                                       or not projection.root_cause.strip() or not projection.selections.exists()):
-        raise ValueError("Final RCA requires a resolved incident, summary, root cause, and selected source evidence.")
-    projection.save()
-    assessments.append(row, "rca_updated", f"RCA {projection.get_state_display().lower()} saved.", user.username,
-                       {"projection_id": projection.pk, "state": projection.state,
-                        "summary": projection.summary, "impact": projection.impact,
-                        "root_cause": projection.root_cause, "contributing_factors": projection.contributing_factors,
-                        "detection_gaps": projection.detection_gaps})
-    return projection
+    if target == "review" and projection.state == "draft":
+        rca.send_to_t3(row, user=user)
+    elif target == "final" and projection.state != "final":
+        rca.finalize(row, user=user)
+    return rca.ensure(row)
 
 
 @transaction.atomic
@@ -246,13 +245,18 @@ def update_remediation(pk, *, user, state, verification=""):
 
 
 def rca_markdown(row):
-    projection = getattr(row, "rca_projection", None)
-    lines = [f"# RCA — {row.number} · {row.title}", "", f"Status: {projection.state if projection else 'draft'}", ""]
-    for label, key in (("Summary", "summary"), ("Impact", "impact"), ("Root cause", "root_cause"),
-                       ("Contributing factors", "contributing_factors"), ("Detection gaps", "detection_gaps")):
-        lines += [f"## {label}", "", getattr(projection, key, "") or "Not yet established.", ""]
+    """The RCA as markdown: every section with its review state, the curated source timeline, and the
+    corrective actions."""
+    from . import rca
+    projection = getattr(row, "rca_projection", None) or rca.ensure(row)
+    lines = [f"# RCA — {row.number} · {row.title}", "", f"Status: {projection.state}", ""]
+    sections = {s.key: s for s in projection.sections.all()}
+    for key, label in rca.SECTIONS:
+        section = sections.get(key)
+        state = f" _({section.get_state_display().lower()})_" if section else ""
+        lines += [f"## {label}{state}", "", (section.body if section else "") or "Not yet established.", ""]
     lines += ["## Curated source timeline", ""]
-    selections = projection.selections.select_related("event").order_by("event__occurred_at", "event_id") if projection else []
+    selections = projection.selections.select_related("event").order_by("event__occurred_at", "event_id")
     for selection in selections:
         event = selection.event
         lines += [f"- {event.occurred_at.isoformat()} · {selection.section} · event {event.pk}: {event.body}",
@@ -263,7 +267,7 @@ def rca_markdown(row):
             lines.append(f"  Photo: {photo['filename']} · /ui/evidence/{photo['attachment_id']}/ · SHA-256 {photo['sha256']}")
         if event.kind == "evidence_added":
             lines.append(f"  Check: {event.data.get('query', '')}\n  Result: {event.data.get('result', '')}")
-    lines += ["", "## Corrective actions", ""]
+    lines += ["", "## Corrective action tracking", ""]
     for task in row.remediations.select_related("owner"):
         lines.append(f"- {task.title} · {task.owner.username} · due {task.due_date} · {task.state}: {task.verification}")
     return "\n".join(lines) + "\n"

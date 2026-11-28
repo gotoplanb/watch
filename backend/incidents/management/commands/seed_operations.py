@@ -62,7 +62,7 @@ class Command(BaseCommand):
             services.resolve(incident.pk, actor=str(user.pk), reason="Retry queue drained; customer journey recovered.")
             operations.curate(row.pk, user=user, event=event, section="impact", note="Customer-scoped impact established before promotion.")
             operations.curate(row.pk, user=user, event=recovery, section="recovery")
-            operations.save_rca(row.pk, user=user, summary="Fictional order-processing degradation resolved by draining duplicate retries.", impact="One example region affected.", root_cause="An invented retry loop caused a processing backlog.", contributing_factors="The fictional workload exceeded the demonstration retry budget.", detection_gaps="Add retry-queue coverage before journey errors rise.", state="final")
+            operations.save_rca(row.pk, user=user, summary="Fictional order-processing degradation resolved by draining duplicate retries.", impact="One example region affected.", root_cause="An invented retry loop caused a processing backlog.", contributing_factors="The fictional workload exceeded the demonstration retry budget.", detection_gaps="Add retry-queue coverage before journey errors rise.", state="review")
             operations.remediation(row.pk, user=user, title="Add retry-queue depth alert", owner=specialist, due_date=timezone.now().date() + timedelta(days=7))
         self.stdout.write(self.style.SUCCESS(f"RCA example → /ui/assessments/{row.pk}/?tab=rca"))
 

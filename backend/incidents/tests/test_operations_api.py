@@ -185,9 +185,11 @@ def test_rca_curation_and_remediation(row, t1, django_capture_on_commit_callback
     with django_capture_on_commit_callbacks(execute=True):
         promote(row, t1)
     client = _as(t1)
-    assert client.get(f"/api/cases/{row.number}/rca/").json()["state"] is None
+    assert client.get(f"/api/cases/{row.number}/rca/").json()["state"] == "draft"
     event = row.history.get(kind="evidence_added")
     assert _act(client, row, "curate", {"event": event.pk, "section": "root_cause"}).status_code == 200
+    assert _act(client, row, "rca", {"summary": "s", "root_cause": "r", "state": "draft"}).status_code == 403
+    client = _as(t2)  # working the RCA needs T2 or T3 (#79)
     assert _act(client, row, "rca", {"summary": "s", "root_cause": "r",
                                      "state": "draft"}).status_code == 200
     rca = client.get(f"/api/cases/{row.number}/rca/").json()

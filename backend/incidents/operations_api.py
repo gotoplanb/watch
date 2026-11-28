@@ -83,16 +83,9 @@ def remediation_json(t: RemediationTask) -> dict:
 
 
 def rca_json(row) -> dict:
-    projection = getattr(row, "rca_projection", None)
-    fields = ("summary", "impact", "root_cause", "contributing_factors", "detection_gaps", "state")
-    return {
-        "case": row.number,
-        **({name: getattr(projection, name) for name in fields} if projection else {"state": None}),
-        "selections": [{"event": s.event_id, "section": s.section, "note": s.note}
-                       for s in (projection.selections.order_by("event__occurred_at")
-                                 if projection else [])],
-        "markdown": operations.rca_markdown(row),
-    }
+    """The RCA review state (#79): sections, approvals, blockers, deadlines, and the markdown."""
+    from . import rca
+    return rca.state(row)
 
 
 # --- workspace actions ---------------------------------------------------------------------------

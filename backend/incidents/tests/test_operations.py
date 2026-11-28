@@ -384,10 +384,14 @@ def test_evidence_files_and_source_scoped_rca(row, actor, django_capture_on_comm
     operations.curate(row.pk, user=actor, event=event, section="impact", note="Updated enrichment")
     assert projection.selections.count() == 1
     assert event.body == "Confirmed errors"
-    with pytest.raises(ValueError, match="Final RCA"):
+    with pytest.raises(PermissionError, match="Only T3"):  # T2 drafts; only T3 finalizes (#79)
         operations.save_rca(row.pk, user=actor, state="final", summary="Summary", root_cause="Cause")
     services.resolve(incident.pk, actor=str(actor.pk), reason="Recovery confirmed")
-    operations.save_rca(row.pk, user=actor, state="final", summary="Summary", root_cause="Pool exhaustion", detection_gaps="Add alert")
+    projection = operations.save_rca(row.pk, user=actor, state="review", summary="Summary",
+                                     root_cause="Pool exhaustion", detection_gaps="Add alert")
+    assert projection.state == "review"
+    assert projection.sent_to_t3_at
+    assert projection.sections.get(key="summary").state == "drafted"
     owner = User.objects.create_user("action-owner")
     task = operations.remediation(row.pk, user=actor, title="Add pool alert", owner=owner, due_date=timezone.now().date())
     with pytest.raises(ValueError):
@@ -494,7 +498,8 @@ def test_operations_ui_and_api_full_flow(row, actor, rule, django_capture_on_com
     assert client.post(action_url, {"action": "resolve", "expected_tier": "T2", "reason": "Recovery verified"}).status_code == 302
     event = row.history.filter(kind="evidence_added").first()
     assert client.post(url, {"action": "curate", "curate-event": event.pk, "curate-section": "recovery"}).status_code == 302
-    assert client.post(url, {"action": "rca", "rca-state": "final", "rca-summary": "Example summary", "rca-root_cause": "Example cause"}).status_code == 302
+    assert client.post(url, {"action": "rca", "rca-state": "review", "rca-summary": "Example summary", "rca-root_cause": "Example cause"}).status_code == 302
+    assert client.post(url, {"action": "rca", "rca-state": "final"}).status_code == 403  # only T3 finalizes
     assert client.post(url, {"action": "remediation", "remediation-title": "Add alert", "remediation-owner": actor.pk, "remediation-due_date": "2026-12-01"}).status_code == 302
     task = row.remediations.get()
     assert client.post(f"/ui/remediations/{task.pk}/update/", {"state": "done"}).status_code == 400

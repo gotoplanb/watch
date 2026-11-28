@@ -119,13 +119,44 @@ def test_a_case_from_signal_to_final_rca_over_mcp_only(people, settings, django_
     task = mcp_server.get_rca(number)["corrective_actions"][0]["id"]
     assert "error" in mcp_server.update_corrective_action(task, "done")  # done needs verification
     _ok(mcp_server.update_corrective_action(task, "done", "pipeline step added and tested"))
+    drafted = _ok(mcp_server.draft_rca(number))
+    assert "summary" not in drafted["drafted"]  # sections a person already wrote aren't redrafted
+    assert set(drafted["drafted"]) >= {"impact", "five_whys", "escalation_audit"}
+    applied = _ok(mcp_server.apply_rca_drafts(number))
+    assert {s["section"]: s["reason"] for s in applied["skipped"]}["summary"] == "no AI draft waiting"
+    _ok(mcp_server.edit_rca_section(number, "defect_classification", "Process: the pipeline ordered steps wrongly."))
+    _ok(mcp_server.comment_rca_section(number, "five_whys", "Check the third why against the deploy log."))
+    _ok(mcp_server.send_rca_to_t3(number))
+    assert "Only T3" in mcp_server.approve_rca_sections(number)["error"]
+    assert "Only T3" in mcp_server.finalize_rca(number)["error"]
+
     _as(people["t3"])
-    final = _ok(mcp_server.update_rca(number, state="final"))
+    _ok(mcp_server.request_rca_changes(number, "five_whys", "The third why needs the deploy timestamp."))
+    approved = _ok(mcp_server.approve_rca_sections(number))  # "approve everything that's ready"
+    assert {s["section"]: s["reason"] for s in approved["skipped"]} == {
+        "five_whys": "changes requested; edit it first"}
+    blocked = mcp_server.finalize_rca(number)
+    assert blocked["blocking"] == ["five_whys"]
+    assert "error" in mcp_server.export_rca(number, "external")  # needs final + legal clearance
+    _as(people["t2"])
+    _ok(mcp_server.edit_rca_section(number, "five_whys", "1. Pricing failed. 2. Cache key unset. 3. Migration ran at 20:16, after deploy."))
+    _as(people["t3"])
+    _ok(mcp_server.approve_rca_sections(number, ["five_whys"]))
+    final = _ok(mcp_server.finalize_rca(number))
+    assert (final["rca"]["state"], final["rca"]["finalized_by"]) == ("final", "t3a")
+    assert mcp_server.get_case(number)["stage"] == "closed"
+    assert "is final" in mcp_server.edit_rca_section(number, "summary", "x")["error"]
     rca = mcp_server.get_rca(number)
-    assert (rca["state"], rca["summary"]) == ("final", "Release 2026.48 broke loyalty pricing for 37 minutes.")
+    summary = next(s for s in rca["sections"] if s["key"] == "summary")
+    assert (summary["state"], summary["body"]) == ("approved", "Release 2026.48 broke loyalty pricing for 37 minutes.")
     assert rca["selections"] == [{"event": event_id, "section": "root_cause", "note": "the first hard signal"}]
-    assert final["next"] == ["get_rca, then update_rca / curate_rca", "add_corrective_action",
-                             "update_rca state=final (T3)"]
+    internal = _ok(mcp_server.export_rca(number))
+    assert base64.b64decode(internal["pdf_base64"]).startswith(b"%PDF")
+    _ok(mcp_server.record_legal_clearance(number, "cleared by legal (J. Ortiz) by email"))
+    external = _ok(mcp_server.export_rca(number, "external"))
+    assert external["filename"].endswith("-rca-external.pdf")
+    case = mcp_server._get(number)
+    assert case.history.filter(kind="rca_exported").count() == 2
 
 
 def test_assessing_dispositions_and_errors_over_mcp(people):

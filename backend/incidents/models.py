@@ -995,14 +995,55 @@ class SmeEngagement(models.Model):
 
 
 class RcaProjection(models.Model):
+    """The case's RCA: the review stage's document (#79). Content lives in `RcaSection`s; this row is
+    the header: where the review stands, who finalized it, and the partner export's legal clearance."""
     case = models.OneToOneField(Case, related_name="rca_projection", on_delete=models.PROTECT)
-    summary = models.TextField(blank=True)
-    impact = models.TextField(blank=True)
-    root_cause = models.TextField(blank=True)
-    contributing_factors = models.TextField(blank=True)
-    detection_gaps = models.TextField(blank=True)
     state = models.CharField(max_length=16, choices=[("draft", "Draft"), ("review", "In review"), ("final", "Final")], default="draft")
+    sent_to_t3_at = models.DateTimeField(null=True, blank=True)
+    finalized_at = models.DateTimeField(null=True, blank=True)
+    finalized_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    legal_cleared_at = models.DateTimeField(null=True, blank=True)
+    legal_cleared_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    legal_note = models.CharField(max_length=512, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class RcaSectionState(models.TextChoices):
+    EMPTY = "empty", "Empty"
+    AI_DRAFT = "ai_draft", "AI draft, check it"
+    DRAFTED = "drafted", "Drafted"
+    CHANGES_REQUESTED = "changes_requested", "Changes requested"
+    APPROVED = "approved", "Approved"
+
+
+class RcaSection(models.Model):
+    """One section of the RCA with its own review state (#79). An AI draft waits in `ai_draft` until a
+    person applies it; only T3 approves; editing an approved section sends it back to drafted."""
+    projection = models.ForeignKey(RcaProjection, related_name="sections", on_delete=models.CASCADE)
+    key = models.CharField(max_length=32)
+    body = models.TextField(blank=True)
+    ai_draft = models.TextField(blank=True)
+    ai_provider = models.CharField(max_length=64, blank=True)
+    state = models.CharField(max_length=20, choices=RcaSectionState.choices, default=RcaSectionState.EMPTY)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["projection", "key"], name="unique_rca_section")]
+
+
+class RcaComment(models.Model):
+    """A comment on an RCA section; a T3 change request is a comment of kind `changes_requested`."""
+    section = models.ForeignKey(RcaSection, related_name="comments", on_delete=models.CASCADE)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    kind = models.CharField(max_length=20, default="comment")
+    body = models.TextField()
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["at", "id"]
 
 
 class CuratedEvent(models.Model):

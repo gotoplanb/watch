@@ -184,8 +184,10 @@ test("investigation supports real telemetry, reviewed communications, SME handof
   await page.locator("#rca-summary").fill("Example regional checkout degradation resolved by stabilizing database connections.");
   await page.locator("#rca-root_cause").fill("Regional connection churn exhausted the connection pool.");
   await page.locator("#rca-impact").fill("Example region; order failures rose to 3.7%.");
-  await page.locator("#rca-state").selectOption("final");
+  // T2 drafts and sends to T3; only T3 finalizes (#79).
+  await page.locator("#rca-state").selectOption("review");
   await page.getByRole("button", { name: "Save RCA", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "RCA · With T3" })).toBeVisible();
   await page.getByText("Add corrective action", { exact: true }).click();
   await page.locator("#remediation-title").fill("Add regional pool saturation alert");
   await page.locator("#remediation-owner").selectOption({ label: "t2a" });

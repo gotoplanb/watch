@@ -170,6 +170,92 @@ class CaseViewSet(NumberLookupMixin, viewsets.ReadOnlyModelViewSet):
     def rca(self, request, pk=None):
         return Response(operations_api.rca_json(self.get_object()))
 
+    def _rca(self, request, step):
+        """Run one RCA review step (#79) and answer with the RCA as it now stands, or the refusal."""
+        from . import rca, rca_ai
+        case = self.get_object()
+        try:
+            result = step(case, request.user)
+        except rca.RcaBlocked as exc:
+            return Response({"detail": str(exc), "blocking": exc.blocking}, status=status.HTTP_409_CONFLICT)
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except rca_ai.DraftError as exc:
+            return Response({"detail": f"AI draft failed: {exc}"}, status=status.HTTP_502_BAD_GATEWAY)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        extra = result if isinstance(result, dict) else {}
+        return Response({**extra, "rca": rca.state(case)})
+
+    @action(detail=True, methods=["post"], url_path=r"rca/sections/(?P<key>[a-z_]+)")
+    def rca_section(self, request, pk=None, key=None):
+        """Write a section: `{"body": "…"}`."""
+        from . import rca
+        return self._rca(request, lambda c, u: rca.edit(c, key, user=u, body=str(request.data.get("body", ""))))
+
+    @action(detail=True, methods=["post"], url_path=r"rca/sections/(?P<key>[a-z_]+)/comment")
+    def rca_comment(self, request, pk=None, key=None):
+        from . import rca
+        return self._rca(request, lambda c, u: rca.comment(c, key, user=u, body=str(request.data.get("body", ""))))
+
+    @action(detail=True, methods=["post"], url_path=r"rca/sections/(?P<key>[a-z_]+)/request-changes")
+    def rca_request_changes(self, request, pk=None, key=None):
+        from . import rca
+        return self._rca(request, lambda c, u: rca.request_changes(c, key, user=u, body=str(request.data.get("body", ""))))
+
+    @action(detail=True, methods=["post"], url_path="rca/draft")
+    def rca_draft(self, request, pk=None):
+        """Ask the AI to draft every empty section; drafts wait to be applied."""
+        from . import rca
+        return self._rca(request, lambda c, u: {"drafted": rca.draft(c, user=u)})
+
+    @action(detail=True, methods=["post"], url_path="rca/apply")
+    def rca_apply(self, request, pk=None):
+        """Apply AI drafts: `{"sections": ["summary", …]}` or `"all"` (the default)."""
+        from . import rca
+        return self._rca(request, lambda c, u: rca.apply(c, request.data.get("sections", "all"), user=u))
+
+    @action(detail=True, methods=["post"], url_path="rca/approve")
+    def rca_approve(self, request, pk=None):
+        """T3 approves: `{"sections": […]}` or `"all"`; the reply lists what was skipped and why."""
+        from . import rca
+        return self._rca(request, lambda c, u: rca.approve(c, request.data.get("sections", "all"), user=u))
+
+    @action(detail=True, methods=["post"], url_path="rca/send")
+    def rca_send(self, request, pk=None):
+        from . import rca
+        return self._rca(request, lambda c, u: rca.send_to_t3(c, user=u))
+
+    @action(detail=True, methods=["post"], url_path="rca/finalize")
+    def rca_finalize(self, request, pk=None):
+        """T3 only; 409 lists the sections that aren't approved yet."""
+        from . import rca
+        return self._rca(request, lambda c, u: rca.finalize(c, user=u))
+
+    @action(detail=True, methods=["post"], url_path="rca/legal-clearance")
+    def rca_legal_clearance(self, request, pk=None):
+        from . import rca
+        return self._rca(request, lambda c, u: rca.clear_legal(c, user=u, note=str(request.data.get("note", ""))))
+
+    @action(detail=True, methods=["get"], url_path="rca/export")
+    def rca_export(self, request, pk=None):
+        """The RCA as a PDF: `?version=internal` (default) or `external` (final + legal clearance)."""
+        from django.http import HttpResponse
+
+        from . import rca
+        case = self.get_object()
+        try:
+            filename, pdf = rca.export(case, request.query_params.get("version", "internal"), user=request.user)
+        except rca.RcaBlocked as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        response = HttpResponse(pdf, content_type="application/pdf")
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
 
 class AssessmentIntakeView(APIView):
     authentication_classes = []

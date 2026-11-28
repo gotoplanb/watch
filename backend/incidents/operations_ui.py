@@ -55,7 +55,9 @@ def _forms(row, data=None, files=None, action=None):
                "engage": {"request_id": uuid.uuid4(), "ack_seconds": timers.seconds("specialist_ack")}}
     projection = getattr(row, "rca_projection", None)
     if projection:
-        initial["rca"] = {name: getattr(projection, name) for name in RcaForm.base_fields}
+        bodies = {section.key: section.body for section in projection.sections.all()}
+        initial["rca"] = {name: bodies.get(name, "") for name in RcaForm.base_fields if name != "state"}
+        initial["rca"]["state"] = projection.state
     forms = {}
     for key, cls in classes.items():
         form = cls(data if action == key else None, files if action == key else None,
@@ -261,6 +263,9 @@ def _workspace_context(request, row, forms, action, can_manage, can_participate,
         "communications": row.communications.prefetch_related("revisions"),
         "engagements": row.engagements.select_related("target", "area", "acknowledged_by").prefetch_related("evidence"),
         "projection": projection,
+        "rca": _rca_state(row) if tab == "rca" else None,
+        "can_work_rca": bool(row.promoted_at) and user_tier_rank(request.user) >= 1,
+        "is_t3": user_tier_rank(request.user) >= 2,
         "selections": projection.selections.select_related("event").order_by("event__occurred_at") if projection else [],
         "remediations": row.remediations.select_related("owner"),
         "engine_pending": bool(row.is_incident and not row.escalation_execution_arn),
@@ -494,3 +499,59 @@ def case_state(request, pk):
 def communication_state(request, pk):
     row = get_object_or_404(Communication, pk=pk)
     return JsonResponse({"version": f"{row.state}:{row.revision}"})
+
+
+def _rca_state(row):
+    from . import rca
+    return rca.state(row)
+
+
+@login_required
+@require_POST
+def rca_step(request, pk):
+    """One RCA review step from the RCA tab (#79); the same rules as the API and MCP."""
+    from django.contrib import messages
+
+    from . import rca, rca_ai
+    case = get_object_or_404(Case, pk=pk)
+    step, user = request.POST.get("step"), request.user
+    actions = {
+        "draft": lambda: f"AI drafted {len(rca.draft(case, user=user))} section(s); apply them when they look right.",
+        "apply": lambda: f"Applied {len(rca.apply(case, 'all', user=user)['applied'])} AI draft(s).",
+        "send": lambda: rca.send_to_t3(case, user=user) and "Sent to T3.",
+        "approve": lambda: _approved_message(rca.approve(case, "all", user=user)),
+        "finalize": lambda: rca.finalize(case, user=user) and "RCA finalized; the case is closed.",
+        "changes": lambda: rca.request_changes(case, request.POST.get("section", ""), user=user,
+                                               body=request.POST.get("body", "")) and "Changes requested.",
+        "legal": lambda: rca.clear_legal(case, user=user, note=request.POST.get("note", "")) and "Legal clearance recorded.",
+    }
+    if step not in actions:
+        return HttpResponse("Unknown RCA step.", status=400)
+    try:
+        messages.success(request, actions[step]())
+    except PermissionError as exc:
+        return HttpResponseForbidden(str(exc))
+    except (ValueError, rca_ai.DraftError) as exc:
+        messages.error(request, str(exc))
+    return redirect(f"{reverse(ASSESSMENT_DETAIL, args=[pk])}?tab=rca")
+
+
+def _approved_message(result):
+    skipped = "; ".join(f"{s['section']}: {s['reason']}" for s in result["skipped"] if s["reason"] != "already approved")
+    return f"Approved {len(result['approved'])} section(s)." + (f" Not yet: {skipped}." if skipped else "")
+
+
+@login_required
+@require_GET
+def rca_pdf(request, pk):
+    from . import rca
+    case = get_object_or_404(Case, pk=pk)
+    try:
+        filename, pdf = rca.export(case, request.GET.get("version", "internal"), user=request.user)
+    except PermissionError as exc:
+        return HttpResponseForbidden(str(exc))
+    except ValueError as exc:
+        return HttpResponse(str(exc), status=409)
+    response = HttpResponse(pdf, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response

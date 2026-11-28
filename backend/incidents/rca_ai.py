@@ -40,33 +40,52 @@ class DraftResult:
     model: str
 
 
+# The RCA's sections (#79), in order: (key, heading). The model writes exactly these headings so
+# its reply splits into one draft per section.
+SECTIONS = [
+    ("summary", "Summary"), ("impact", "Impact"), ("timeline", "Timeline"), ("root_cause", "Root cause"),
+    ("five_whys", "Five whys"), ("contributing_factors", "Contributing factors"),
+    ("detection_gaps", "Detection gaps"), ("escalation_audit", "Escalation correctness audit"),
+    ("defect_classification", "Defect classification"), ("corrective_actions", "Corrective actions"),
+]
+
 # Single source of truth for the RCA instruction — handed identically to every backend.
 SYSTEM_PROMPT = (
-    "You are a senior site-reliability engineer writing a concise, factual root-cause analysis "
-    "(RCA) from an incident's assembled timeline. Return GitHub-flavoured Markdown with these "
-    "sections, in order: `## Summary`, `## Timeline` (tight, only the load-bearing events), "
-    "`## Root cause`, `## Contributing factors`, `## Follow-ups` (concrete, actionable items). "
-    "Ground every statement in the provided timeline — do NOT invent facts, causes, metrics, or "
-    "names that are not present. Where the evidence is thin, say so explicitly rather than "
-    "speculating. Keep a blameless, matter-of-fact tone."
+    "You are a senior site-reliability engineer drafting a concise, factual root-cause analysis "
+    "(RCA) from a case's assembled history. Return GitHub-flavoured Markdown with exactly these "
+    "level-2 headings, in order: " + ", ".join(f"`## {heading}`" for _, heading in SECTIONS) + ". "
+    "Timeline: tight, only the load-bearing events. Five whys: a numbered chain. Escalation "
+    "correctness audit: for each tier move and specialist engagement, was it right and timely? "
+    "Defect classification: functional, process, or both, with one line why. Corrective actions: "
+    "concrete, actionable items. Ground every statement in the provided history; do NOT invent "
+    "facts, causes, metrics, or names that are not present. Where the evidence is thin, say so "
+    "rather than speculating. Keep a blameless, matter-of-fact tone."
 )
+
+
+def split_sections(markdown: str) -> dict:
+    """A drafted RCA split by its `## Heading`s into {section key: text}; unknown headings are dropped."""
+    keys = {heading.lower(): key for key, heading in SECTIONS}
+    out, current, lines = {}, None, []
+    for line in markdown.splitlines():
+        if line.startswith("## "):
+            if current:
+                out[current] = "\n".join(lines).strip()
+            current, lines = keys.get(line[3:].strip().lower()), []
+        elif current:
+            lines.append(line)
+    if current:
+        out[current] = "\n".join(lines).strip()
+    return {key: text for key, text in out.items() if text}
 
 
 def _stub(source_markdown: str) -> DraftResult:
     """Deterministic local/test draft — clearly marked so it's never mistaken for a real one."""
-    text = (
-        "## Summary\n\n"
-        "_AI draft generated locally (RCA_AI_PROVIDER=stub) — point RCA_AI_PROVIDER at `conduct` "
-        "(local models) or `bedrock` for a real model draft._\n\n"
-        "## Timeline\n\n"
-        "See the assembled timeline below.\n\n"
-        "## Root cause\n\n_(to be completed)_\n\n"
-        "## Contributing factors\n\n_(to be completed)_\n\n"
-        "## Follow-ups\n\n_(to be completed)_\n\n"
-        "---\n\n"
-        "### Source assembly\n\n" + source_markdown
-    )
-    return DraftResult(text=text, provider="stub", model="local-stub")
+    note = ("_AI draft generated locally (RCA_AI_PROVIDER=stub); point RCA_AI_PROVIDER at `conduct` "
+            "(local models) or `bedrock` for a real model draft._")
+    first = next((line for line in source_markdown.splitlines() if line.startswith("# ")), "# RCA")
+    parts = [f"## {heading}\n\n{note} Drafted from: {first[2:]}." for _, heading in SECTIONS]
+    return DraftResult(text="\n\n".join(parts), provider="stub", model="local-stub")
 
 
 def draft(source_markdown: str) -> DraftResult:

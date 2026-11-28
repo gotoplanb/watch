@@ -272,7 +272,7 @@ def test_comm_show_and_send_with_current_version(server, capsys):
 def test_lists_and_rca(server, capsys):
     server.reply("GET", "/api/cases/CASE-0007/communications/", body=[COMM])
     server.reply("GET", "/api/cases/CASE-0007/engagements/", body=[])
-    server.reply("GET", "/api/cases/CASE-0007/rca/", body={"markdown": "# RCA — CASE-0007"})
+    server.reply("GET", "/api/cases/CASE-0007/rca/", body={**RCA, "markdown": "# RCA — CASE-0007"})
     server.reply("GET", "/api/subject-areas/", body=[{"id": 1, "name": "Pay", "members": ["t3a"]}])
     for argv in (["comms", "CASE-0007"], ["sme", "CASE-0007"], ["rca", "CASE-0007"], ["areas"]):
         assert cli.main(["--as", "t1a", *argv]) == 0
@@ -351,3 +351,32 @@ def test_timers_list_and_set(server, capsys):
     assert "highway   90s" in out and "highway    2h" in out
     with pytest.raises(SystemExit, match="duration"):
         cli.main(["--as", "t1a", "timer", "x", "--highway", "soon", "--race", "1m", "--reason", "r"])
+
+
+RCA = {"case": "CASE-0042", "state": "review", "finalize_blocked_by": ["five_whys"], "markdown": "# RCA",
+       "sections": [{"key": "summary", "state": "approved"}, {"key": "five_whys", "state": "changes_requested"}]}
+
+
+def test_rca_verbs(server, capsys, tmp_path):
+    base = "/api/cases/CASE-0042/rca"
+    server.reply("GET", f"{base}/", body=RCA)
+    server.reply("POST", f"{base}/approve/", body={"approved": ["summary"], "rca": RCA,
+                                                   "skipped": [{"section": "five_whys", "reason": "changes requested"}]})
+    server.reply("POST", f"{base}/sections/five_whys/", body={"rca": RCA})
+    server.reply("POST", f"{base}/sections/five_whys/request-changes/", body={"rca": RCA})
+    server.reply("POST", f"{base}/legal-clearance/", body={"rca": RCA})
+    cli.main(["--as", "t1a", "rca", "CASE-0042"])
+    cli.main(["--as", "t1a", "rca", "CASE-0042", "approve"])
+    assert server.calls[-1][3] == {"sections": "all"}
+    cli.main(["--as", "t1a", "rca", "CASE-0042", "edit", "five_whys", "1.", "2."])
+    assert server.calls[-1][3] == {"body": "1. 2."}
+    cli.main(["--as", "t1a", "rca", "CASE-0042", "changes", "five_whys", "add", "times"])
+    cli.main(["--as", "t1a", "rca", "CASE-0042", "legal", "cleared", "by", "legal"])
+    assert server.calls[-1][3] == {"note": "cleared by legal"}
+    out = capsys.readouterr().out
+    assert "# RCA" in out and "before final: five_whys" in out
+    assert "approved: summary" in out and "skipped five_whys: changes requested" in out
+    with pytest.raises(SystemExit, match="needs 2"):
+        cli.main(["--as", "t1a", "rca", "CASE-0042", "edit", "summary"])
+    with pytest.raises(SystemExit, match="-o FILE"):
+        cli.main(["--as", "t1a", "rca", "CASE-0042", "export", "internal"])

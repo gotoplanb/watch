@@ -1476,3 +1476,35 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - **Engine compatibility:** the ASL now needs `slaSeconds` in the start input and in the commit result. Deploy watch and platform's copy of the ASL together, as with ADR-069.
 - `SLA_T*_SECONDS` / `TIER_SLA_SECONDS` no longer drive anything and can be removed.
 
+## ADR-071 — The RCA review stage: sections, T3 approval, exports
+**Status:** Accepted (2026-11-28, Dave). Resolves #79. Builds on ADR-069 (the RCA is the case's review stage) and ADR-068 (API and MCP first). Supersedes ADR-055's single-state RCA ("final needs a summary, root cause and evidence").
+
+**Context.** The #75 mockups showed the RCA as reviewed section by section: AI drafts a person checks, T3 approval per section, and a partner export. Dave asked for all of it in v1, workable entirely over MCP, including "apply and approve everything that's ready" in one step.
+
+**Decision.**
+1. **Ten sections, each with a state.**
+   - The sections: summary, impact, timeline, root cause, five whys, contributing factors, detection gaps, escalation correctness audit, defect classification, corrective actions.
+   - The states: `empty → ai_draft → drafted → changes_requested → approved`.
+   - `RcaSection` and `RcaComment` hold them. `RcaProjection` becomes the header: state, sent to T3, who finalized, legal clearance. Curated evidence (`CuratedEvent`) stays.
+2. **Who does what.** Anyone at T2 or T3 drafts, edits, comments, curates, applies AI drafts and sends the RCA to T3. **Only T3** approves, requests changes and finalizes. Editing an approved section returns it to drafted.
+3. **AI drafts are proposals.** One model call asks for exactly the section headings, and the reply is split into a draft per section. Drafts fill only empty sections and wait as `ai_draft` ("check it") until applied.
+4. **Bulk where a conversation would be.** `apply` and `approve` take a list of sections or `all`, and report what they skipped and why ("changes requested; edit it first", "AI draft not applied yet").
+5. **Finalize** needs every section approved and the incident resolved (409 with the blocking sections otherwise). It closes the case. A final RCA is locked.
+6. **Exports** are PDFs (ReportLab, pure Python):
+   - **Internal** has everything.
+   - **External** (the partner version) keeps to summary, impact, timeline, root cause and corrective actions. It leaves out the escalation audit, the five whys and owners' names. It needs the RCA final and **legal clearance** recorded by T3 or an admin.
+   - Every export is a history entry.
+7. **One rule set, four ways in:**
+   - the service `incidents/rca.py`
+   - `/api/cases/<n>/rca/...` (sections, comment, request-changes, draft, apply, approve, send, finalize, legal-clearance, export)
+   - MCP tools (`draft_rca`, `apply_rca_drafts`, `edit_rca_section`, `comment_rca_section`, `approve_rca_sections`, `request_rca_changes`, `send_rca_to_t3`, `finalize_rca`, `record_legal_clearance`, `export_rca`)
+   - `wt rca <case> <verb>`, and the RCA tab's review panel.
+   - The ADR-068 contract test covers the new endpoints.
+8. **Deadlines come from the timer catalog (ADR-070):** RCA to T3 (24h) and the external RCA (48h), counted from resolve.
+
+**Consequences.**
+- An RCA can be driven end to end in a conversation, and T3's sign-off is per section and explicit.
+- Old RCA text in local databases was dropped by the migration (reseed); seeds now leave their example RCAs with T3.
+- Names in free text aren't scrubbed from the partner PDF. Writers keep the external sections plain, and legal clearance is the check.
+- The PDF is deliberately plain. #75 can restyle it.
+

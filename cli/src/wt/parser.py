@@ -364,9 +364,23 @@ def _specialists_and_rca(sub):
     respond.add_argument("verb", choices=["ack", "complete"])
     respond.add_argument("--body", default="", help="What you did (needed to complete).")
 
-    _command(sub, "rca", "The root-cause analysis for a case, as markdown.",
-             "Curated from the history: selected events by section, with the analysis. See "
-             "`wt guide rca`.", ["wt --as t1a rca CASE-0007"]).add_argument("number")
+    rca = _command(sub, "rca", "Work a case's RCA: show it, draft, edit, approve, finalize, export.",
+                   "The RCA is ten sections, each with a state (empty, ai_draft, drafted, "
+                   "changes_requested, approved). T2 or T3 drafts and edits; only T3 approves, requests "
+                   "changes and finalizes, which needs every section approved and the incident "
+                   "resolved (#79). Verbs: show (default), draft, edit SECTION TEXT, apply [SECTION…], "
+                   "comment SECTION TEXT, send, approve [SECTION…], changes SECTION TEXT, finalize, "
+                   "legal NOTE, export internal|external -o FILE. See `wt guide rca`.",
+                   ["wt --as t2a rca CASE-0007", "wt --as t2a rca CASE-0007 draft",
+                    "wt --as t2a rca CASE-0007 apply", "wt --as t2a rca CASE-0007 edit root_cause \"...\"",
+                    "wt --as t3a rca CASE-0007 approve", "wt --as t3a rca CASE-0007 finalize",
+                    "wt --as t2a rca CASE-0007 export external -o rca.pdf"])
+    rca.add_argument("number")
+    rca.add_argument("verb", nargs="?", default="show",
+                     choices=["show", "draft", "edit", "apply", "comment", "send", "approve", "changes",
+                              "finalize", "legal", "export"])
+    rca.add_argument("args", nargs="*", help="section key and text, sections, a note, or a version")
+    rca.add_argument("-o", "--output", help="where export writes the PDF")
     _command(sub, "remediations", "A case's corrective actions.",
              "Each line: id, state, owner, due date, title.", ["wt --as t1a remediations CASE-0007"]
              ).add_argument("number")

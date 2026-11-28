@@ -29,6 +29,9 @@ class Api:
     def get(self, path):
         return request("GET", self.url(path), headers=self._headers())
 
+    def get_bytes(self, path) -> bytes:
+        return request("GET", self.url(path), headers=self._headers(), raw_response=True)
+
     def send(self, method, path, body=None, files=None):
         return request(method, self.url(path), body=body, files=files, headers=self._headers())
 
@@ -352,7 +355,7 @@ def _workspace(args, client):
     elif command == "maintenance":
         _maintenance(args, client)
     elif command == "rca":
-        _out(args, client.get(f"cases/{args.number}/rca/"), lambda r: print(r["markdown"]))
+        _rca(args, client)
     elif command == "report":
         report = client.get(f"reports/?days={args.days}")
         print(json.dumps(report, indent=2))
@@ -382,6 +385,51 @@ def _print_timers(reply):
     print(f"mode: {reply['mode']}")
     for t in reply["timers"]:
         print(_timer_line(t))
+
+
+def _rca_line(state) -> str:
+    rows = [f"{state['case']} RCA: {state['state']}"]
+    rows += [f"  {s['key']:22} {s['state']}" for s in state["sections"]]
+    if state.get("finalize_blocked_by") and state["state"] != "final":
+        rows.append(f"  before final: {', '.join(state['finalize_blocked_by'])}")
+    return "\n".join(rows)
+
+
+def _rca_reply(args, reply):
+    def human(r):
+        for key in ("applied", "approved", "drafted"):
+            if r.get(key):
+                print(f"{key}: {', '.join(r[key])}")
+        for skip in r.get("skipped", []):
+            print(f"skipped {skip['section']}: {skip['reason']}")
+        print(_rca_line(r["rca"]))
+    _out(args, reply, human)
+
+
+def _rca(args, client):
+    base, verb, rest = f"cases/{args.number}/rca", args.verb, args.args
+    need = {"edit": 2, "comment": 2, "changes": 2, "legal": 1, "export": 1}
+    if len(rest) < need.get(verb, 0):
+        raise SystemExit(f"wt: rca {verb} needs {need[verb]} argument(s); see `wt rca --help`")
+    if verb == "show":
+        _out(args, client.get(f"{base}/"), lambda r: (print(r["markdown"]), print(_rca_line(r))))
+    elif verb == "export":
+        if not args.output:
+            raise SystemExit("wt: rca export needs -o FILE")
+        pdf = client.get_bytes(f"{base}/export/?version={rest[0]}")
+        Path(args.output).write_bytes(pdf)
+        print(f"Wrote {args.output} ({len(pdf)} bytes).")
+    else:
+        paths = {"draft": ("draft/", {}), "send": ("send/", {}), "finalize": ("finalize/", {}),
+                 "apply": ("apply/", {"sections": rest or "all"}),
+                 "approve": ("approve/", {"sections": rest or "all"}),
+                 "legal": ("legal-clearance/", {"note": " ".join(rest)})}
+        if verb in ("edit", "comment", "changes"):
+            tail = {"edit": "", "comment": "comment/", "changes": "request-changes/"}[verb]
+            path, body = f"sections/{rest[0]}/{tail}", {"body": " ".join(rest[1:])}
+        else:
+            path, body = paths[verb]
+        _rca_reply(args, client.send("POST", f"{base}/{path}", body))
 
 
 def when(text: str):

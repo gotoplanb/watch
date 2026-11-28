@@ -16,7 +16,13 @@ def test_stub_provider_is_deterministic_and_marked(settings):
     assert r.model == "local-stub"
     assert "RCA_AI_PROVIDER=stub" in r.text  # clearly labelled
     assert "## Root cause" in r.text
-    assert "boom" in r.text  # source carried through
+    assert "Drafted from: assembly" in r.text  # the case it drafted from
+    assert set(rca_ai.split_sections(r.text)) == {key for key, _ in rca_ai.SECTIONS}
+
+
+def test_split_sections_keeps_known_headings_only():
+    text = "intro\n## Summary\nOne.\n## Unknown\nDropped.\n## Root cause\nTwo.\n## Impact\n"
+    assert rca_ai.split_sections(text) == {"summary": "One.", "root_cause": "Two."}
 
 
 def test_dispatch_to_bedrock_passes_shared_prompt(settings):

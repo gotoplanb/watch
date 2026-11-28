@@ -286,7 +286,8 @@ def _next_steps(case) -> list[str]:
             steps.append("mark_for_review if this needs an RCA")
         return steps
     if case.stage == "review":
-        return ["get_rca, then update_rca / curate_rca", "add_corrective_action", "update_rca state=final (T3)"]
+        return ["draft_rca, then apply_rca_drafts / edit_rca_section", "curate_rca, add_corrective_action",
+                "send_rca_to_t3", "T3: approve_rca_sections, then finalize_rca"]
     return []
 
 
@@ -520,9 +521,31 @@ def respond_to_engagement(id: str, action: str, body: str = "") -> dict:
     return {"engagement": operations_api.engagement_json(SmeEngagement.objects.get(pk=id))}
 
 
+def _rca_step(number, step) -> dict:
+    """Run one RCA review step (#79) as the calling user; answer with the RCA as it now stands."""
+    from . import rca, rca_ai
+    user = _user()
+    case = _get(number)
+    if case is None:
+        return {"error": f"no case {number!r}"}
+    try:
+        result = step(case, user)
+    except rca.RcaBlocked as exc:
+        return {"error": str(exc), "blocking": exc.blocking}
+    except rca_ai.DraftError as exc:
+        return {"error": f"AI draft failed: {exc}"}
+    except (PermissionError, ValueError) as exc:
+        return {"error": str(exc)}
+    out = rca.state(case)
+    out.pop("markdown")
+    return {**(result if isinstance(result, dict) else {}), "rca": out, "next": _next_steps(case)}
+
+
 @_tool
 def get_rca(number: str) -> dict:
-    """The case's RCA: its sections, curated events, corrective actions, and the markdown."""
+    """The case's RCA: each section with its review state (empty, ai_draft "check it", drafted,
+    changes_requested, approved), text, AI draft and comments; what blocks finalizing; the review
+    deadlines; curated evidence; corrective actions; and the markdown."""
     from . import operations_api
     _user()
     case = _get(number)
@@ -534,24 +557,101 @@ def get_rca(number: str) -> dict:
 
 
 @_tool
+def draft_rca(number: str) -> dict:
+    """Ask the AI to draft every RCA section that's still empty. Drafts wait as "check it" until
+    someone applies them (apply_rca_drafts). T2 or T3."""
+    from . import rca
+    return _rca_step(number, lambda c, u: {"drafted": rca.draft(c, user=u)})
+
+
+@_tool
+def apply_rca_drafts(number: str, sections: list[str] | str = "all") -> dict:
+    """Accept AI drafts as the sections' text: a list of section keys, or "all". Says what it
+    applied and what it skipped, and why."""
+    from . import rca
+    return _rca_step(number, lambda c, u: rca.apply(c, sections, user=u))
+
+
+@_tool
+def edit_rca_section(number: str, section: str, body: str) -> dict:
+    """Write one RCA section (summary, impact, timeline, root_cause, five_whys, contributing_factors,
+    detection_gaps, escalation_audit, defect_classification, corrective_actions). Editing an approved
+    section sends it back for T3 approval."""
+    from . import rca
+    return _rca_step(number, lambda c, u: rca.edit(c, section, user=u, body=body))
+
+
+@_tool
 def update_rca(number: str, summary: str = "", impact: str = "", root_cause: str = "",
-               contributing_factors: str = "", detection_gaps: str = "", state: str = "") -> dict:
-    """Write RCA sections; only the sections you pass change. state: draft | review | final
-    (final needs the incident resolved, a summary, a root cause and curated evidence)."""
-    from .models import RcaProjection
-    case = _get(number)
-    if case is None:
-        return {"error": f"no case {number!r}"}
-    current = RcaProjection.objects.filter(case=case).first()
-    payload = {key: getattr(current, key) if current else "" for key in
-               ("summary", "impact", "root_cause", "contributing_factors", "detection_gaps")}
-    payload["state"] = current.state if current else "draft"
-    for key, value in (("summary", summary), ("impact", impact), ("root_cause", root_cause),
-                       ("contributing_factors", contributing_factors), ("detection_gaps", detection_gaps),
-                       ("state", state)):
-        if value:
-            payload[key] = value
-    return _workspace(number, "rca", payload)
+               contributing_factors: str = "", detection_gaps: str = "") -> dict:
+    """Write several RCA sections at once; only the sections you pass change."""
+    from . import rca
+    given = {"summary": summary, "impact": impact, "root_cause": root_cause,
+             "contributing_factors": contributing_factors, "detection_gaps": detection_gaps}
+
+    def step(case, user):
+        for key, body in given.items():
+            if body:
+                rca.edit(case, key, user=user, body=body)
+    return _rca_step(number, step)
+
+
+@_tool
+def comment_rca_section(number: str, section: str, body: str) -> dict:
+    """Comment on an RCA section."""
+    from . import rca
+    return _rca_step(number, lambda c, u: rca.comment(c, section, user=u, body=body))
+
+
+@_tool
+def approve_rca_sections(number: str, sections: list[str] | str = "all") -> dict:
+    """T3 approves drafted sections: a list of keys, or "all" ("approve everything that's ready").
+    Says what it approved and what it skipped, and why."""
+    from . import rca
+    return _rca_step(number, lambda c, u: rca.approve(c, sections, user=u))
+
+
+@_tool
+def request_rca_changes(number: str, section: str, body: str) -> dict:
+    """T3 sends a section back with what needs to change."""
+    from . import rca
+    return _rca_step(number, lambda c, u: rca.request_changes(c, section, user=u, body=body))
+
+
+@_tool
+def send_rca_to_t3(number: str) -> dict:
+    """Mark the RCA ready for T3's review."""
+    from . import rca
+    return _rca_step(number, lambda c, u: rca.send_to_t3(c, user=u))
+
+
+@_tool
+def finalize_rca(number: str) -> dict:
+    """T3 makes the RCA final: every section approved and the incident resolved. Closes the case.
+    If something blocks it, the reply lists which sections."""
+    from . import rca
+    return _rca_step(number, lambda c, u: rca.finalize(c, user=u))
+
+
+@_tool
+def record_legal_clearance(number: str, note: str) -> dict:
+    """Record that legal cleared the partner version (T3 or an admin; the RCA must be final)."""
+    from . import rca
+    return _rca_step(number, lambda c, u: rca.clear_legal(c, user=u, note=note))
+
+
+@_tool
+def export_rca(number: str, version: str = "internal") -> dict:
+    """The RCA as a PDF, base64-encoded: internal (everything) or external (the partner version:
+    plain language, no names, escalation audit or five whys; needs final + legal clearance). Recorded
+    in the case history."""
+    import base64
+
+    from . import rca
+    def step(case, user):
+        filename, pdf = rca.export(case, version, user=user)
+        return {"filename": filename, "pdf_base64": base64.b64encode(pdf).decode()}
+    return _rca_step(number, step)
 
 
 @_tool
@@ -619,6 +719,11 @@ LIFECYCLE_TOOLS = {
     },
     "case": {"create": "open_case", "ack": "acknowledge", "escalate": "escalate", "resolve": "resolve",
              "review": "mark_for_review", "rca": "get_rca", "communications": "list_communications",
+             "rca_section": "edit_rca_section", "rca_comment": "comment_rca_section",
+             "rca_request_changes": "request_rca_changes", "rca_draft": "draft_rca",
+             "rca_apply": "apply_rca_drafts", "rca_approve": "approve_rca_sections", "rca_send": "send_rca_to_t3",
+             "rca_finalize": "finalize_rca", "rca_legal_clearance": "record_legal_clearance",
+             "rca_export": "export_rca",
              "history": "get_case", "retrieve": "get_case", "list": "list_cases",
              "engagements": "get_case", "remediations": "get_rca",
              "actions": "the workspace tools above"},

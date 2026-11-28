@@ -119,7 +119,7 @@ def test_invalid_scenario_cannot_partially_import(example_file, case):
 
 def test_database_failure_rolls_back_entire_collection(example_file):
     path, _ = example_file
-    with patch.object(RcaProjection.objects, "create", side_effect=RuntimeError("database failure")):
+    with patch.object(RcaProjection.objects, "get_or_create", side_effect=RuntimeError("database failure")):
         with pytest.raises(RuntimeError, match="database failure"):
             _run(path)
     assert not incidents().exists()
