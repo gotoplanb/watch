@@ -33,7 +33,7 @@ async function signal(page: Page, fields: Record<string, unknown>) {
     data: { title: "Synthetic browser signal", source: "monitor", signal: "Synthetic evidence-driven concern.", payload: { fixture: true }, source_event_id: `browser-${Date.now()}`, ...fields },
   });
   expect(result.status()).toBe(201);
-  return (await result.json()).assessments;
+  return (await result.json()).cases;
 }
 
 async function checkLayout(page: Page, name: string) {
