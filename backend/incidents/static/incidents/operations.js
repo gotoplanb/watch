@@ -11,14 +11,18 @@
   document.addEventListener('input', event => { if (event.target.closest('[data-preserve-input]')) dirty = true; });
   function notify(text) {
     let box = document.querySelector('[data-live-notice]');
-    if (!box) { box = document.createElement('div'); box.dataset.liveNotice = ''; box.className = 'watch-live-notice'; box.setAttribute('role', 'status'); document.body.append(box); }
+    if (!box) { box = document.createElement('div'); box.dataset.liveNotice = ''; box.className = 'fixed bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)] rounded-lg border border-accent/50 bg-panel px-4 py-3 text-sm text-ink shadow-xl'; box.setAttribute('role', 'status'); document.body.append(box); }
     box.textContent = text + ' ';
-    const button = document.createElement('button'); button.textContent = 'Refresh'; button.className = 'underline'; button.onclick = () => location.reload(); box.append(button);
+    const button = document.createElement('button'); button.textContent = 'Refresh'; button.className = 'ml-2 text-accent underline'; button.onclick = () => location.reload(); box.append(button);
   }
   function clocks() {
     document.querySelectorAll('[data-countdown]').forEach(node => {
       const seconds = Math.ceil((Date.parse(node.dataset.countdown) - Date.now()) / 1000);
-      node.textContent = seconds > 0 ? `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}` : 'Deadline elapsed';
+      const pad = n => n.toString().padStart(2, '0'); const h = Math.floor(seconds / 3600);
+      let text = 'Deadline elapsed';
+      if (seconds > 0 && h) text = `${h}:${pad(Math.floor(seconds % 3600 / 60))}:${pad(seconds % 60)}`;
+      else if (seconds > 0) text = `${pad(Math.floor(seconds / 60))}:${pad(seconds % 60)}`;
+      node.textContent = text;
     });
   }
   clocks(); setInterval(clocks, 1000);
@@ -54,13 +58,13 @@
     const previews = noteForm.querySelector('[data-photo-previews]');
     previews.replaceChildren();
     photos.forEach((file, index) => {
-      const figure = document.createElement('figure');
+      const figure = document.createElement('figure'); figure.className = 'grid grid-cols-[4rem_minmax(0,9rem)] items-center gap-x-2.5 rounded-md border border-line p-2';
       const img = document.createElement('img');
       const url = URL.createObjectURL(file); previewUrls.push(url);
-      img.src = url; img.alt = `Pending photo: ${file.name}`; img.className = 'note-photo-preview';
-      const caption = document.createElement('figcaption'); caption.textContent = file.name;
+      img.src = url; img.alt = `Pending photo: ${file.name}`; img.className = 'row-span-2 h-12 w-16 rounded bg-raised object-contain';
+      const caption = document.createElement('figcaption'); caption.className = 'break-all text-xs text-muted'; caption.textContent = file.name;
       const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Remove';
-      remove.className = 'watch-link'; remove.setAttribute('aria-label', `Remove ${file.name}`);
+      remove.className = 'justify-self-start text-xs text-accent hover:underline'; remove.setAttribute('aria-label', `Remove ${file.name}`);
       remove.onclick = () => { photos.splice(index, 1); dirty = true; showPhotos(); };
       figure.append(img, caption, remove); previews.append(figure);
     });
@@ -82,10 +86,10 @@
   }
   photoInput?.addEventListener('change', () => stagePhotos(photoInput.files));
   if (noteForm) {
-    noteForm.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); noteForm.classList.add('note-dragover'); } });
-    noteForm.addEventListener('dragleave', event => { if (!noteForm.contains(event.relatedTarget)) noteForm.classList.remove('note-dragover'); });
+    noteForm.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) { event.preventDefault(); noteForm.classList.add('outline-dashed', 'outline-2', 'outline-offset-4', 'outline-accent'); } });
+    noteForm.addEventListener('dragleave', event => { if (!noteForm.contains(event.relatedTarget)) noteForm.classList.remove('outline-dashed', 'outline-2', 'outline-offset-4', 'outline-accent'); });
     noteForm.addEventListener('drop', event => {
-      noteForm.classList.remove('note-dragover');
+      noteForm.classList.remove('outline-dashed', 'outline-2', 'outline-offset-4', 'outline-accent');
       if (event.dataTransfer?.files.length) { event.preventDefault(); stagePhotos(event.dataTransfer.files); }
     });
   }

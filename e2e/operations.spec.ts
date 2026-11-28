@@ -105,7 +105,7 @@ test("investigation supports real telemetry, reviewed communications, SME handof
   await page.getByText("Escalate tier", { exact: true }).click();
   await page.getByLabel("Why is higher-tier authority needed?").fill("Tier 2 investigation needed.");
   await page.getByRole("button", { name: "Confirm escalation", exact: true }).click();
-  await expect(page.getByText("Incident · T2", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("case-tier")).toHaveText("T2");
 
   await page.goto(url + "?compose=query");
   await page.locator("#query-rule").selectOption({ label: "Watchtower · Prometheus scrape availability" });
@@ -217,7 +217,7 @@ test("top composer posts dashboard notes and chosen/pasted photos together", { t
   const url = `${BASE}/ui/assessments/${assessment.id}/`;
   await page.goto(url);
   const composer = page.locator("#composer");
-  expect(await composer.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('.case-tabs')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  expect(await composer.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('nav[aria-label="Case views"]')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   const input = page.getByLabel("Add to the history", { exact: true });
   for (const viewport of [{width:1280,height:800}, {width:390,height:844}]) {
     await page.setViewportSize(viewport);

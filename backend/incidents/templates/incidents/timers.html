@@ -1,32 +1,32 @@
 {% extends "base.html" %}
 {% block title %}Timers · Watch{% endblock %}
 {% block content %}
-<h1 class="text-xl font-semibold text-slate-100 mb-2">Timers</h1>
-<p class="text-sm text-slate-300 mb-1 max-w-3xl">Every deadline Watch keeps, by case stage, with its value in highway and race mode. A change applies the next time that timer starts; running deadlines keep their value.</p>
-<p class="text-sm text-slate-300 mb-6">Now in <span class="font-semibold text-slate-100">{{ mode }}</span> mode.{% if not can_edit %} Only an admin can change timers.{% endif %}</p>
+<h1 class="text-xl font-semibold text-ink mb-2">Timers</h1>
+<p class="text-sm text-muted mb-1 max-w-3xl">Every deadline Watch keeps, by case stage, with its value in highway and race mode. A change applies the next time that timer starts; running deadlines keep their value.</p>
+<p class="text-sm text-muted mb-6">Now in <span class="font-semibold text-ink">{{ mode }}</span> mode.{% if not can_edit %} Only an admin can change timers.{% endif %}</p>
 {% for stage, rows in stages %}
 <section class="mb-8" aria-labelledby="stage-{{ stage }}">
-  <h2 id="stage-{{ stage }}" class="text-sm font-semibold uppercase tracking-wide text-slate-300 mb-3">{{ stage|capfirst }}</h2>
+  <h2 id="stage-{{ stage }}" class="text-sm font-semibold uppercase tracking-wide text-muted mb-3">{{ stage|capfirst }}</h2>
   <ul class="space-y-3">
     {% for t in rows %}
-    <li class="bg-slate-900 border border-slate-800 rounded p-4">
+    <li class="bg-panel border border-line rounded p-4">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 class="text-base text-slate-100">{{ t.label }}</h3>
-        <p class="text-sm text-slate-300">Highway <span class="font-mono text-slate-100">{{ t.highway }}</span> · Race <span class="font-mono text-amber-300">{{ t.race }}</span></p>
+        <h3 class="text-base text-ink">{{ t.label }}</h3>
+        <p class="text-sm text-muted">Highway <span class="font-mono text-ink">{{ t.highway }}</span> · Race <span class="font-mono text-status-ack">{{ t.race }}</span></p>
       </div>
-      <p class="text-sm text-slate-300 mt-1">When it runs out: {{ t.fires }}</p>
-      {% if t.policy_override %}<p class="text-xs text-slate-400 mt-1">A policy can override the highway value for its scope; race mode still applies the shorter value.</p>{% endif %}
-      {% if t.updated_by %}<p class="text-xs text-slate-400 mt-1">Last changed by {{ t.updated_by }}, {{ t.updated_at|slice:":16" }}.</p>{% endif %}
+      <p class="text-sm text-muted mt-1">When it runs out: {{ t.fires }}</p>
+      {% if t.policy_override %}<p class="text-xs text-muted mt-1">A policy can override the highway value for its scope; race mode still applies the shorter value.</p>{% endif %}
+      {% if t.updated_by %}<p class="text-xs text-muted mt-1">Last changed by {{ t.updated_by }}, {{ t.updated_at|slice:":16" }}.</p>{% endif %}
       {% if can_edit %}
-      <form method="post" action="{% url 'ui:timers' %}" class="mt-3 grid gap-3 sm:grid-cols-[auto_auto_1fr_auto] items-end">
+      <form method="post" action="{% url 'ui:timers' %}" class="mt-3 grid gap-3 inner:grid-cols-[auto_auto_1fr_auto] items-end">
         {% csrf_token %}<input type="hidden" name="key" value="{{ t.key }}">
-        <label class="flex flex-col gap-1 text-sm text-slate-300">Highway (minutes)
-          <input name="highway_minutes" inputmode="decimal" value="{{ t.highway_minutes }}" required class="w-28 border border-slate-700 rounded px-2 py-1 bg-slate-800 text-base md:text-sm text-slate-100"></label>
-        <label class="flex flex-col gap-1 text-sm text-slate-300">Race (minutes)
-          <input name="race_minutes" inputmode="decimal" value="{{ t.race_minutes }}" required class="w-28 border border-slate-700 rounded px-2 py-1 bg-slate-800 text-base md:text-sm text-slate-100"></label>
-        <label class="flex flex-col gap-1 text-sm text-slate-300">Why
-          <input name="reason" required class="border border-slate-700 rounded px-2 py-1 bg-slate-800 text-base md:text-sm text-slate-100"></label>
-        <button class="px-3 py-2 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-sm">Save</button>
+        <label class="flex flex-col gap-1 text-sm text-muted">Highway (minutes)
+          <input name="highway_minutes" inputmode="decimal" value="{{ t.highway_minutes }}" required class="w-28 border border-line rounded px-2 py-1 bg-raised text-base inner:text-sm text-ink"></label>
+        <label class="flex flex-col gap-1 text-sm text-muted">Race (minutes)
+          <input name="race_minutes" inputmode="decimal" value="{{ t.race_minutes }}" required class="w-28 border border-line rounded px-2 py-1 bg-raised text-base inner:text-sm text-ink"></label>
+        <label class="flex flex-col gap-1 text-sm text-muted">Why
+          <input name="reason" required class="border border-line rounded px-2 py-1 bg-raised text-base inner:text-sm text-ink"></label>
+        <button class="px-3 py-2 rounded bg-accent hover:bg-accent/90 text-accent-ink text-sm">Save</button>
       </form>
       {% endif %}
     </li>
@@ -36,9 +36,9 @@
 {% endfor %}
 {% if changes %}
 <section aria-labelledby="changes">
-  <h2 id="changes" class="text-sm font-semibold uppercase tracking-wide text-slate-300 mb-3">Recent changes</h2>
-  <ul class="space-y-2 text-sm text-slate-300">
-    {% for c in changes %}<li><span class="text-slate-100">{{ c.timer_id }}</span>: {{ c.old_highway }}s / {{ c.old_race }}s → {{ c.new_highway }}s / {{ c.new_race }}s by {{ c.changed_by.username|default:"unknown" }} · {{ c.reason }}</li>{% endfor %}
+  <h2 id="changes" class="text-sm font-semibold uppercase tracking-wide text-muted mb-3">Recent changes</h2>
+  <ul class="space-y-2 text-sm text-muted">
+    {% for c in changes %}<li><span class="text-ink">{{ c.timer_id }}</span>: {{ c.old_highway }}s / {{ c.old_race }}s → {{ c.new_highway }}s / {{ c.new_race }}s by {{ c.changed_by.username|default:"unknown" }} · {{ c.reason }}</li>{% endfor %}
   </ul>
 </section>
 {% endif %}

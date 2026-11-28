@@ -53,8 +53,10 @@ PERMISSIONS_POLICY = _env(
 CONTENT_SECURITY_POLICY = _env(
     "CONTENT_SECURITY_POLICY",
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-eval' https://cdn.tailwindcss.com https://unpkg.com; "
-    "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; "
+    # #75: the theme is compiled CSS and every script is vendored, so nothing loads from a CDN.
+    # 'unsafe-eval' stays for Alpine's attribute expressions; 'unsafe-inline' styles for [x-cloak].
+    "script-src 'self' 'unsafe-eval'; "
+    "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; "
     "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
 )
@@ -92,12 +94,14 @@ TEMPLATES = [
         "DIRS": [],
         "APP_DIRS": True,
         "OPTIONS": {
+            "builtins": ["incidents.templatetags.watch_ui"],
             "context_processors": [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "incidents.session_tagging.session_id",  # session correlation id in /ui/ (ADR-022)
                 "incidents.mode_context.operating_mode",  # the race band on every page (ADR-053)
+                "incidents.ui.recipes",  # {{ ui.btn }} … the /ui/ class recipes (#75)
             ],
         },
     },

@@ -5,6 +5,7 @@ from django import forms
 from django.contrib.auth.models import User
 
 from .assessment_forms import INPUT, StyledForm
+from .ui import CHECK
 from .communications import validate_recipients
 from .models import CaseEvent, AssessmentPolicy, CuratedEvent, DiagnosticRule, ServiceDependency, SubjectArea
 
@@ -82,7 +83,7 @@ class StyledModelForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for name, field in self.fields.items():
-            css = "h-4 w-4" if isinstance(field.widget, forms.CheckboxInput) else INPUT
+            css = CHECK if isinstance(field.widget, forms.CheckboxInput) else INPUT
             field.widget.attrs.update({"class": css, "id": f"{self.prefix or 'config'}-{name}"})
 
 

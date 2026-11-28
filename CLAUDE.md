@@ -80,7 +80,7 @@ boundary is AWS — see ADR-004).
 ## Repo layout
 ```
 backend/        Django + DRF, system of record (incidents app). DRF API under /api/;
-                server-rendered HTMX/Alpine/Tailwind working surface under /ui/
+                server-rendered HTMX/Alpine/Tailwind (Instrument theme, ADR-072: `make css`) working surface under /ui/
                 (ui_views.py + templates/, ADR-011) — reuses services + permissions.
 escalation/     Step Functions ASL + Python decision Lambda stubs; test/MockConfigFile.json
 infra/          pointer only — cloud IaC lives in gotoplanb/platform (Terragrunt for

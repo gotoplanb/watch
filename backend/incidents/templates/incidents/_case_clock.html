@@ -1,0 +1,27 @@
+{% comment %}The one number that matters at each stage (#75): the assessment SLA, the tier limit, or the review deadline. Race mode turns it race amber.{% endcomment %}
+{% if case.stage == 'incident' and case.sla_deadline_at %}
+<div>
+  <p class="text-xs font-semibold uppercase tracking-wider {{ case.current_tier|tone_text }}">{{ case.current_tier }} · {% if case.acknowledged_at %}acknowledged{% else %}<span class="text-status-ack">not acknowledged</span>{% endif %}</p>
+  <div class="mt-1 flex items-end gap-3">
+    <p class="font-mono text-4xl font-semibold leading-none text-ink race:text-race-strong" data-countdown="{{ case.sla_deadline_at|date:'c' }}">{{ case.sla_deadline_at|date:'H:i' }}</p>
+    <p class="pb-0.5 text-xs leading-tight text-muted">{% if case.current_tier == 'T3' %}left in the<br>T3 limit{% else %}left before it<br>escalates{% endif %}</p>
+  </div>
+  <p class="mt-2 text-xs text-muted">Deadline {{ case.sla_deadline_at|date:'H:i:s T' }}<span class="hidden race:inline"> · race limits</span> · ack doesn't stop the clock</p>
+</div>
+{% elif case.stage == 'assessing' and case.assessment_due_at %}
+<div>
+  <p class="text-xs font-semibold uppercase tracking-wider text-status-monitoring">Assessment SLA</p>
+  {% if case.assessment_escalated_at %}<p class="mt-1 text-sm text-ink">Ran out {{ case.assessment_escalated_at|date:'H:i T' }}; T2 was paged.</p>
+  {% else %}<div class="mt-1 flex items-end gap-3"><p class="font-mono text-4xl font-semibold leading-none text-ink race:text-race-strong" data-countdown="{{ case.assessment_due_at|date:'c' }}">{{ case.assessment_due_at|date:'H:i' }}</p><p class="pb-0.5 text-xs leading-tight text-muted">then the T2<br>on call is paged</p></div>{% endif %}
+</div>
+{% elif case.stage == 'review' %}
+<div>
+  <p class="text-xs font-semibold uppercase tracking-wider text-status-review">Review</p>
+  <p class="mt-1 text-sm text-ink">Resolved {{ case.resolved_at|date:'M j, H:i T' }}. The RCA is next: T2 drafts, T3 approves and finalizes.</p>
+</div>
+{% elif case.stage == 'closed' %}
+<div>
+  <p class="text-xs font-semibold uppercase tracking-wider text-status-noissue">Closed</p>
+  <p class="mt-1 text-sm text-ink">{% if case.resolved_at %}Resolved {{ case.resolved_at|date:'M j, H:i T' }}.{% else %}Closed without an incident.{% endif %}</p>
+</div>
+{% endif %}

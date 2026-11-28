@@ -1,0 +1,14 @@
+{% comment %}One case, one header at every stage (#75, ADR-069): number, stage track, stage/tier/severity pills, title.{% endcomment %}
+<header class="space-y-2">
+  <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+    <a class="{{ ui.link }}" href="{% url 'ui:assessment_inbox' %}">‹ Cases</a>
+    <span class="font-mono text-muted">{{ case.number }}</span>
+    <span class="hidden inner:block">{% stage_track case.stage case.needs_review %}</span>
+    <span class="ml-auto flex flex-wrap items-center gap-1.5">
+      {% if case.stage == 'assessing' %}{% pill case.assessment_status case.get_assessment_status_display dot=True %}{% else %}{% pill case.stage case.get_stage_display dot=True %}{% endif %}
+      {% if case.promoted_at %}<span data-testid="case-tier">{% pill case.current_tier %}</span>{% if case.severity %}{% pill case.severity %}{% endif %}{% endif %}
+    </span>
+  </div>
+  <h1 class="{{ ui.h1 }} break-words">{{ case.title }}</h1>
+  <p class="break-words text-sm text-muted">{{ case.customer|default:'Customer not yet identified' }}{% if case.service %} · {{ case.service }}{% endif %}{% if case.supplier %} · {{ case.supplier }}{% endif %}</p>
+</header>

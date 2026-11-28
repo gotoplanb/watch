@@ -188,7 +188,7 @@ def test_workspace_shows_the_screenshot_as_evidence(square, monkeypatch):
     client = Client()
     client.force_login(viewer)
     page = client.get(f"/ui/assessments/{rows[0].pk}/?tab=evidence").content.decode()
-    assert "watch-evidence-image" in page
+    assert "data-evidence-image" in page
     assert "Screenshot of" in page
     assert 'href="https://status.square.example/incidents/abc"' in page  # the body's URL is linked
 

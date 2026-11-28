@@ -1516,3 +1516,31 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - Names in free text aren't scrubbed from the partner PDF. Writers keep the external sections plain, and legal clearance is the check.
 - The PDF is deliberately plain. #75 can restyle it.
 
+## ADR-072 — The /ui/ theme: Instrument tokens, compiled by the Tailwind standalone CLI
+**Status:** Accepted (2026-11-28, Dave). Resolves the build part of #75. Builds on ADR-039 (Tailwind utilities, no hand-written CSS) and ADR-011 (the server-rendered /ui/). Replaces the Tailwind browser runtime and `operations.css`.
+
+**Context.** The /ui/ grew page by page: Tailwind's browser runtime plus a hand-written stylesheet of `watch-*` classes, with slate/indigo colors chosen per page. #75 asked for a holistic theme before more end-to-end tests, designed foldable-first for the iPhone Duo. The design session produced Direction A, "Instrument" (`docs/design/mockups/instrument/`). Dave chose it with the Tailwind standalone CLI (no Node) and no dense variant.
+
+**Decision.**
+1. **Tokens, not colors.** `backend/theme/tailwind.config.js` is the Instrument config. It sets surface/panel/raised/line/ink/muted/accent, `status-*`, `tier-*`, `sev-*`, `actor-*` and `race-*` as CSS variables, so one class list renders dark or light (`<html data-theme>`). Each meaning has one token. Race mode is a `race:` variant keyed off `<html data-mode>`, not a theme.
+2. **Breakpoints.** The screens are `inner:` (640px, the unfolded Duo) and `desk:` (1024px). The same widths are available as container queries, and the case page lays out by its container (`@container`), not the device.
+3. **Build.**
+   - `make css` runs `scripts/tailwind.sh`, which downloads the pinned v3.4.17 binary for the platform into `.bin/`, verifies its release checksum, and compiles `backend/incidents/static/incidents/watch.css`.
+   - The compiled file is committed, so dev, CI and images need no binary.
+   - `make css-check` and the pre-commit hook fail when the templates and the compiled CSS disagree.
+4. **No CDN.** The CSP is now `script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'`. `unsafe-eval` stays for Alpine; `unsafe-inline` styles stay for the one `[x-cloak]` rule. The theme bootstrap is a static file (`theme.js`), not an inline script.
+5. **Recipes, so pages agree.** `incidents/ui.py` holds one class string per kind of element (button, secondary button, input, card, table, tab, pill…), exposed to templates as `{{ ui.<name> }}` and applied to form widgets by `|styled`. The `watch_ui` builtin tags draw pills (`{% pill value %}`), the stage track and actor colors from one map. The CLI scans these `.py` files, so their classes compile.
+6. **The case page** is one layout for every stage:
+   - It has a header with the stage track and pills, and one clock per stage (the assessment SLA, the tier limit, the review state).
+   - Narrow (the folded Duo) is clock, history, then composer, with a sticky two-thumb bar (Acknowledge / Escalate).
+   - From ~38rem (the unfolded Duo) it's two panes: history and composer on the left, the case panel (clock, actions, communications, assessment, decisions) on the right.
+   - History lines are colored by actor: human, AI (✦) or system.
+7. **Light and dark.** The system preference is the default, and the header's ◐ switch saves the viewer's choice in the browser.
+
+**Consequences.**
+- Every page uses the same vocabulary. A new page uses `{{ ui.* }}` and the tokens, never a palette color (`slate-400`, `emerald-300`…).
+- Tests assert on ids, roles and `data-*` hooks, not on class names.
+- **Not yet done:**
+  - Direct-intake cases (opened straight at the incident stage) still render through the older incident page, now restyled with the tokens. Moving them onto the shared case page is a follow-up.
+  - The DRF login page and the React status page (`frontend/`, which still loads Tailwind from a CDN) are outside this theme.
+

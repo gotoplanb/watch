@@ -1,15 +1,14 @@
 from django import forms
 
 from .models import AssessmentConfidence, AssessmentVerdict
-
-INPUT = "w-full bg-slate-950 border border-slate-600 rounded-lg px-3 py-2 text-base text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+from .ui import CHECK, INPUT  # the theme recipes (#75)
 
 
 class StyledForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for name, field in self.fields.items():
-            css = "h-4 w-4 rounded border-slate-500 text-indigo-500" if isinstance(field.widget, forms.CheckboxInput) else INPUT
+            css = CHECK if isinstance(field.widget, forms.CheckboxInput) else INPUT
             field.widget.attrs.update({"class": css, "id": f"{self.prefix or 'form'}-{name}"})
 
 

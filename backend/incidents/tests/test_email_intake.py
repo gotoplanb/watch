@@ -96,7 +96,7 @@ def test_attachments_kept_or_skipped_with_reasons():
     client = Client()
     client.force_login(viewer)
     page = client.get(f"/ui/assessments/{row.pk}/").content.decode()
-    assert page.count("watch-evidence-image") == 1
+    assert page.count("data-evidence-image") == 1
     assert "Download report.pdf" in page
     attachment = EvidenceAttachment.objects.filter(filename="screen.png").get()
     assert attachment.uploaded_by.username == email_intake.INTAKE_USERNAME

@@ -17,14 +17,14 @@ from django.utils import timezone
 # The hermit weather ladder, worst first, with the synonyms real tooling posts folded in. The ladder
 # is what makes the list useful: the worst thing floats to the top, where the eye already is.
 _LADDER = [
-    ("storm", 0, "bg-red-500", {"storm", "critical", "crit", "red", "down", "error", "fail", "page"}),
-    ("squall", 1, "bg-orange-500", {"squall", "major", "severe"}),
-    ("unsettled", 2, "bg-amber-400", {"unsettled", "degraded", "warning", "warn", "amber",
+    ("storm", 0, "bg-sev-p1", {"storm", "critical", "crit", "red", "down", "error", "fail", "page"}),
+    ("squall", 1, "bg-sev-p2", {"squall", "major", "severe"}),
+    ("unsettled", 2, "bg-status-ack", {"unsettled", "degraded", "warning", "warn", "amber",
                                       "yellow", "elevated", "minor"}),
-    ("calm", 3, "bg-sky-500", {"calm", "ok", "up", "pass", "nominal", "blue"}),
-    ("serene", 4, "bg-emerald-500", {"serene", "green", "healthy", "good", "operational"}),
+    ("calm", 3, "bg-status-monitoring", {"calm", "ok", "up", "pass", "nominal", "blue"}),
+    ("serene", 4, "bg-status-resolved", {"serene", "green", "healthy", "good", "operational"}),
 ]
-_UNKNOWN = ("unknown", 9, "bg-slate-500")
+_UNKNOWN = ("unknown", 9, "bg-status-noissue")
 _STATE_KEYS = ("state", "status", "severity", "worst_state", "health", "level", "condition")
 
 # No update in an hour means the tooling stopped reporting — which is itself a status, and the one

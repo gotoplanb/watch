@@ -14,10 +14,9 @@ class SecurityHeadersTests(TestCase):
         self.assertIn("frame-ancestors 'none'", resp["Content-Security-Policy"])
         self.assertIn("camera=()", resp["Permissions-Policy"])
 
-    def test_csp_allows_ui_cdns(self):
-        # The /ui depends on Tailwind Play + Alpine/HTMX (unpkg) — the CSP must permit them
-        # (and unsafe-eval) or the UI breaks.
+    def test_csp_is_self_only(self):
+        # #75: compiled CSS and vendored scripts, so no CDN is allowed; Alpine still needs unsafe-eval.
         csp = self.client.get("/")["Content-Security-Policy"]
-        self.assertIn("https://cdn.tailwindcss.com", csp)
-        self.assertIn("https://unpkg.com", csp)
-        self.assertIn("'unsafe-eval'", csp)
+        self.assertNotIn("cdn.tailwindcss.com", csp)
+        self.assertNotIn("unpkg.com", csp)
+        self.assertIn("script-src 'self' 'unsafe-eval';", csp)

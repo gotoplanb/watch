@@ -10,7 +10,7 @@ PY := python3.12
 VENV := backend/.venv
 PYTEST := $(VENV)/bin/pytest
 
-.PHONY: help duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations operations migrate-dev smoke cli-keys cli-install cli-test \
+.PHONY: help css css-watch css-check duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations operations migrate-dev smoke cli-keys cli-install cli-test \
         coverage sonar-scan sonar-scan-only install-hooks integration clean \
         tunnel-domain tunnel-up tunnel-down tunnel-status
 
@@ -68,6 +68,16 @@ status-page: ## Serve the build-less React status page on :5173 (API on :8010)
 	cd frontend && python3 -m http.server 5173
 
 # One-command working loop (no image build): infra in Docker, app on the host.
+css: ## Compile the /ui/ theme (Tailwind standalone CLI, pinned + checksummed; no Node) -> watch.css
+	scripts/tailwind.sh
+
+css-watch: ## Recompile the /ui/ theme on every template change
+	scripts/tailwind.sh --watch
+
+css-check: ## Fail if the committed watch.css is stale (templates changed without make css)
+	@scripts/tailwind.sh -o $(CURDIR)/.bin/watch-check.css >/dev/null 2>&1
+	@cmp -s .bin/watch-check.css backend/incidents/static/incidents/watch.css && echo "watch.css is fresh" || { echo "watch.css is stale: run make css" >&2; exit 1; }
+
 dev: venv infra ## PRIMARY local loop — infra in Docker + backend on host (:8010): migrate+seed+runserver
 	@echo "Waiting for Postgres on :5433..."
 	@for i in $$(seq 1 30); do nc -z localhost 5433 && break; sleep 1; done

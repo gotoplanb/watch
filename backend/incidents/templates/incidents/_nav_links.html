@@ -1,18 +1,21 @@
 {% with p=request.path %}
-<nav class="watch-nav" aria-label="Primary">
-<a href="{% url 'ui:assessment_inbox' %}" {% if '/ui/assessments' in p or '/ui/communications' in p %}aria-current="page"{% endif %}>Assessments</a>
-<a href="{% url 'ui:incident_list' %}" {% if '/ui/incidents' in p %}aria-current="page"{% endif %}>Incidents</a>
-<a href="{% url 'ui:reports' %}" {% if '/ui/reports' in p %}aria-current="page"{% endif %}>Reports</a>
+<nav class="space-y-0.5" aria-label="Primary">
+<a class="{{ ui.nav }}" href="{% url 'ui:assessment_inbox' %}" {% if '/ui/assessments' in p or '/ui/communications' in p %}aria-current="page"{% endif %}>Cases</a>
+<a class="{{ ui.nav }}" href="{% url 'ui:incident_list' %}" {% if '/ui/incidents' in p %}aria-current="page"{% endif %}>Incidents</a>
+<a class="{{ ui.nav }}" href="{% url 'ui:reports' %}" {% if '/ui/reports' in p %}aria-current="page"{% endif %}>Reports</a>
+<a class="{{ ui.nav }}" href="{% url 'ui:mode' %}" {% if '/ui/mode' in p %}aria-current="page"{% endif %}>Operating mode <span class="race:inline hidden text-race-strong" aria-hidden="true">⚑</span></a>
 </nav>
-<details class="watch-tools"><summary>Tools &amp; configuration</summary>
-<a href="{% url 'ui:operations_configuration' %}">Automation &amp; dependencies</a>
-<a href="{% url 'ui:local_outbox' %}">Local outbox</a>
-<a href="{% url 'ui:schedule' %}">On-call schedule</a>
-<a href="{% url 'ui:timers' %}">Timers</a>
-<a href="{% url 'ui:mode' %}">Operating mode</a>
-<a href="{% url 'ui:checks' %}">Session checks</a>
-<a href="{% url 'ui:problems' %}">Problems</a>
-<a href="{% url 'ui:webhooks' %}">Webhooks</a>
-<a href="{% url 'ui:environments' %}">Environments</a>
+<details class="group mt-4" {% if '/ui/configuration' in p or '/ui/outbox' in p or '/ui/schedule' in p or '/ui/timers' in p or '/ui/checks' in p or '/ui/problems' in p or '/ui/webhooks' in p or '/ui/environments' in p %}open{% endif %}>
+<summary class="cursor-pointer list-none rounded-md px-3 py-2 text-xs font-semibold uppercase tracking-wider text-muted hover:text-ink"><span class="inline-block transition group-open:rotate-90" aria-hidden="true">›</span> Tools &amp; configuration</summary>
+<div class="space-y-0.5">
+<a class="{{ ui.nav }}" href="{% url 'ui:operations_configuration' %}" {% if '/ui/configuration' in p %}aria-current="page"{% endif %}>Automation &amp; dependencies</a>
+<a class="{{ ui.nav }}" href="{% url 'ui:local_outbox' %}" {% if '/ui/outbox' in p %}aria-current="page"{% endif %}>Local outbox</a>
+<a class="{{ ui.nav }}" href="{% url 'ui:schedule' %}" {% if '/ui/schedule' in p %}aria-current="page"{% endif %}>On-call schedule</a>
+<a class="{{ ui.nav }}" href="{% url 'ui:timers' %}" {% if '/ui/timers' in p %}aria-current="page"{% endif %}>Timers</a>
+<a class="{{ ui.nav }}" href="{% url 'ui:checks' %}" {% if '/ui/checks' in p %}aria-current="page"{% endif %}>Session checks</a>
+<a class="{{ ui.nav }}" href="{% url 'ui:problems' %}" {% if '/ui/problems' in p %}aria-current="page"{% endif %}>Problems</a>
+<a class="{{ ui.nav }}" href="{% url 'ui:webhooks' %}" {% if '/ui/webhooks' in p %}aria-current="page"{% endif %}>Webhooks</a>
+<a class="{{ ui.nav }}" href="{% url 'ui:environments' %}" {% if '/ui/environments' in p %}aria-current="page"{% endif %}>Environments</a>
+</div>
 </details>
 {% endwith %}

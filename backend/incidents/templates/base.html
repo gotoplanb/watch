@@ -1,43 +1,53 @@
-{% load static %}
-<!doctype html>
-<html lang="en">
+{% load static %}<!doctype html>
+<html lang="en" data-theme="dark" data-mode="{{ operating.mode|default:'highway' }}">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}Watch{% endblock %}</title>
+  <script src="{% static 'incidents/theme.js' %}"></script>
+  <link rel="stylesheet" href="{% static 'incidents/watch.css' %}">
   <script src="{% static 'vendor/htmx-2.0.3.min.js' %}"></script>
   <script defer src="{% static 'vendor/alpine-3.14.9.min.js' %}"></script>
-  <script src="{% static 'vendor/tailwind-3.4.17.js' %}"></script>
-  <link rel="stylesheet" href="{% static 'incidents/operations.css' %}">
   <script defer src="{% static 'incidents/operations.js' %}"></script>
   <style>[x-cloak]{display:none!important}</style>
 </head>
-<body class="[color-scheme:dark]" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+<body class="min-h-dvh bg-surface font-sans text-ink antialiased" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
       hx-on::after-swap="if (window.Alpine && event.detail.target) Alpine.initTree(event.detail.target)">
-  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">Skip to content</a>
-  <aside class="watch-sidebar" aria-label="Workspace navigation">
-    <a class="watch-brand" href="{% url 'ui:assessment_inbox' %}"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m3 8 7 16 6-16 6 16 7-16" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>WATCH</a>
-    <p class="watch-section-label px-3">Operations workspace</p>
-    {% include 'incidents/_nav_links.html' %}
-    <div class="watch-sidebar-footer"><p>● Local delivery outbox</p><p class="mt-2">Evidence → decision → response</p></div>
-  </aside>
-  <header class="watch-topbar" x-data="{ open: false }" @keydown.escape.window="open = false">
-    <div class="flex items-center gap-3">
-      <button class="watch-mobile-nav text-slate-200" type="button" @click="open = !open" :aria-expanded="open.toString()" aria-controls="mobile-nav" aria-label="Toggle navigation">☰</button>
-      {% if assessment and can_participate %}<a href="#composer" class="watch-compose-shortcut" data-focus-composer>Add to history</a>{% else %}<span class="text-sm text-slate-300 hide-mobile">Service operations</span>{% endif %}<span class="watch-mode">Local workspace</span>
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-accent focus:px-3 focus:py-2 focus:text-accent-ink">Skip to content</a>
+  <div class="desk:flex">
+    <aside class="hidden desk:sticky desk:top-0 desk:flex desk:h-dvh desk:w-60 desk:shrink-0 desk:flex-col desk:border-r desk:border-line desk:bg-panel" aria-label="Workspace navigation">
+      <a class="flex items-center gap-2 px-5 py-5 text-lg font-semibold tracking-wide text-ink" href="{% url 'ui:assessment_inbox' %}"><svg class="h-6 w-6 text-accent" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m3 8 7 16 6-16 6 16 7-16" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>WATCH</a>
+      <div class="flex-1 overflow-y-auto px-3">{% include 'incidents/_nav_links.html' %}</div>
+      <p class="border-t border-line px-5 py-4 text-xs text-muted">Evidence → decision → response</p>
+    </aside>
+    <div class="min-w-0 flex-1">
+      <div class="sticky top-0 z-30">
+        {% include 'incidents/_mode_band.html' %}
+        <header class="relative flex h-14 items-center justify-between gap-3 border-b border-line bg-panel/95 px-4 backdrop-blur inner:px-6" x-data="{ open: false }" @keydown.escape.window="open = false">
+          <div class="flex min-w-0 items-center gap-3">
+            <button class="desk:hidden rounded-md p-1.5 text-lg text-ink hover:bg-raised" type="button" @click="open = !open" :aria-expanded="open.toString()" aria-controls="mobile-nav" aria-label="Toggle navigation">☰</button>
+            <a class="desk:hidden flex items-center gap-1.5 font-semibold text-ink" href="{% url 'ui:assessment_inbox' %}" aria-label="Watch: cases"><svg class="h-5 w-5 text-accent" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m3 8 7 16 6-16 6 16 7-16" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="hidden inner:inline">WATCH</span></a>
+            {% if assessment and can_participate %}<a href="#composer" class="{{ ui.btn_sm }}" data-focus-composer>Add to history</a>{% endif %}
+            <span class="hidden inner:inline {{ ui.pill }} border-line text-muted">Local workspace</span>
+          </div>
+          <div class="flex items-center gap-3 text-sm">
+            {% if user.is_authenticated %}
+            {% if session_correlation_id %}<button type="button" class="hidden inner:inline font-mono text-xs text-muted hover:text-ink" title="click to copy your session id" data-copy-session data-session-id="{{ session_correlation_id }}">session {{ session_correlation_id|slice:':8' }}…</button>{% endif %}
+            {% endif %}
+            <button type="button" class="rounded-md p-1.5 text-muted hover:bg-raised hover:text-ink" aria-label="Switch light or dark theme" title="Light / dark"
+                    x-data @click="const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = t; try { localStorage.setItem('watch-theme', t) } catch (e) {}">◐</button>
+            {% if user.is_authenticated %}
+            <a class="text-ink hover:text-accent" href="{% url 'ui:settings' %}">{{ user.username }}</a>
+            <a class="text-muted hover:text-ink" href="{% url 'rest_framework:logout' %}?next={% url 'ui:assessment_inbox' %}">Log out</a>
+            {% else %}<a class="{{ ui.link }}" href="{% url 'rest_framework:login' %}">Log in</a>{% endif %}
+          </div>
+          <nav id="mobile-nav" x-show="open" x-cloak @click.outside="open = false" aria-label="Mobile workspace navigation" class="desk:hidden absolute inset-x-0 top-14 max-h-[80dvh] overflow-y-auto border-b border-line bg-panel p-3 shadow-xl">{% include 'incidents/_nav_links.html' %}</nav>
+        </header>
+      </div>
+      <main id="main-content" class="mx-auto max-w-6xl px-4 py-5 inner:px-6 desk:px-8 desk:py-7">
+        {% if messages %}<div class="mb-5 space-y-2">{% for message in messages %}<div class="{% if message.level >= 40 %}{{ ui.error }}{% else %}{{ ui.notice }}{% endif %}" role="status">{{ message }}</div>{% endfor %}</div>{% endif %}
+        {% block content %}{% endblock %}
+      </main>
     </div>
-    <div class="watch-topbar-meta">
-      {% if user.is_authenticated %}
-      {% if session_correlation_id %}<button type="button" class="hide-mobile" title="click to copy your session id" data-copy-session data-session-id="{{ session_correlation_id }}">session {{ session_correlation_id|slice:':8' }}…</button>{% endif %}
-      <a href="{% url 'ui:settings' %}">{{ user.username }}</a>
-      <a href="{% url 'rest_framework:logout' %}?next={% url 'ui:assessment_inbox' %}">Log out</a>
-      {% else %}<a href="{% url 'rest_framework:login' %}">Log in</a>{% endif %}
-    </div>
-    <div class="watch-mobile-nav"><nav id="mobile-nav" x-show="open" x-cloak @click.outside="open = false" aria-label="Mobile workspace navigation">{% include 'incidents/_nav_links.html' %}</nav></div>
-  </header>
-  <main id="main-content" class="watch-main">
-    {% include 'incidents/_mode_band.html' %}
-    {% if messages %}<div class="mb-5 space-y-2">{% for message in messages %}<div class="watch-notice" role="status">{{ message }}</div>{% endfor %}</div>{% endif %}
-    {% block content %}{% endblock %}
-  </main>
+  </div>
 </body>
 </html>

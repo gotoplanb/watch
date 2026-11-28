@@ -32,7 +32,7 @@ def test_dashboard_renders_status_and_digests(client):
     html = client.get("/ui/environments/?env=prod").content.decode()
     assert "Example Gateway" in html
     assert "5xx from Supplier A" in html
-    assert "bg-orange-500" in html                             # squall dot (Tailwind, ADR-039)
+    assert "bg-sev-p2" in html                             # squall dot (Tailwind, ADR-039)
     # ONE digest at a time now (ADR-043), newest first, with its badge — the rest are behind the pager
     assert "SPECIAL" in html
     assert "INCIDENT digest" in html
@@ -70,14 +70,14 @@ def _render(node):
 def test_renderer_services_shape():
     out = _render({"services": [{"display_name": "Gib", "state": "calm", "url": "https://x/y"}]})
     assert "Gib" in out
-    assert "bg-emerald-500/15" in out
+    assert "border-status-resolved/50" in out
     assert 'href="https://x/y"' in out
 
 
 def test_renderer_totally_different_shape():
     out = _render({"teams": {"payments": {"health": "green"}}, "score": 97, "note": "ok"})
     assert "Payments" in out
-    assert "bg-emerald-500/15" in out
+    assert "border-status-resolved/50" in out
     assert "97" in out  # no services-shaped assumptions
 
 
@@ -120,8 +120,8 @@ def test_service_shape_rows_are_sorted_worst_first():
         ],
     }))
     assert [r["name"] for r in view["rows"]] == ["Payments", "Platform", "Search"]
-    assert view["rows"][0]["dot"] == "bg-red-500"       # storm
-    assert view["rows"][2]["dot"] == "bg-emerald-500"   # serene
+    assert view["rows"][0]["dot"] == "bg-sev-p1"       # storm
+    assert view["rows"][2]["dot"] == "bg-status-resolved"   # serene
     assert view["rows"][0]["message"] == "payments: 344 errs"
 
 
@@ -132,7 +132,7 @@ def test_declared_verdict_wins_over_the_rollup():
         "services": [{"display_name": "Canary", "state": "unsettled", "message": ""}],
     }))
     assert view["verdict"] == "calm"
-    assert view["verdict_dot"] == "bg-sky-500"
+    assert view["verdict_dot"] == "bg-status-monitoring"
 
 
 def test_verdict_rolls_up_from_the_worst_row_when_undeclared():
@@ -155,7 +155,7 @@ def test_arbitrary_shape_still_gets_rows(settings):
     view2 = envview.summarize(_status({"eu_west": {"health": "degraded", "latency_p99_ms": 880}}))
     row = view2["rows"][0]
     assert row["name"] == "eu west"
-    assert row["dot"] == "bg-amber-400"
+    assert row["dot"] == "bg-status-ack"
     assert row["message"] == "latency p99 ms 880"          # scalars summarized, state shown as a dot
 
 
