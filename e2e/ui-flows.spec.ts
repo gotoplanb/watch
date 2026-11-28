@@ -232,7 +232,7 @@ test("status page: a degraded posture shows the amber Degraded banner", { tag: "
   const banner = page.getByText(/^Degraded — /);
   await expect(banner).toBeVisible();
   await expect(banner).toContainText("valkey unavailable");
-  await expect(banner).toHaveClass(/amber/);
+  await expect(page.locator("#banner")).toHaveAttribute("data-state", "degraded");
   await expect(page.getByText("All systems operational")).toHaveCount(0);
   await expect(page.getByText(/Backend unreachable/)).toHaveCount(0);
 });
@@ -245,7 +245,7 @@ test("status page: an unreachable backend shows the red banner + the team's fall
 
   const banner = page.getByText(/^Backend unreachable/);
   await expect(banner).toBeVisible();
-  await expect(banner).toHaveClass(/rose/);
+  await expect(page.locator("#banner")).toHaveAttribute("data-state", "unreachable");
   await expect(page.getByText("Follow your team's documented fallback for live incident work until Watch is back.")).toBeVisible();
   // ADR-049: Watch is a peer system — the fallback copy names no external system.
   expect(await page.locator("body").innerText()).not.toMatch(/servicenow/i);

@@ -86,7 +86,7 @@ escalation/     Step Functions ASL + Python decision Lambda stubs; test/MockConf
 infra/          pointer only — cloud IaC lives in gotoplanb/platform (Terragrunt for
                 AWS/GitHub/Cloudflare; rollout plan + issues there). Local dev stays here.
 observability/  OTel notes — exports to the EXISTING Watchtower, not a bundled LGTM
-frontend/       React SPA — narrowed to a read-only status page (ADR-011)
+frontend/       public status page: plain HTML/JS + status.css from the theme, no CDN (ADR-011/072)
 local/flags/    AppConfig Agent local-dev files (named application:environment:profile)
 ```
 

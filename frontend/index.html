@@ -1,25 +1,66 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Watch · Status</title>
   <!--
-    Build-less React (ADR-011): React + htm from an ESM CDN; Tailwind via the Play CDN
-    (matches the Django UI dark theme). Prod compiles to a fingerprinted bundle. The API origin
-    resolves as: ?api=<url> override > :8010 of the serving host when served on a dev port
-    (local `make status-page`) > same-origin (prod/CloudFront). The ?api= override is for serving
-    this page over its own ngrok tunnel, where the API lives on the *watch* tunnel, not :8010 here.
+    The public status page (ADR-011/005), #75: plain HTML + a small module, styled by status.css
+    (compiled from the Watch theme by `make css`). Nothing loads from a CDN, so the page still
+    renders when everything around it is down. The API origin resolves as: ?api=<url> override >
+    :8010 of the serving host on a dev port (`make status-page`) > same-origin. The platform's
+    deploy-frontend.sh rewrites the assignment below to pin the env's API origin.
   -->
   <script>
     window.WATCH_API = new URLSearchParams(location.search).get("api")
       || (location.port ? `${location.protocol}//${location.hostname}:8010`
                         : `${location.protocol}//${location.hostname}`);
   </script>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="./src/theme.js"></script>
+  <link rel="stylesheet" href="./status.css">
 </head>
-<body class="bg-slate-950 text-slate-200 min-h-screen [color-scheme:dark]">
-  <div id="root"></div>
+<body class="min-h-dvh bg-surface font-sans text-ink antialiased">
+  <main class="mx-auto max-w-2xl px-4 py-8 inner:px-6 inner:py-12">
+    <header class="mb-5 flex items-center justify-between gap-3">
+      <h1 class="flex items-center gap-2 text-xl font-semibold text-ink">
+        <svg class="h-6 w-6 text-accent" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m3 8 7 16 6-16 6 16 7-16" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Watch · Status
+      </h1>
+      <button type="button" id="theme" class="rounded-md p-1.5 text-muted hover:bg-raised hover:text-ink" aria-label="Switch light or dark theme" title="Light / dark">◐</button>
+    </header>
+
+    <div id="banner" role="status" aria-live="polite" data-state="loading"
+         class="mb-5 rounded-lg border border-line bg-panel p-4 font-semibold text-muted">Checking Watch…</div>
+
+    <section class="rounded-lg border border-line bg-panel p-4" aria-labelledby="report-heading">
+      <h2 id="report-heading" class="text-base font-semibold text-ink">Something wrong? Let us know</h2>
+      <p class="mb-3 mt-1 text-sm text-muted">No sign-in needed. Report an issue, or submit a session id for a trace check.</p>
+      <div class="mb-3 flex gap-1" role="tablist" aria-label="What to send">
+        <button type="button" role="tab" data-mode="incident" aria-selected="true" class="rounded-md px-3 py-1.5 text-sm font-medium text-muted hover:text-ink aria-selected:bg-raised aria-selected:text-ink">Report an incident</button>
+        <button type="button" role="tab" data-mode="check" aria-selected="false" class="rounded-md px-3 py-1.5 text-sm font-medium text-muted hover:text-ink aria-selected:bg-raised aria-selected:text-ink">Check a session</button>
+      </div>
+      <form id="report" class="grid gap-2">
+        <div data-for="incident" class="grid gap-2">
+          <label class="sr-only" for="title">Summary</label>
+          <input id="title" name="title" maxlength="200" required placeholder="What's broken? (short summary)"
+                 class="block w-full rounded-md border border-line bg-raised px-3 py-2 text-base text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/40 inner:text-sm">
+          <label class="sr-only" for="detail">Details</label>
+          <textarea id="detail" name="detail" rows="3" maxlength="2000" placeholder="Any details (optional)"
+                    class="block w-full rounded-md border border-line bg-raised px-3 py-2 text-base text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/40 inner:text-sm"></textarea>
+        </div>
+        <div data-for="check" class="hidden grid gap-2">
+          <label class="sr-only" for="session">Session id</label>
+          <input id="session" name="session" pattern="[0-9a-fA-F]{32}" placeholder="32-character session id from the app"
+                 class="block w-full rounded-md border border-line bg-raised px-3 py-2 font-mono text-base text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/40 inner:text-sm">
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="submit" class="inline-flex items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-accent-ink hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50">Submit</button>
+          <span id="result" class="text-sm" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+    </section>
+    <footer id="updated" class="mt-4 text-xs text-muted"></footer>
+  </main>
   <script type="module" src="./src/app.js"></script>
 </body>
 </html>

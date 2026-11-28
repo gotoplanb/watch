@@ -21,8 +21,8 @@ if ! app_changed; then
 fi
 
 # --- The compiled /ui/ theme must match the templates (#75) ---
-if backend_changed && echo "$CHANGED" | grep -qE '^backend/(incidents/templates|incidents/static/incidents|incidents/ui\.py|incidents/templatetags|theme)/?'; then
-  make -s css-check || { echo "[pre-commit] run 'make css' and stage backend/incidents/static/incidents/watch.css"; exit 1; }
+if echo "$CHANGED" | grep -qE '^(backend/(incidents/templates|incidents/static/incidents|incidents/ui\.py|incidents/templatetags|theme)|frontend/)'; then
+  make -s css-check || { echo "[pre-commit] run 'make css' and stage watch.css / frontend/status.css"; exit 1; }
 fi
 
 # --- Coverage + Sonar (SAST) gate backend/ changes ---

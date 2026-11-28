@@ -63,13 +63,14 @@ infra: ## Start only Postgres/Valkey/AppConfig in Docker
 	docker compose up -d postgres valkey appconfig-agent
 
 # Serve the build-less React status page (ADR-011). Expects the API on :8010.
-status-page: ## Serve the build-less React status page on :5173 (API on :8010)
+status-page: ## Serve the status page (plain HTML/JS, no CDN) on :5173 (API on :8010)
 	@echo "status page -> http://localhost:5173  (API at http://localhost:8010)"
 	cd frontend && python3 -m http.server 5173
 
 # One-command working loop (no image build): infra in Docker, app on the host.
-css: ## Compile the /ui/ theme (Tailwind standalone CLI, pinned + checksummed; no Node) -> watch.css
+css: ## Compile the theme (Tailwind standalone CLI, pinned + checksummed; no Node): /ui/ watch.css + the status page's status.css
 	scripts/tailwind.sh
+	scripts/tailwind.sh -o $(CURDIR)/frontend/status.css --content '../../frontend/index.html,../../frontend/src/*.js'
 
 css-watch: ## Recompile the /ui/ theme on every template change
 	scripts/tailwind.sh --watch
@@ -77,6 +78,8 @@ css-watch: ## Recompile the /ui/ theme on every template change
 css-check: ## Fail if the committed watch.css is stale (templates changed without make css)
 	@scripts/tailwind.sh -o $(CURDIR)/.bin/watch-check.css >/dev/null 2>&1
 	@cmp -s .bin/watch-check.css backend/incidents/static/incidents/watch.css && echo "watch.css is fresh" || { echo "watch.css is stale: run make css" >&2; exit 1; }
+	@scripts/tailwind.sh -o $(CURDIR)/.bin/status-check.css --content '../../frontend/index.html,../../frontend/src/*.js' >/dev/null 2>&1
+	@cmp -s .bin/status-check.css frontend/status.css && echo "status.css is fresh" || { echo "status.css is stale: run make css" >&2; exit 1; }
 
 dev: venv infra ## PRIMARY local loop — infra in Docker + backend on host (:8010): migrate+seed+runserver
 	@echo "Waiting for Postgres on :5433..."

@@ -1544,11 +1544,16 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
    - **Annotations and links** live on the history lines and in the case panel.
    - **Cloud mode:** escalate and resolve commit asynchronously. The page waits on the state it's leaving (`?awaiting=`) and reloads when the commit lands.
    - **Following changes:** the page reloads itself within seconds when anyone (a teammate, `wt`, MCP) adds to the history. Your own actions post and redirect.
-8. **Light and dark.** The system preference is the default, and the header's ◐ switch saves the viewer's choice in the browser.
+8. **The public status page** (`frontend/`, ADR-011/005) is plain HTML and one small module.
+   - **No React, no CDN.** It used to load React and `htm` from esm.sh and Tailwind from its Play CDN at runtime; a status page has to render when everything around it is down.
+   - **Styling:** `make css` also compiles `frontend/status.css` from the same tokens, so it matches the app in light and dark. `css-check` and the hook cover it.
+   - **Unchanged:** the deploy (`~/platform` `deploy-frontend.sh` copies the directory and pins `window.WATCH_API`), and its behavior (SSE with a polling fallback, the three-state honest banner, the anonymous report/check form).
+   - **Tests:** they assert `#banner[data-state]`, not colors.
+9. **Light and dark.** The system preference is the default, and the header's ◐ switch saves the viewer's choice in the browser.
 
 **Consequences.**
 - Every page uses the same vocabulary. A new page uses `{{ ui.* }}` and the tokens, never a palette color (`slate-400`, `emerald-300`…).
 - Tests assert on ids, roles and `data-*` hooks, not on class names.
 - **Not yet done:**
-  - The DRF login page and the React status page (`frontend/`, which still loads Tailwind from a CDN) are outside this theme.
+  - The DRF login page is still unthemed.
 
