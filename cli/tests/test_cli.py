@@ -380,3 +380,25 @@ def test_rca_verbs(server, capsys, tmp_path):
         cli.main(["--as", "t1a", "rca", "CASE-0042", "edit", "summary"])
     with pytest.raises(SystemExit, match="-o FILE"):
         cli.main(["--as", "t1a", "rca", "CASE-0042", "export", "internal"])
+
+
+def test_mode_show_switch_keep_and_dismiss(server, capsys):
+    race = {"mode": "race", "race": {"started_at": "2026-11-28T20:31:00Z", "opened_by": "t2a",
+                                     "reason": "release", "still_racing_due": True}, "suggestion": None}
+    highway = {"mode": "highway", "race": None, "suggestion": {"id": "s-1", "reason": "3 internal faults"}}
+    server.reply("GET", "/api/mode/", body=highway)
+    server.reply("POST", "/api/mode/", body=race)
+    server.reply("POST", "/api/mode/still-racing/", body=race)
+    server.reply("POST", "/api/mode/suggestions/s-1/dismiss/", body={**highway, "suggestion": None})
+    cli.main(["--as", "t1a", "mode"])
+    cli.main(["--as", "t1a", "mode", "race", "--reason", "release"])
+    assert server.calls[-1][3] == {"mode": "race", "reason": "release"}
+    cli.main(["--as", "t1a", "mode", "keep"])
+    cli.main(["--as", "t1a", "mode", "dismiss", "s-1", "--reason", "flaky"])
+    out = capsys.readouterr().out
+    assert "suggested race mode (s-1): 3 internal faults" in out
+    assert "RACE MODE since 2026-11-28T20:31 by t2a: release" in out and "still racing?" in out
+    with pytest.raises(SystemExit, match="--reason"):
+        cli.main(["--as", "t1a", "mode", "highway"])
+    with pytest.raises(SystemExit, match="suggestion id"):
+        cli.main(["--as", "t1a", "mode", "dismiss"])

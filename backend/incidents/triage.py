@@ -22,7 +22,7 @@ import logging
 
 from django.conf import settings
 
-from . import escalation, events, flags, intake, routing_matrix, services, triage_ai
+from . import escalation, events, flags, intake, modes, routing_matrix, services, triage_ai
 from .models import (
     LinkKind,
     SessionCheck,
@@ -175,6 +175,7 @@ def run_triage(incident, check: SessionCheck) -> TriageDecision | None:
         actor=TriageDecision.ASSISTANT_ACTOR,
         data={"decision_id": str(decision.id), "disposition": disposition, "mode": mode},
     )
+    _maybe_suggest_race(result)
     events.emit("case.triaged", {
         "case_id": str(incident.id), "number": incident.number, "verdict": result.verdict,
         "responsibility": result.responsibility, "fault_domain": result.fault_domain,
@@ -206,3 +207,23 @@ def run_triage(incident, check: SessionCheck) -> TriageDecision | None:
                 reason="race-mode policy: internal fault during release window (ADR-037)",
             )
     return decision
+
+
+def _maybe_suggest_race(result):
+    """ADR-053 §2: several real, internal faults in a short window suggest a release has gone wrong.
+    The AI proposes race mode to T2+; it never switches it."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    if not (result.verdict == "real" and result.responsibility == "internal"):
+        return None
+    since = timezone.now() - timedelta(minutes=settings.RACE_SUGGEST_WINDOW_MINUTES)
+    recent = TriageDecision.objects.filter(verdict="real", responsibility="internal", created_at__gte=since)
+    if recent.count() < settings.RACE_SUGGEST_AFTER:
+        return None
+    numbers = sorted({d.case.number for d in recent.select_related("case")})
+    return modes.suggest(
+        f"{recent.count()} real internal faults in {settings.RACE_SUGGEST_WINDOW_MINUTES} minutes "
+        f"({', '.join(numbers)}): consider race mode.", {"cases": numbers})
+

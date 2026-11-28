@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Operating mode · Watch{% endblock %}
+{% block content %}
+<h1 class="text-xl font-semibold text-slate-100 mb-2">Operating mode</h1>
+<p class="text-sm text-slate-300 mb-5 max-w-3xl">Highway is the default: healthy until an alert says otherwise. Race mode is for releases and other high-risk windows: healthy must be proven, deadlines tighten (see <a class="underline text-indigo-300" href="{% url 'ui:timers' %}">Timers</a>), and triage's false positives need a person to confirm. T2 or T3 switches it, both ways, with a reason. It never switches itself.</p>
+<section class="bg-slate-900 border border-slate-800 rounded p-4 mb-5">
+  <h2 class="text-base text-slate-100">Now: {% if operating.mode == 'race' %}<span aria-hidden="true">⚑</span> Race mode{% else %}Highway{% endif %}</h2>
+  {% if operating.race %}<p class="text-sm text-slate-300 mt-1">Opened by {{ operating.race.opened_by }} at {{ operating.race.started_at|slice:":16" }}: {{ operating.race.reason }}</p>{% endif %}
+  {% if can_switch_mode %}
+  <form method="post" class="mt-3 grid gap-2 sm:grid-cols-[1fr_auto] items-end">
+    {% csrf_token %}<input type="hidden" name="op" value="switch"><input type="hidden" name="mode" value="{% if operating.mode == 'race' %}highway{% else %}race{% endif %}">
+    <label class="flex flex-col gap-1 text-sm text-slate-300">{% if operating.mode == 'race' %}All-clear reason{% else %}Why race mode (shown to everyone){% endif %}
+      <input name="reason" required class="border border-slate-700 rounded px-2 py-1 bg-slate-800 text-base md:text-sm text-slate-100"></label>
+    <button class="px-3 py-2 rounded {% if operating.mode == 'race' %}bg-slate-700 hover:bg-slate-600{% else %}bg-amber-400 hover:bg-amber-300 text-slate-950{% endif %} text-sm font-semibold">{% if operating.mode == 'race' %}Switch to highway{% else %}Start race mode{% endif %}</button>
+  </form>
+  {% else %}<p class="text-sm text-slate-300 mt-3">Switching needs T2 or T3.</p>{% endif %}
+</section>
+{% if operating.suggestion and can_switch_mode %}
+<section class="bg-slate-900 border border-dashed border-amber-300 rounded p-4 mb-5">
+  <h2 class="text-base text-slate-100"><span aria-hidden="true">✦</span> Suggested by triage, not a mode change</h2>
+  <p class="text-sm text-slate-300 mt-1">{{ operating.suggestion.reason }}</p>
+  <p class="text-sm text-slate-300 mt-1">Starting race mode above accepts it. Or dismiss it, with why:</p>
+  <form method="post" class="mt-2 grid gap-2 sm:grid-cols-[1fr_auto] items-end">
+    {% csrf_token %}<input type="hidden" name="op" value="dismiss"><input type="hidden" name="suggestion" value="{{ operating.suggestion.id }}">
+    <label class="flex flex-col gap-1 text-sm text-slate-300">Why not
+      <input name="reason" required class="border border-slate-700 rounded px-2 py-1 bg-slate-800 text-base md:text-sm text-slate-100"></label>
+    <button class="px-3 py-2 rounded bg-slate-700 hover:bg-slate-600 text-sm text-slate-100">Dismiss</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

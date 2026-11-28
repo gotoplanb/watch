@@ -586,10 +586,37 @@ def timers_view(request):
     for row in rows:
         row.update(highway=timers.human(row["highway_seconds"]), race=timers.human(row["race_seconds"]),
                    highway_minutes=f"{row['highway_seconds'] / 60:g}", race_minutes=f"{row['race_seconds'] / 60:g}")
-    stages = [(stage, [r for r in rows if r["stage"] == stage]) for stage in ("assessing", "incident", "review")]
+    stages = [(stage, [r for r in rows if r["stage"] == stage]) for stage in ("assessing", "incident", "review", "mode")]
     from .models import TimerChange
     return render(request, "incidents/timers.html", {
         "stages": stages, "mode": modes.current_mode(),
         "can_edit": request.user.is_staff or request.user.is_superuser,
         "changes": TimerChange.objects.select_related("changed_by")[:20],
     })
+
+
+# --- Operating mode (ADR-053): the switch, the "still racing?" answer, and AI suggestions ---
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def mode_view(request):
+    if request.method == "POST":
+        op, user = request.POST.get("op"), request.user
+        try:
+            if op == "switch":
+                modes.switch(user, request.POST.get("mode", ""), request.POST.get("reason", ""))
+                messages.success(request, "Operating mode switched.")
+            elif op == "still_racing":
+                modes.still_racing(user)
+                messages.success(request, "Still racing; asked again in a few hours.")
+            elif op == "dismiss":
+                modes.dismiss(user, request.POST.get("suggestion"), request.POST.get("reason", ""))
+                messages.success(request, "Suggestion dismissed.")
+            else:
+                return HttpResponse("Unknown mode step.", status=400)
+        except PermissionError as exc:
+            return HttpResponseForbidden(str(exc))
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return redirect("ui:mode")
+    return render(request, "incidents/mode.html")

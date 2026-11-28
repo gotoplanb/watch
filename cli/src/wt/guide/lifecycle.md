@@ -66,10 +66,17 @@ recorded on the incident and a responder decides. The one automatic exception to
 triage assistant (ADR-036), which closes an incident it classifies as a false positive while in
 highway mode, with its decision recorded for review.
 
-**Modes:** "highway" is normal operation; "race" is for incident-heavy periods, when a T2+
-responder can switch the system into a stricter mode (ADR-035, ADR-053). The mode is recorded
-today, but most of race mode's effects (tighter deadlines, a visible banner, human confirmation of
-false positives) are designed and not yet built.
+**Modes** (ADR-035, ADR-053): "highway" is normal operation, healthy until an alert says
+otherwise. "Race" is for releases and other high-risk windows, when healthy must be proven:
+- Every deadline uses its shorter race value (`wt timers`).
+- Triage's false positives need a person to confirm.
+- A band across every page says who started it, when and why.
+
+T2 or T3 switches it, both ways, with a reason (`wt mode race --reason …`, `wt mode highway
+--reason …`). It never switches itself:
+- After four hours T2 and T3 are asked "still racing?" (`wt mode keep`).
+- When triage sees several real internal faults close together it **suggests** race mode. Starting
+  race mode accepts the suggestion; `wt mode dismiss <id> --reason …` declines it. Both are recorded.
 
 ## Intake and duplicates
 

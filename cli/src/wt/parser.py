@@ -65,6 +65,7 @@ def build() -> argparse.ArgumentParser:
     _incidents(sub)
     _signals(sub)
     _workspace(sub)
+    _mode(sub)
     _timers(sub)
     _raw(sub)
     return p
@@ -389,6 +390,21 @@ def _specialists_and_rca(sub):
                    "checked. Its owner may update it, as may anyone who can act on the case.", ["wt --as t2a remediation <id> state=done verification=\"canary live\""])
     fix.add_argument("id")
     fix.add_argument("pairs", nargs="+", help=PAIRS_HELP)
+
+
+def _mode(sub):
+    mode = _command(sub, "mode", "Show or switch the operating mode (highway / race).",
+                    "Highway is the default. Race mode is for releases and other high-risk windows: "
+                    "deadlines tighten (`wt timers`) and triage's false positives need a person. T2 or T3 "
+                    "switches it, both ways, with a reason everyone sees; it never switches itself. After "
+                    "a few hours T2/T3 are asked \"still racing?\" (`keep`). Triage may suggest race mode; "
+                    "starting it accepts the suggestion, `dismiss` declines with why (ADR-053).",
+                    ["wt --as t1a mode", "wt --as t2a mode race --reason \"release 2026.48\"",
+                     "wt --as t2a mode keep", "wt --as t2a mode highway --reason \"rolled back; healthy 30m\"",
+                     "wt --as t2a mode dismiss <id> --reason \"known flaky test\""])
+    mode.add_argument("verb", nargs="?", default="show", choices=["show", "race", "highway", "keep", "dismiss"])
+    mode.add_argument("id", nargs="?", help="the suggestion id, for dismiss")
+    mode.add_argument("--reason", default="")
 
 
 def _timers(sub):

@@ -160,6 +160,8 @@ def run(args, client: Api):
                 | "sme-respond" | "remediation" | "report" | "outbox" | "rules" | "areas" \
                 | "heartbeats" | "maintenance":
             return _workspace(args, client)
+        case "mode":
+            _mode(args, client)
         case "timers":
             _out(args, client.get("timers/"), _print_timers)
         case "timer":
@@ -385,6 +387,31 @@ def _print_timers(reply):
     print(f"mode: {reply['mode']}")
     for t in reply["timers"]:
         print(_timer_line(t))
+
+
+def _mode_line(status) -> str:
+    if status["mode"] == "race":
+        race = status["race"]
+        line = f"RACE MODE since {race['started_at'][:16]} by {race['opened_by']}: {race['reason']}"
+        return line + ("\n  still racing? (wt mode keep)" if race["still_racing_due"] else "")
+    suggestion = status.get("suggestion")
+    return "highway" + (f"\n  suggested race mode ({suggestion['id']}): {suggestion['reason']}" if suggestion else "")
+
+
+def _mode(args, client):
+    if args.verb == "show":
+        reply = client.get("mode/")
+    elif args.verb in ("race", "highway"):
+        if not args.reason:
+            raise SystemExit("wt: switching the mode needs --reason")
+        reply = client.send("POST", "mode/", {"mode": args.verb, "reason": args.reason})
+    elif args.verb == "keep":
+        reply = client.send("POST", "mode/still-racing/", {})
+    else:
+        if not (args.id and args.reason):
+            raise SystemExit("wt: mode dismiss needs the suggestion id and --reason")
+        reply = client.send("POST", f"mode/suggestions/{args.id}/dismiss/", {"reason": args.reason})
+    _out(args, reply, lambda s: print(_mode_line(s)))
 
 
 def _rca_line(state) -> str:

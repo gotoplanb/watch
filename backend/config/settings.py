@@ -97,6 +97,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "incidents.session_tagging.session_id",  # session correlation id in /ui/ (ADR-022)
+                "incidents.mode_context.operating_mode",  # the race band on every page (ADR-053)
             ],
         },
     },
@@ -180,6 +181,9 @@ ESCALATION_ENDPOINT_URL = _env("ESCALATION_ENDPOINT_URL", "")
 LAMBDA_SHIM_PORT = int(_env("LAMBDA_SHIM_PORT", "9050"))
 
 # Tier SLAs and every other deadline live in the timer catalog (incidents/timers.py, ADR-070).
+# ADR-053 §2: the AI suggests race mode after this many real, internal faults in this many minutes.
+RACE_SUGGEST_AFTER = int(_env("RACE_SUGGEST_AFTER", "3"))
+RACE_SUGGEST_WINDOW_MINUTES = int(_env("RACE_SUGGEST_WINDOW_MINUTES", "30"))
 
 # --- AI-drafted RCA: pluggable provider (ADR-033/034) ---
 # Flag-gated (`rca_ai_draft`, ADR-003); consumes the same rca_markdown assembly a human reviews.

@@ -239,21 +239,25 @@ def test_run_session_check_requires_subject_and_runs(as_user, monkeypatch):
 # --- tools: mode (T3-gated — same tools, different powers) ---
 
 @pytest.mark.django_db
-def test_mode_tools_gated_to_t3(as_user):
-    as_user(_mk_user("t2a", Tier.T2))
-    assert "requires the T3" in mcp_server.open_race_window("release")["error"]
-    assert mcp_server.get_operating_mode() == {"mode": "highway"}
+def test_mode_switch_needs_t2_and_a_reason(as_user):
+    as_user(_mk_user("t1a", Tier.T1))
+    assert "needs T2 or T3" in mcp_server.switch_mode("race", "release")["error"]
+    assert mcp_server.get_operating_mode()["mode"] == "highway"
 
 
 @pytest.mark.django_db
-def test_t3_opens_and_closes_race_window(as_user):
-    as_user(_mk_user("t3a", Tier.T3))
-    assert mcp_server.close_race_window()["note"] == "no race window was open"
-    result = mcp_server.open_race_window("v0.11 release")
-    assert result["mode"] == "race"
-    assert mcp_server.get_operating_mode() == {"mode": "race"}
-    assert OperatingModeWindow.objects.get().actor == "t3a"
-    assert mcp_server.close_race_window()["mode"] == "highway"
+def test_t2_opens_keeps_and_closes_race_mode(as_user):
+    as_user(_mk_user("t2a", Tier.T2))
+    assert "Say why" in mcp_server.switch_mode("race", " ")["error"]
+    assert "race or highway" in mcp_server.switch_mode("sprint", "x")["error"]
+    assert "Not in race mode" in mcp_server.keep_racing()["error"]
+    result = mcp_server.switch_mode("race", "v0.11 release")
+    assert (result["mode"], result["race"]["opened_by"], result["race"]["reason"]) == ("race", "t2a", "v0.11 release")
+    assert mcp_server.keep_racing()["race"]["still_racing_due"] is False
+    assert "all-clear" in mcp_server.switch_mode("highway", "")["error"]
+    assert mcp_server.switch_mode("highway", "rolled back; healthy for 30m")["mode"] == "highway"
+    window = OperatingModeWindow.objects.get()
+    assert (window.actor, window.closed_by, window.close_reason) == ("t2a", "t2a", "rolled back; healthy for 30m")
 
 
 # --- transport plumbing ---

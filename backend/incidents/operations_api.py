@@ -374,3 +374,38 @@ def timer_update(request, key):
         code, message = _classify(exc)
         return _error(message, code)
     return Response(next(t for t in timers.catalog() if t["key"] == key))
+
+
+# --- operating mode (ADR-053) ----------------------------------------------------------------------
+
+def _mode_step(fn):
+    from . import modes
+    try:
+        fn()
+    except (PermissionError, ValueError) as exc:
+        code, message = _classify(exc)
+        return _error(message, code)
+    return Response(modes.status())
+
+
+@api_view(["GET", "POST"])
+def mode(request):
+    """GET the mode (race: who, when, why, whether "still racing?" is due; any AI suggestion).
+    POST `{"mode": "race" | "highway", "reason": "…"}` to switch (T2 or T3)."""
+    from . import modes
+    if request.method == "GET":
+        return Response(modes.status())
+    return _mode_step(lambda: modes.switch(request.user, str(request.data.get("mode", "")),
+                                           str(request.data.get("reason", ""))))
+
+
+@api_view(["POST"])
+def mode_still_racing(request):
+    from . import modes
+    return _mode_step(lambda: modes.still_racing(request.user))
+
+
+@api_view(["POST"])
+def mode_dismiss(request, pk):
+    from . import modes
+    return _mode_step(lambda: modes.dismiss(request.user, pk, str(request.data.get("reason", ""))))

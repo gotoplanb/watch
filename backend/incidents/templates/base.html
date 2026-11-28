@@ -35,6 +35,7 @@
     <div class="watch-mobile-nav"><nav id="mobile-nav" x-show="open" x-cloak @click.outside="open = false" aria-label="Mobile workspace navigation">{% include 'incidents/_nav_links.html' %}</nav></div>
   </header>
   <main id="main-content" class="watch-main">
+    {% include 'incidents/_mode_band.html' %}
     {% if messages %}<div class="mb-5 space-y-2">{% for message in messages %}<div class="watch-notice" role="status">{{ message }}</div>{% endfor %}</div>{% endif %}
     {% block content %}{% endblock %}
   </main>

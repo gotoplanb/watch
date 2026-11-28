@@ -1093,7 +1093,7 @@ The prototype uses a separate `operations_tick` command, per-communication autom
 ---
 
 ## ADR-053 — Race mode becomes visible and consequential; humans switch it, AI only proposes
-**Status:** Accepted (design; not yet built) · *Resolves watch#55 (spec-gap). Realizes the deferred behavior of ADR-035; ties together ADR-036 (triage), ADR-051 (cadence), ADR-050 (grading).*
+**Status:** Accepted; built 2026-11-28 (#78, as built below) · *Resolves watch#55 (spec-gap). Realizes the deferred behavior of ADR-035; ties together ADR-036 (triage), ADR-051 (cadence), ADR-050 (grading).*
 
 **Implementation state after PR #60.** The visible race-mode shell, proposals, mode-aware deadlines/cadence and the ASL changes below remain unimplemented. The new workspace theme and communication review windows do not implement or replace those decisions.
 
@@ -1116,6 +1116,14 @@ The prototype uses a separate `operations_tick` command, per-communication autom
 - *Gain:* human-only switching keeps a false-positive triage from putting the whole team into race mode; the AI's evidence still surfaces fast.
 - *Cost:* the `TimeoutSecondsPath` change touches the ASL (watch + the deployed copy in platform, in lockstep) and the tier-entry step.
 - *Guardrail:* nothing switches race mode automatically, in either direction; any future auto-close or auto-open needs its own ADR.
+
+**As built (2026-11-28, #78).**
+- **Switching:** `modes.switch(user, mode, reason)` needs T2 or T3 and a reason both ways; the all-clear reason is stored on the window. The page lives at `/ui/mode/`, with `/api/mode/`, MCP `switch_mode` and `wt mode race|highway --reason`. This replaces ADR-038's T3-only `open_race_window` / `close_race_window` tools.
+- **The band:** it renders at the top of every page's content (`incidents/_mode_band.html`, via a context processor). It reads "⚑ Race mode" with the reason, who and since when; on a phone it compacts to the flag, the words and the switch link. It isn't color alone.
+- **"Still racing?":** the prompt is a catalog timer (`still_racing`, 4h, ADR-070). Answering it (`keep_racing` / `wt mode keep`) resets the interval, and race mode never closes itself.
+- **Suggestions:** after `RACE_SUGGEST_AFTER` (3) real, internal triage decisions in `RACE_SUGGEST_WINDOW_MINUTES` (30), triage creates a `RaceSuggestion`. There is one open at a time, and only in highway. Starting race mode accepts it; dismissing needs a reason; both are recorded.
+- **Consequences in force:** race timer values (ADR-070) and the false-positive human confirm (ADR-036).
+- **Not built:** the T2 digest suppression, because the ADR-051 digest itself isn't built yet. The thresholds are settings, not yet routing-matrix entries.
 
 ---
 

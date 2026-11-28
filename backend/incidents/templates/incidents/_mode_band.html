@@ -1,0 +1,21 @@
+{% comment %}Operating mode on every page (ADR-053 §3): a persistent band in race mode, never color alone (the flag icon and the words "Race mode"). Compact on a phone; reason and actions show from md up or on the mode page. Interim styling until #75.{% endcomment %}
+{% if operating.mode == 'race' %}
+<div role="region" aria-label="Operating mode" class="mb-5 -mt-2 rounded-lg border-2 border-amber-300 bg-amber-300 text-slate-950 px-4 py-2 text-sm">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <p><span aria-hidden="true">⚑</span> <strong class="uppercase tracking-wide">Race mode</strong><span class="hidden md:inline"> · {{ operating.race.reason }} · {{ operating.race.opened_by }}, since {{ operating.race.started_at|slice:"11:16" }}</span></p>
+    <a href="{% url 'ui:mode' %}" class="underline font-semibold">{% if can_switch_mode %}Switch to highway…{% else %}Details{% endif %}</a>
+  </div>
+  {% if operating.race.still_racing_due and can_switch_mode %}
+  <form method="post" action="{% url 'ui:mode' %}" class="mt-2 flex flex-wrap items-center gap-2">
+    {% csrf_token %}<input type="hidden" name="op" value="still_racing">
+    <span class="font-semibold">Still racing?</span>
+    <button class="px-3 py-1 rounded bg-slate-950 text-amber-200">Keep racing</button>
+    <a href="{% url 'ui:mode' %}" class="underline">Switch to highway</a>
+  </form>
+  {% endif %}
+</div>
+{% elif operating.suggestion and can_switch_mode %}
+<div role="region" aria-label="Race mode suggestion" class="mb-5 -mt-2 rounded-lg border border-dashed border-amber-300 bg-slate-900 px-4 py-2 text-sm text-slate-100">
+  <p><span aria-hidden="true">✦</span> <strong>Suggestion, not a mode change:</strong> {{ operating.suggestion.reason }} <a href="{% url 'ui:mode' %}" class="underline text-amber-200">Decide…</a></p>
+</div>
+{% endif %}

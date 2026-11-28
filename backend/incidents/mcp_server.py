@@ -11,7 +11,7 @@ the user id in a contextvar every tool reads.
 is decided per object at call time by the same `permissions`/`services` the web UI uses
 (tier-or-higher, ADR-008), with instructive denials. Actions are attributed to the human —
 transitions from MCP are indistinguishable from web-UI ones in the audit trail. Mode changes
-are T3-gated (ADR-035): same tools, different powers.
+need T2 or T3 and a reason (ADR-053): same tools, different powers.
 
 Tools are sync functions (FastMCP runs them in a worker thread, where the Django ORM is fine);
 only the auth middleware is async.
@@ -27,7 +27,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
 from . import authentication, checks, oauth, permissions, services
-from .models import OPEN_STAGES, Case, CaseStage, Tier
+from .models import OPEN_STAGES, Case, CaseStage
 
 # Set per-request by the auth middleware; read by the tools.
 _principal: contextvars.ContextVar[int | None] = contextvars.ContextVar("mcp_user_id", default=None)
@@ -185,10 +185,11 @@ def get_case(number: str) -> dict:
 
 @_tool
 def get_operating_mode() -> dict:
-    """The current operating mode (ADR-035): highway (default) or race (release window)."""
+    """The operating mode (ADR-035/053): highway (default) or race. In race mode: who opened it,
+    when, why, and whether the "still racing?" prompt is due. In highway: any open AI suggestion."""
     from . import modes
     _user()
-    return {"mode": str(modes.current_mode())}
+    return modes.status()
 
 
 # --- tools: act (tier-or-higher enforced server-side, ADR-008) ---
@@ -731,42 +732,44 @@ LIFECYCLE_TOOLS = {
                       "suppress": "suppress_communication"},
     "other": {"engagement_respond": "respond_to_engagement", "remediation_update": "update_corrective_action",
               "link": "link_cases"},
+    "mode": {"status": "get_operating_mode", "switch": "switch_mode", "still_racing": "keep_racing",
+             "dismiss": "dismiss_race_suggestion"},
 }
 
 
-# --- tools: operating mode (T3-gated — same tools, different powers) ---
+# --- tools: operating mode (ADR-053: T2 or T3 switches, with a reason; the AI only suggests) ---
 
-def _require_t3(user) -> dict | None:
-    if not user.groups.filter(name=Tier.T3).exists():
-        return {"error": "changing the operating mode requires the T3 (ops manager) role"}
-    return None
+def _mode_step(fn) -> dict:
+    from . import modes
+    _user()
+    try:
+        fn(_user())
+    except (PermissionError, ValueError) as exc:
+        return {"error": str(exc)}
+    return modes.status()
 
 
 @_tool
-def open_race_window(reason: str = "") -> dict:
-    """Declare race mode (ADR-035) — release-window posture; internal faults auto-escalate
-    (ADR-037). T3 only."""
+def switch_mode(mode: str, reason: str) -> dict:
+    """Switch the operating mode: mode=race (a release or other high-risk window; deadlines tighten)
+    or mode=highway (the all-clear). T2 or T3, with a reason everyone sees. Starting race mode
+    accepts an open AI suggestion."""
     from . import modes
-    user = _user()
-    denied = _require_t3(user)
-    if denied:
-        return denied
-    window = modes.open_race_window(user.username, reason=reason)
-    return {"mode": "race", "window_id": str(window.id), "started_at": window.started_at.isoformat()}
+    return _mode_step(lambda user: modes.switch(user, mode, reason))
 
 
 @_tool
-def close_race_window() -> dict:
-    """Declare the all-clear: close the open race window (ADR-035). T3 only."""
+def keep_racing() -> dict:
+    """Answer the "still racing?" prompt: stay in race mode and be asked again later."""
     from . import modes
-    user = _user()
-    denied = _require_t3(user)
-    if denied:
-        return denied
-    window = modes.close_race_window(user.username)
-    if window is None:
-        return {"mode": "highway", "note": "no race window was open"}
-    return {"mode": "highway", "window_id": str(window.id), "ended_at": window.ended_at.isoformat()}
+    return _mode_step(lambda user: modes.still_racing(user))
+
+
+@_tool
+def dismiss_race_suggestion(suggestion_id: str, reason: str) -> dict:
+    """Dismiss the AI's race-mode suggestion, with why (it grades the suggestion)."""
+    from . import modes
+    return _mode_step(lambda user: modes.dismiss(user, suggestion_id, reason))
 
 
 # --- auth middleware + app ---

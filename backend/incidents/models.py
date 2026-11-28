@@ -419,6 +419,10 @@ class OperatingModeWindow(models.Model):
     reason = models.CharField(max_length=512, blank=True, default="")
     started_at = models.DateTimeField(default=timezone.now)
     ended_at = models.DateTimeField(null=True, blank=True)  # null = window still open
+    # ADR-053: the all-clear is declared too, and a long race is re-confirmed, never auto-closed.
+    closed_by = models.CharField(max_length=128, blank=True, default="")
+    close_reason = models.CharField(max_length=512, blank=True, default="")
+    confirmed_at = models.DateTimeField(null=True, blank=True)  # last "still racing" answer
 
     class Meta:
         ordering = ["-started_at", "-id"]
@@ -1209,4 +1213,21 @@ class TimerChange(models.Model):
 
     class Meta:
         ordering = ["-at", "-id"]
+
+
+class RaceSuggestion(models.Model):
+    """The AI proposing race mode (ADR-053 §2): it never switches; a T2 or T3 accepts or dismisses,
+    and both are recorded so the proposer can be graded (ADR-050)."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    reason = models.CharField(max_length=512)
+    evidence = models.JSONField(default=dict)  # e.g. the cases whose triage triggered it
+    state = models.CharField(max_length=12, default="open",
+                             choices=[("open", "Open"), ("accepted", "Accepted"), ("dismissed", "Dismissed")])
+    decided_by = models.CharField(max_length=128, blank=True, default="")
+    decision_reason = models.CharField(max_length=512, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
 
