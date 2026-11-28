@@ -1071,7 +1071,7 @@ The prototype uses a separate `operations_tick` command, per-communication autom
 ---
 
 ## ADR-052 — The SME layer: subject areas, engaged without touching the tier or the clock
-**Status:** Accepted (design; not yet built) · *Resolves watch#54 (spec-gap). Orthogonal to ADR-007 (tiers/tokens), ADR-012 (on-call), ADR-008 (authz).*
+**Status:** Accepted; mostly built (subject areas, Engage specialist, `SmeEngagement`, paging; the tier and clock are untouched). Not built: §3's AI-written specialist brief and §4's suggested areas from `match_hints` · *Resolves watch#54 (spec-gap). Orthogonal to ADR-007 (tiers/tokens), ADR-012 (on-call), ADR-008 (authz).*
 
 **Implementation state after PR #60: partially built locally, with deviations pending confirmation.** Named/subject-area selection, reason/evidence handoff, in-app paging receipts, acknowledgement deadlines and specialist actions exist; tier/token/SLA independence is preserved. The record belongs to the assessment root. Match hints/suggestions, an authored SME brief, provider-backed paging and `incident.sme_engaged` remain open. The prototype is not gated by the ADR-003 feature-flag seam. Routing/runtime/model convergence needs maintainer confirmation; the remaining decisions below are not silently superseded.
 
@@ -1556,4 +1556,32 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - Tests assert on ids, roles and `data-*` hooks, not on class names.
 - **Not yet done:**
   - The DRF login page is still unthemed.
+
+## ADR-073 — Hooks on case life-cycle events; the Sumo playbook → Watch → IRM pattern
+**Status:** Accepted (design; not yet built) · *Resolves #80 (spec-gap). Builds on ADR-023 (signed event webhooks), ADR-059 (correlating by the source's id), ADR-066 (IRM paging), ADR-070 (the assessment SLA).*
+
+**Context.** The first real deployment is Watch + Sumo Logic + Grafana IRM. Sumo monitors run an automation playbook whose first step calls Watch. If Watch is down, Sumo has to page IRM itself (a dead man's switch). Beyond that, Dave wants hooks registrable per case life-cycle event, not just webhooks in for intake and out for paging.
+
+**Decision (Dave, 2026-11-28).**
+1. **The playbook call acks now; Watch decides later.**
+   - Watch answers Sumo's call in under a second with the case it opened or matched (`CASE-0042`, stage, URL), and the playbook ends there.
+   - Assessment, enrichment and promotion happen inside Watch.
+   - The playbook's dead man's switch pages IRM only when Watch doesn't answer, or answers with an error. A slow assessment can never look like Watch being down.
+   - Once Watch has answered, the assessment SLA (ADR-070) is the backstop: if nobody concludes in time, T2 is paged.
+2. **Watch pages IRM directly when it's up.** Paging stays on Watch's `notify` seam: promotion, tier escalation, resolve clears.
+   - Sumo pages only as the dead man's switch.
+   - Both use one grouping key derived from Sumo's alert id, so if both fire (Watch received the call but the answer was lost), IRM shows one alert group, not two pages.
+3. **Hooks react; they never gate.** A hook runs after a life-cycle event and can't block or change the case.
+   - The events: case opened, assessed (concluded), promoted, acknowledged, escalated, resolved, sent to review, closed; race mode started or ended; communication sent.
+   - Delivery is at least once, with retries and a delivery log.
+   - Anything that should change the case comes back in through the API or MCP, as a person would (ADR-068).
+4. **First action: the signed webhook.** A hook POSTs the event in ADR-023's HMAC-signed format to a URL. It filters on event type and case fields (source, service, customer, severity, tier, stage). This generalizes `WebhookSubscription` rather than adding a second mechanism.
+   - Paging, email and "run a check" stay as they are today, and can become hook actions later if needed.
+
+**Open, for the build:**
+- The exact ack payload, and its idempotency on Sumo retries (ADR-009's dedupe key = Sumo's alert id).
+- How the grouping key is shared with the Sumo playbook's dead-man page.
+- The full event catalog and payload schema.
+- Who may register hooks (admins).
+- Managing hooks over the API, `wt` and MCP (ADR-068).
 
