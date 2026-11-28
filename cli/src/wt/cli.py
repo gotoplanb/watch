@@ -157,6 +157,12 @@ def run(args, client: Api):
                 | "sme-respond" | "remediation" | "report" | "outbox" | "rules" | "areas" \
                 | "heartbeats" | "maintenance":
             return _workspace(args, client)
+        case "timers":
+            _out(args, client.get("timers/"), _print_timers)
+        case "timer":
+            body = {"highway_seconds": duration(args.highway), "race_seconds": duration(args.race),
+                    "reason": args.reason}
+            _out(args, client.send("POST", f"timers/{args.key}/", body), lambda t: print(_timer_line(t)))
         case "api":
             reply = client.send(args.method.upper(), args.path, args.data)
             print(json.dumps(reply, indent=2) if not isinstance(reply, str) else reply)
@@ -350,6 +356,32 @@ def _workspace(args, client):
     elif command == "report":
         report = client.get(f"reports/?days={args.days}")
         print(json.dumps(report, indent=2))
+
+
+def duration(text: str) -> int:
+    """90s / 20m / 2h / 1d, or plain seconds."""
+    match = re.fullmatch(r"(\d+)([smhd]?)", text.strip())
+    if not match:
+        raise SystemExit(f"wt: expected a duration like 20m or 2h, got {text!r}")
+    return int(match.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[match.group(2)]
+
+
+def _span(seconds: int) -> str:
+    for unit, size in (("d", 86400), ("h", 3600), ("m", 60)):
+        if seconds >= size and seconds % size == 0:
+            return f"{seconds // size}{unit}"
+    return f"{seconds}s"
+
+
+def _timer_line(t) -> str:
+    return (f"{t['stage']:10} {t['key']:20} highway {_span(t['highway_seconds']):>5}  "
+            f"race {_span(t['race_seconds']):>5}  {t['label']}")
+
+
+def _print_timers(reply):
+    print(f"mode: {reply['mode']}")
+    for t in reply["timers"]:
+        print(_timer_line(t))
 
 
 def when(text: str):

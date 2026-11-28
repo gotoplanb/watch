@@ -134,14 +134,13 @@ class PolicyForm(StyledModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["recheck_minutes"].required = False
-        self.fields["recheck_minutes"].help_text = "Rerun the checks this often while monitoring; 0 turns it off."
+        for name, timer in (("communication_sla_seconds", "communication_sla"), ("review_seconds", "review_window"),
+                            ("recheck_minutes", "recheck")):
+            self.fields[name].required = False
+            self.fields[name].help_text = f"Blank uses the {timer.replace('_', ' ')} timer (#77)."
+        self.fields["recheck_minutes"].help_text += " 0 turns rechecks off."
         if self.instance.pk:
             self.initial["recipients"] = ", ".join(self.instance.recipients)
-
-    def clean_recheck_minutes(self):
-        value = self.cleaned_data.get("recheck_minutes")
-        return 30 if value is None else value
 
     def clean_recipients(self):
         text = self.cleaned_data["recipients"]
@@ -158,11 +157,11 @@ class PolicyForm(StyledModelForm):
             self.add_error("severity", "Use P1, P2, P3 or P4.")
         if data.get("impact") not in {"low", "moderate", "high"}:
             self.add_error("impact", "Choose low, moderate or high for confirmed degradation.")
-        if not 1 <= data.get("review_seconds", 0) <= 86400:
+        if data.get("review_seconds") is not None and not 1 <= data["review_seconds"] <= 86400:
             self.add_error("review_seconds", "Choose a review window between 1 and 86,400 seconds.")
-        if not 1 <= data.get("communication_sla_seconds", 0) <= 604800:
+        if data.get("communication_sla_seconds") is not None and not 1 <= data["communication_sla_seconds"] <= 604800:
             self.add_error("communication_sla_seconds", "Choose an SLA between 1 and 604,800 seconds.")
-        if data.get("recheck_minutes", 0) > 1440:
+        if (data.get("recheck_minutes") or 0) > 1440:
             self.add_error("recheck_minutes", "Recheck at least daily (at most 1,440 minutes); 0 turns rechecks off.")
         return data
 

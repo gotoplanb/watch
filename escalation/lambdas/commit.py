@@ -28,9 +28,13 @@ def handler(event, context=None):
     else:
         raise ValueError(f"unknown commit action: {action!r}")
 
+    from incidents import timers
     return {
         "committed": action,
         "caseId": case_id,
         "stage": case.stage,
         "tier": case.current_tier,
+        # The next tier's wait reads its timeout from here (TimeoutSecondsPath), from the timer
+        # catalog in the current mode, so edits and race mode apply at the next tier entry (#77).
+        "slaSeconds": timers.seconds(f"tier_sla_{case.current_tier.lower()}"),
     }

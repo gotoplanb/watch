@@ -179,12 +179,7 @@ ESCALATION_LOCAL_MODE = _bool("ESCALATION_LOCAL_MODE", True)
 ESCALATION_ENDPOINT_URL = _env("ESCALATION_ENDPOINT_URL", "")
 LAMBDA_SHIM_PORT = int(_env("LAMBDA_SHIM_PORT", "9050"))
 
-# Tier SLAs (seconds) — timeout on each waitForTaskToken (ADR-007)
-TIER_SLA_SECONDS = {
-    "T1": int(_env("SLA_T1_SECONDS", "900")),
-    "T2": int(_env("SLA_T2_SECONDS", "1800")),
-    "T3": int(_env("SLA_T3_SECONDS", "3600")),
-}
+# Tier SLAs and every other deadline live in the timer catalog (incidents/timers.py, ADR-070).
 
 # --- AI-drafted RCA: pluggable provider (ADR-033/034) ---
 # Flag-gated (`rca_ai_draft`, ADR-003); consumes the same rca_markdown assembly a human reviews.

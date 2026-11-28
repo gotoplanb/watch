@@ -3,7 +3,7 @@ import logging
 from django.db import transaction
 from django.db.models import Q
 
-from . import assessments, communications, diagnostics, evidence_capture
+from . import assessments, communications, diagnostics, evidence_capture, timers
 from .models import OPEN_STAGES, AssessmentCorrelation, AssessmentPolicy, Case, CaseStage, ServiceDependency
 
 logger = logging.getLogger(__name__)
@@ -275,8 +275,9 @@ def _conclude(pk, assessment, policy, runs):
     if policy.recipients:
         subject, body = communications.draft_text(assessment)
         communications.draft(pk, actor=AUTOMATION_ACTOR, subject=subject, body=body,
-                             recipients=policy.recipients, review_seconds=policy.review_seconds,
-                             sla_seconds=policy.communication_sla_seconds, auto_send=policy.auto_send,
+                             recipients=policy.recipients,
+                             review_seconds=timers.seconds("review_window", policy=policy),
+                             sla_seconds=timers.seconds("communication_sla", policy=policy), auto_send=policy.auto_send,
                              purpose="initial")
     _dispose(pk, policy, verdict, breached, reason)
 

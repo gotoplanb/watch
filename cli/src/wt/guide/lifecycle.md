@@ -32,10 +32,15 @@ It can be resolved at any tier. The engine's audit rows call the states OPEN and
 
 ## The clock
 
-Each tier has a deadline: by default 15 minutes at T1, 30 at T2, 60 at T3 (`SLA_T*_SECONDS`,
-set for the whole deployment; extending one incident's deadline is deliberately not supported yet,
-ADR-007). In the cloud, AWS Step Functions holds one wait per tier. Locally, `make dev` runs the
-same decisions without Step Functions.
+Each tier has a deadline: by default 15 minutes at T1, 30 at T2, 60 at T3 in highway mode, and
+8 / 15 / 30 in race mode. They live in the timer catalog with every other deadline (`wt timers`,
+the Timers page; an admin changes them with a reason, #77). A change applies at the next tier
+entry: the running tier keeps its deadline. Extending one incident's deadline is deliberately not
+supported (ADR-007). In the cloud, AWS Step Functions holds one wait per tier and reads its timeout
+from the catalog at tier entry. Locally, `make dev` runs the same decisions without Step Functions.
+
+Cases have deadlines before they're incidents too. The **assessment SLA** (20 minutes, 10 in race
+mode) pages the T2 on call once if a case is still assessing when it runs out.
 
 When a deadline passes, **acknowledged or not**, the incident escalates automatically, recorded as
 `system:auto-escalation`, and the next tier's clock starts. At T3 there is nowhere further to go:

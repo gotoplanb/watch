@@ -16,5 +16,9 @@ def handler(event, context=None):
     _bootstrap.setup_django()
     from incidents import services
 
-    case = services.record_tier_token(event["caseId"], event["tier"], event["taskToken"])
+    # slaSeconds is the timeout Step Functions itself is using for this wait (TimeoutSecondsPath), so
+    # the deadline Watch shows is exactly when the engine will escalate (#77).
+    sla = event.get("slaSeconds")
+    case = services.record_tier_token(event["caseId"], event["tier"], event["taskToken"],
+                                      sla_seconds=int(sla) if sla else None)
     return {"recorded": True, "caseId": event["caseId"], "tier": case.current_tier}

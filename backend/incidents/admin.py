@@ -9,6 +9,8 @@ from .models import (
     Annotation,
     ErrorSpan,
     Case,
+    Timer,
+    TimerChange,
     OAuthClient,
     OAuthToken,
     OnCallShift,
@@ -181,3 +183,17 @@ admin.site.unregister(User)
 @admin.register(User)
 class WatchUserAdmin(UserAdmin):
     actions = [force_sign_out]
+
+
+@admin.register(Timer)
+class TimerAdmin(admin.ModelAdmin):
+    list_display = ["key", "highway_seconds", "race_seconds", "updated_by", "updated_at"]
+    readonly_fields = ["key", "highway_seconds", "race_seconds", "updated_by", "updated_at"]  # edit on /ui/timers/ (audited)
+
+
+@admin.register(TimerChange)
+class TimerChangeAdmin(admin.ModelAdmin):
+    list_display = ["timer", "old_highway", "new_highway", "old_race", "new_race", "changed_by", "reason", "at"]
+
+    def has_change_permission(self, request, obj=None):
+        return False  # the audit trail is append-only

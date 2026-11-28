@@ -1,7 +1,10 @@
 """Unit tests for the Step Functions client wrapper (ADR-001/007/010), with boto3
 mocked — covers local-mode no-ops and the real-mode start/send paths."""
+import json
 from types import SimpleNamespace
 from unittest import mock
+
+import pytest
 
 from incidents import escalation
 
@@ -11,12 +14,14 @@ def _incident(**kw):
     return SimpleNamespace(id="11111111", current_tier="T1", **kw)
 
 
+@pytest.mark.django_db
 def test_start_escalation_local(settings):
     settings.ESCALATION_LOCAL_MODE = True
     arn = escalation.start_escalation(_incident())
     assert arn.startswith("local:execution:")
 
 
+@pytest.mark.django_db
 def test_start_escalation_real(settings):
     settings.ESCALATION_LOCAL_MODE = False
     settings.ESCALATION_STATE_MACHINE_ARN = "arn:aws:states:::stateMachine:Escalation"
@@ -25,7 +30,8 @@ def test_start_escalation_real(settings):
     with mock.patch.object(escalation.boto3, "client", return_value=fake):
         arn = escalation.start_escalation(_incident())
     assert arn == "arn:exec:1"
-    fake.start_execution.assert_called_once()
+    sent = json.loads(fake.start_execution.call_args.kwargs["input"])
+    assert sent == {"caseId": "11111111", "tier": "T1", "slaSeconds": 900}  # T1's catalog value (#77)
 
 
 def test_client_uses_endpoint_url_and_unsigned_for_sfn_local(settings):

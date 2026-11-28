@@ -33,16 +33,12 @@ SFN_ENDPOINT = "http://localhost:8083"
 ASL_PATH = Path(__file__).resolve().parents[4] / "escalation" / "statemachine.asl.json"
 
 
-def _definition(timeouts=None) -> str:
-    raw = (
+def _definition() -> str:
+    return (
         ASL_PATH.read_text()
         .replace("${record_token_function_arn}", "record_token")
         .replace("${commit_function_arn}", "commit")
     )
-    spec = json.loads(raw)
-    for state, secs in (timeouts or {}).items():
-        spec["States"][state]["TimeoutSeconds"] = secs
-    return json.dumps(spec)
 
 
 def _poll(fn, timeout=20, interval=0.3):
@@ -72,12 +68,12 @@ def sfn():
     )
 
 
-def _state_machine(sfn, name, timeouts=None) -> str:
+def _state_machine(sfn, name) -> str:
     # Step Functions Local keeps a deleted machine's name reserved for the life of the container,
     # so each run registers its own name.
     name = f"{name}-{uuid.uuid4().hex[:8]}"
     return sfn.create_state_machine(
-        name=name, definition=_definition(timeouts),
+        name=name, definition=_definition(),
         roleArn="arn:aws:iam::000000000000:role/Dummy",
     )["stateMachineArn"]
 
@@ -97,7 +93,7 @@ def test_human_escalate_then_resolve_runs_to_succeeded(shim, sfn):
     sm = _state_machine(sfn, "EscalationHuman")
     execution = sfn.start_execution(
         stateMachineArn=sm, name=f"h-{inc.id.hex[:10]}",
-        input=json.dumps({"caseId": str(inc.id), "tier": "T1"}),
+        input=json.dumps({"caseId": str(inc.id), "tier": "T1", "slaSeconds": 900}),
     )["executionArn"]
 
     tok1 = _poll(lambda: _token_at(inc.id, Tier.T1))
@@ -123,13 +119,16 @@ def test_human_escalate_then_resolve_runs_to_succeeded(shim, sfn):
 
 def test_sla_timeout_auto_escalates_with_system_actor(shim, sfn):
     inc = _incident("e2e-timeout")
-    sm = _state_machine(sfn, "EscalationTimeout", timeouts={"T1_Wait": 2})
+    sm = _state_machine(sfn, "EscalationTimeout")
+    # The T1 timeout comes from the start input (TimeoutSecondsPath, #77): 2 seconds here.
     sfn.start_execution(
         stateMachineArn=sm, name=f"t-{inc.id.hex[:10]}",
-        input=json.dumps({"caseId": str(inc.id), "tier": "T1"}),
+        input=json.dumps({"caseId": str(inc.id), "tier": "T1", "slaSeconds": 2}),
     )
 
     assert _poll(lambda: _token_at(inc.id, Tier.T1)), "record_token did not persist a T1 token"
+    t1 = incidents().get(pk=inc.id)
+    assert (t1.sla_deadline_at - t1.updated_at).total_seconds() < 5  # Watch shows the engine's own timeout
     # Do nothing — the 2s SLA elapses and the timeout auto-escalates.
     assert _poll(lambda: incidents().get(pk=inc.id).current_tier == Tier.T2, timeout=25)
     assert Transition.objects.filter(

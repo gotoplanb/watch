@@ -8,6 +8,7 @@ from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
 
+from . import timers
 from .assessments import AssessmentConflict, append
 from .models import Case, Communication, CommunicationRevision, OutboxMessage
 
@@ -51,9 +52,14 @@ def _content(subject, body, recipients):
 
 
 @transaction.atomic
-def draft(pk, *, actor, subject, body, recipients, review_seconds=300, sla_seconds=900,
+def draft(pk, *, actor, subject, body, recipients, review_seconds=None, sla_seconds=None,
           auto_send=False, purpose="update", sla_deadline=None):
     assessment = Case.objects.select_for_update().get(pk=pk)
+    # Unset windows come from the timer catalog, for the case's policy and the current mode (#77).
+    if review_seconds is None:
+        review_seconds = timers.seconds("review_window", policy=assessment.automation_policy)
+    if sla_seconds is None:
+        sla_seconds = timers.seconds("communication_sla", policy=assessment.automation_policy)
     subject, body, recipients = _content(subject, body, recipients)
     if not 1 <= review_seconds <= 86400 or not 1 <= sla_seconds <= 604800:
         raise ValueError("Choose a positive review window and SLA within the supported range.")

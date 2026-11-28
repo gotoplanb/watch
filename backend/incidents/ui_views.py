@@ -14,13 +14,13 @@ from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from django.contrib import messages
 
 from . import apikeys
 from . import checks as checks_svc
-from . import envview, irm_schedule, services, session_index
+from . import envview, irm_schedule, modes, services, session_index, timers
 from .models import (
     AnnotationTag,
     CheckSource,
@@ -556,3 +556,40 @@ def link_remove(request, link_id):
     if src is not None:
         return _record_detail_redirect(src)
     return redirect("ui:incident_list")
+
+
+# --- Timers (#77): every deadline, highway and race values, admin-editable with a reason ---
+
+def _minutes_to_seconds(text: str) -> int:
+    try:
+        value = float(text)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Enter minutes as a number.") from exc
+    return round(value * 60)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def timers_view(request):
+    if request.method == "POST":
+        try:
+            timers.update(request.POST.get("key", ""), user=request.user, reason=request.POST.get("reason", ""),
+                          highway_seconds=_minutes_to_seconds(request.POST.get("highway_minutes")),
+                          race_seconds=_minutes_to_seconds(request.POST.get("race_minutes")))
+            messages.success(request, "Timer saved. It applies the next time it starts.")
+        except PermissionError as exc:
+            return HttpResponseForbidden(str(exc))
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return redirect("ui:timers")
+    rows = timers.catalog()
+    for row in rows:
+        row.update(highway=timers.human(row["highway_seconds"]), race=timers.human(row["race_seconds"]),
+                   highway_minutes=f"{row['highway_seconds'] / 60:g}", race_minutes=f"{row['race_seconds'] / 60:g}")
+    stages = [(stage, [r for r in rows if r["stage"] == stage]) for stage in ("assessing", "incident", "review")]
+    from .models import TimerChange
+    return render(request, "incidents/timers.html", {
+        "stages": stages, "mode": modes.current_mode(),
+        "can_edit": request.user.is_staff or request.user.is_superuser,
+        "changes": TimerChange.objects.select_related("changed_by")[:20],
+    })

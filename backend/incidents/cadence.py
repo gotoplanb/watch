@@ -11,7 +11,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import assessments, automation, communications, escalation, heartbeats, irm_schedule, services
+from . import assessments, automation, communications, escalation, heartbeats, irm_schedule, services, timers
 from .models import Case, CaseStage, Communication, DiagnosticRun, OperationsHeartbeat, SmeEngagement, Tier
 
 logger = logging.getLogger(__name__)
@@ -93,9 +93,9 @@ def _schedule_recheck(pk, now):
     if row.assessment_status != "monitoring" or row.next_recheck_at is not None:
         return False
     policy = automation.policy_for(row)
-    if policy is None or not policy.recheck_minutes:
+    if policy is None or policy.recheck_minutes == 0:  # 0 turns rechecks off; blank = the catalog
         return False
-    row.next_recheck_at = now + timedelta(minutes=policy.recheck_minutes)
+    row.next_recheck_at = now + timedelta(seconds=timers.seconds("recheck", policy=policy))
     row.save(update_fields=["next_recheck_at"])
     return True
 
@@ -112,8 +112,31 @@ def _recheck_due(pk):
     return True
 
 
+def _expire_assessment_sla(pk, now):
+    """The assessment SLA ran out with the case still assessing (#77): page the T2 on call once and
+    give them the case. Automation and T1 can still conclude; T2 now knows it's waiting."""
+    row = Case.objects.select_for_update().get(pk=pk)
+    if (row.stage != CaseStage.ASSESSING or row.assessment_escalated_at or not row.assessment_due_at
+            or row.assessment_due_at > now):
+        return False
+    t2 = services.on_call_user(Tier.T2)
+    row.assessment_escalated_at = now
+    fields = ["assessment_escalated_at", "updated_at"]
+    if t2:
+        row.assignee = t2
+        fields.append("assignee")
+    row.save(update_fields=fields)
+    who = f"paged {t2.username} (T2 on call)" if t2 else "no T2 on call: paged the T2 rota"
+    assessments.append(row, "assessment_sla_expired",
+                       f"Assessment SLA ran out with the case still assessing; {who}.", DEADLINE_ACTOR,
+                       {"due_at": row.assessment_due_at.isoformat(), "paged": t2.username if t2 else None})
+    services.page_on_tier_entry(row, Tier.T2)
+    return True
+
+
 def tick():
-    counts = {"communications": 0, "handoffs": 0, "escalations": 0, "rechecks": 0, "silent": 0, "errors": 0}
+    counts = {"communications": 0, "handoffs": 0, "escalations": 0, "rechecks": 0, "silent": 0,
+              "assessment_slas": 0, "errors": 0}
     now = timezone.now()
     cutoff = now - timedelta(hours=1)
     _sweep(Case.objects.filter(automation_state="running", updated_at__lt=cutoff).values_list("pk", flat=True),
@@ -136,6 +159,9 @@ def tick():
            .values_list("pk", flat=True), lambda pk: _schedule_recheck(pk, now), counts)
     _sweep(monitoring.filter(next_recheck_at__lte=now).values_list("pk", flat=True), _recheck_due, counts, "rechecks")
     _sweep(heartbeats.overdue(now), lambda pk: heartbeats.check_silence(pk, now), counts, "silent")
+    _sweep(Case.objects.filter(stage=CaseStage.ASSESSING, assessment_escalated_at__isnull=True,
+                               assessment_due_at__lte=now).values_list("pk", flat=True),
+           lambda pk: _expire_assessment_sla(pk, now), counts, "assessment_slas")
     try:
         irm_schedule.sync_if_due(now)  # ADR-066 §7; a no-op unless IRM schedules are configured
     except Exception:

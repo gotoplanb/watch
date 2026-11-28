@@ -16,7 +16,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from . import apikeys, escalation, events, flags, handoff_ai, notify, queue
+from . import apikeys, escalation, events, flags, handoff_ai, notify, queue, timers
 from .models import (
     Annotation,
     Case,
@@ -235,7 +235,7 @@ def record_tier_token(case_id, tier: str, token: str, sla_seconds: int | None = 
     if case.current_tier == tier and case.current_task_token == token and case.sla_deadline_at:
         return case
     if sla_seconds is None:
-        sla_seconds = settings.TIER_SLA_SECONDS.get(tier, 0)
+        sla_seconds = timers.seconds(f"tier_sla_{str(tier).lower()}")  # the catalog, this mode (#77)
     case.current_tier = tier
     case.current_task_token = token
     case.sla_deadline_at = timezone.now() + timedelta(seconds=sla_seconds)

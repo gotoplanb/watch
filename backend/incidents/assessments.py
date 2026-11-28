@@ -9,7 +9,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from . import events
+from . import events, timers
 from .models import (
     OPEN_STAGES,
     AssessmentConfidence,
@@ -64,7 +64,8 @@ def receive(*, title, source, signal, customer="", service="", supplier="", payl
             case = Case.objects.create(
                 dedupe_key=dedupe, title=title, source=source, signal=signal, payload=payload,
                 customer=customer, service=service, supplier=supplier,
-                signal_at=signal_at or timezone.now(), assignee=assignee, correlation_key=correlation_key)
+                signal_at=signal_at or timezone.now(), assignee=assignee, correlation_key=correlation_key,
+                assessment_due_at=timezone.now() + timedelta(seconds=timers.seconds("assessment_sla")))
     except IntegrityError:  # pragma: no cover - a concurrent delivery won the insert
         return Case.objects.get(dedupe_key=dedupe, stage__in=OPEN_STAGES), False
     append(case, "signal_received", signal, actor,

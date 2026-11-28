@@ -65,6 +65,7 @@ def build() -> argparse.ArgumentParser:
     _incidents(sub)
     _signals(sub)
     _workspace(sub)
+    _timers(sub)
     _raw(sub)
     return p
 
@@ -374,6 +375,21 @@ def _specialists_and_rca(sub):
                    "checked. Its owner may update it, as may anyone who can act on the case.", ["wt --as t2a remediation <id> state=done verification=\"canary live\""])
     fix.add_argument("id")
     fix.add_argument("pairs", nargs="+", help=PAIRS_HELP)
+
+
+def _timers(sub):
+    _command(sub, "timers", "Every deadline, with its highway and race value.",
+             "Watch runs on deadlines at every stage of a case: the assessment SLA (pages T2), the "
+             "tier limits, communication windows, rechecks, specialist acknowledgement, the RCA SLOs. "
+             "Race mode uses each timer's race value (#77). Each line: stage, key, highway, race, name.",
+             ["wt --as t1a timers"])
+    timer = _command(sub, "timer", "Change a timer (admins only; the reason is audited).",
+                     "Applies the next time that timer starts; running deadlines keep their value.",
+                     ["wt --as admin timer assessment_sla --highway 20m --race 10m --reason \"agreed with ops\""])
+    timer.add_argument("key")
+    timer.add_argument("--highway", required=True, help="e.g. 20m, 2h, 90s")
+    timer.add_argument("--race", required=True, help="e.g. 10m")
+    timer.add_argument("--reason", required=True)
 
 
 def _raw(sub):

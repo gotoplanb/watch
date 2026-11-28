@@ -58,7 +58,7 @@ def _run(sfn, arn, test_case: str, name: str) -> str:
     execution = sfn.start_execution(
         stateMachineArn=f"{arn}#{test_case}",
         name=name,
-        input=json.dumps({"caseId": "11111111-1111-1111-1111-111111111111"}),
+        input=json.dumps({"caseId": "11111111-1111-1111-1111-111111111111", "slaSeconds": 900}),
     )
     arn_exec = execution["executionArn"]
     for _ in range(50):

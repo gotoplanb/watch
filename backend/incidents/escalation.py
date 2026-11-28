@@ -38,7 +38,9 @@ def _client(endpoint_url: str | None = None):
 
 def start_escalation(case) -> str:
     """Start the per-case execution. Returns the execution ARN (or a local stub)."""
-    payload = {"caseId": str(case.id), "tier": case.current_tier}
+    from . import timers
+    payload = {"caseId": str(case.id), "tier": case.current_tier,
+               "slaSeconds": timers.seconds(f"tier_sla_{case.current_tier.lower()}")}
     if settings.ESCALATION_LOCAL_MODE or not settings.ESCALATION_STATE_MACHINE_ARN:
         arn = f"local:execution:{case.id}"
         logger.info("escalation.start (local) case=%s arn=%s", case.id, arn)

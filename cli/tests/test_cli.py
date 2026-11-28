@@ -333,3 +333,21 @@ def test_maintenance_list_and_add_with_relative_times(server, capsys):
     assert sent["ends_at"].endswith("+00:00")
     assert "Square: upgrade" in capsys.readouterr().out
     assert cli.when("") == ""
+
+
+def test_timers_list_and_set(server, capsys):
+    row = {"key": "assessment_sla", "label": "Assessment SLA", "stage": "assessing",
+           "highway_seconds": 1200, "race_seconds": 600}
+    server.reply("GET", "/api/timers/", body={"mode": "race", "timers": [row, {**row, "key": "x",
+                                                                                "highway_seconds": 90}]})
+    server.reply("POST", "/api/timers/assessment_sla/", body={**row, "highway_seconds": 7200})
+    cli.main(["--as", "t1a", "timers"])
+    cli.main(["--as", "t1a", "timer", "assessment_sla", "--highway", "2h", "--race", "600",
+              "--reason", "ops"])
+    assert server.calls[-1][3] == {"highway_seconds": 7200, "race_seconds": 600, "reason": "ops"}
+    out = capsys.readouterr().out
+    assert "mode: race" in out
+    assert "assessing  assessment_sla       highway   20m  race   10m  Assessment SLA" in out
+    assert "highway   90s" in out and "highway    2h" in out
+    with pytest.raises(SystemExit, match="duration"):
+        cli.main(["--as", "t1a", "timer", "x", "--highway", "soon", "--race", "1m", "--reason", "r"])

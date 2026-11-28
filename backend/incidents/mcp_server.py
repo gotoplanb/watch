@@ -597,6 +597,15 @@ def link_cases(number: str, other: str, kind: str = "relates_to") -> dict:
                                          for r in services.links_for(case)]}
 
 
+@_tool
+def get_timers() -> dict:
+    """Every deadline Watch keeps (#77): its stage, what fires when it runs out, and its value in
+    highway and race mode, plus the current mode. Changing timers is an admin task in the UI or API."""
+    from . import modes, timers
+    _user()
+    return {"mode": str(modes.current_mode()), "timers": timers.catalog()}
+
+
 # Every case life-cycle action and the tool that does it (ADR-068). The contract test fails when an
 # action exists without a tool here.
 LIFECYCLE_TOOLS = {

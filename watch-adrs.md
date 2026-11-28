@@ -1452,3 +1452,27 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - **Clients:** MCP tools `list_cases`, `get_case`, `acknowledge`, `escalate`, `resolve`, `add_note`, `mark_for_review`; the rest of the ADR-068 case surface follows. `wt` has `cases`, `review` and `wait --stage`, plus `incidents` and `assessments` as stage shortcuts.
 - **UI:** until #75, `/ui/cases/<id>/` opens the assessment workspace (for cases that began from a signal) or the incident page (direct intake). The standalone RCA pages are gone.
 
+## ADR-070 — Timers in one catalog, with highway and race values
+**Status:** Accepted (2026-11-28). Resolves #77 (spec-gap). Realizes ADR-053 §4's mode-aware deadlines (the tier limits move to `TimeoutSecondsPath`); refines ADR-007 (tier SLAs are no longer deployment env vars), ADR-061 (recheck), ADR-055 (communication windows) and ADR-052 (specialist acknowledgement).
+
+**Context.** Watch runs on deadlines at every stage of a case: automation works an assessment, but timers force what must happen anyway, such as an email going out or T2 being paged. Those timers lived in four places (env vars, per-policy fields, form defaults, code), none had a race value, and nothing pulled T2 into an assessment that sat unresolved.
+
+**Decision.**
+1. **One catalog** (`incidents/timers.py`): each timer has a key, a name, its stage, what fires when it runs out, and a **highway and a race value**.
+   - **Assessing:** `assessment_sla`, `recheck`, `communication_sla`, `review_window`.
+   - **Incident:** `tier_sla_t1..t3`, `specialist_ack`.
+   - **Review:** `rca_to_t3`, `external_rca` (used by #79).
+   - Values live in the `Timer` table, seeded from the catalog.
+2. **One read path:** `timers.seconds(key, policy=None)` in the current mode. Nothing reads a deadline any other way.
+3. **Policy overrides** (Dave's open question, decided by default here; revisit freely): a policy's existing communication SLA, review window and recheck fields override the **highway** value for its scope, and blank uses the catalog. **Race mode never loosens a timer:** it takes the shorter of the override and the race value.
+4. **Assessment SLA** (20 min highway / 10 race, set when the case opens): if the case is still assessing when it runs out, the operations sweep pages the T2 on call once, assigns the case to them, and records `assessment_sla_expired`.
+5. **Changes apply at the next boundary.** Running deadlines are never rewritten (ADR-053 §4).
+   - **Tier limits in the real engine:** each tier's wait reads its timeout at tier entry (`TimeoutSecondsPath`). T1's comes from the start input, T2's and T3's from the commit Lambda's result. `record_token` stores that same value, so the deadline Watch shows is when the engine escalates.
+6. **Admins edit, with a reason.** The Timers page (`/ui/timers/`), `POST /api/timers/<key>/` and `wt timer` all require one. Every change is a `TimerChange` row (who, old → new, why).
+   - **Reading is open to all:** `wt timers`, `GET /api/timers/`, and the MCP tool `get_timers`. Changing timers stays out of MCP, as admin configuration (ADR-068 §6).
+
+**Consequences.**
+- One place to see and tune every deadline, and race mode finally changes them.
+- **Engine compatibility:** the ASL now needs `slaSeconds` in the start input and in the commit result. Deploy watch and platform's copy of the ASL together, as with ADR-069.
+- `SLA_T*_SECONDS` / `TIER_SLA_SECONDS` no longer drive anything and can be removed.
+

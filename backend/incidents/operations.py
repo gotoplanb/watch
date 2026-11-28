@@ -6,7 +6,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from . import assessments
+from . import assessments, timers
 from .models import (
     Case, CuratedEvent, EvidenceAttachment, RcaProjection,
     RemediationTask, SmeEngagement,
@@ -115,7 +115,7 @@ def add_history_note(pk, *, user, body="", photos=()):
 
 
 @transaction.atomic
-def engage(pk, *, user, target=None, area=None, reason, selected, request_id, ack_seconds=300):
+def engage(pk, *, user, target=None, area=None, reason, selected, request_id, ack_seconds=None):
     row = lock_case(pk, user)
     if not row.promoted_at:
         raise ValueError("Promote to an incident before engaging a specialist.")
@@ -129,7 +129,8 @@ def engage(pk, *, user, target=None, area=None, reason, selected, request_id, ac
     engagement, created = SmeEngagement.objects.get_or_create(
         request_id=request_id, defaults={"case": row, "target": target, "area": area,
                                          "requested_by": user, "reason": reason.strip(),
-                                         "ack_deadline": timezone.now() + timedelta(seconds=ack_seconds)},
+                                         "ack_deadline": timezone.now() + timedelta(
+                                             seconds=ack_seconds or timers.seconds("specialist_ack"))},
     )
     if not created:
         if engagement.case_id != row.pk:

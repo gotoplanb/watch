@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from . import assessments, automation, communications, operations, reporting, services
+from . import assessments, automation, communications, operations, reporting, services, timers
 from .assessment_forms import ConclusionForm, EvidenceForm, PromotionForm, ReasonForm
 from .models import (
     Case, AssessmentPolicy, Communication, DiagnosticRule, DiagnosticRun, EvidenceAttachment,
@@ -47,7 +47,12 @@ def _forms(row, data=None, files=None, action=None):
                "attachment": AttachmentForm, "operation": OperationalActionForm, "engage": SmeForm,
                "curate": CurateForm, "rca": RcaForm, "remediation": RemediationForm, "claim": ReasonForm, "context": ContextForm}
     subject, body = communications.draft_text(row)
-    initial = {"context": {"severity": row.severity, "impact": row.impact}, "email": {"subject": subject, "body": body}, "engage": {"request_id": uuid.uuid4()}}
+    policy = row.automation_policy
+    initial = {"context": {"severity": row.severity, "impact": row.impact},
+               "email": {"subject": subject, "body": body,
+                         "review_seconds": timers.seconds("review_window", policy=policy),
+                         "sla_seconds": timers.seconds("communication_sla", policy=policy)},
+               "engage": {"request_id": uuid.uuid4(), "ack_seconds": timers.seconds("specialist_ack")}}
     projection = getattr(row, "rca_projection", None)
     if projection:
         initial["rca"] = {name: getattr(projection, name) for name in RcaForm.base_fields}

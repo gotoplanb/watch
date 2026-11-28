@@ -147,6 +147,9 @@ class Case(models.Model):
     recurrence_key = models.CharField(max_length=128, blank=True)
     # ADR-061: when a "monitoring" case next reruns its policy's checks (null: not scheduled).
     next_recheck_at = models.DateTimeField(null=True, blank=True)
+    # #77: the assessment SLA. When it passes while the case is still assessing, T2 is paged once.
+    assessment_due_at = models.DateTimeField(null=True, blank=True)
+    assessment_escalated_at = models.DateTimeField(null=True, blank=True)
 
     assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                  on_delete=models.SET_NULL, related_name="cases")
@@ -867,13 +870,14 @@ class AssessmentPolicy(models.Model):
     auto_promote = models.BooleanField(default=False)
     auto_close_no_issue = models.BooleanField(default=False)
     auto_send = models.BooleanField(default=False)
-    communication_sla_seconds = models.PositiveIntegerField(default=900)
-    review_seconds = models.PositiveIntegerField(default=300)
+    # Optional overrides of the timer catalog for this policy's scope (#77); blank = the catalog.
+    communication_sla_seconds = models.PositiveIntegerField(null=True, blank=True)
+    review_seconds = models.PositiveIntegerField(null=True, blank=True)
     severity = models.CharField(max_length=2, default="P2")
     impact = models.CharField(max_length=16, default="moderate")
     route_to_t2 = models.BooleanField(default=False)
     # ADR-061: how often a "monitoring" assessment reruns this policy's checks; 0 turns it off.
-    recheck_minutes = models.PositiveIntegerField(default=30)
+    recheck_minutes = models.PositiveIntegerField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -1135,3 +1139,33 @@ class MaintenanceWindow(models.Model):
     def __str__(self):
         scope = " / ".join(filter(None, [self.supplier, self.customer, self.service]))
         return f"{scope}: {self.starts_at:%Y-%m-%d %H:%M} → {self.ends_at:%H:%M} ({self.reason})"
+
+
+class Timer(models.Model):
+    """One deadline's values in highway and race mode (#77). What the timer is and what fires when
+    it runs out live in `incidents.timers.CATALOG`; only the values are editable."""
+    key = models.CharField(max_length=32, primary_key=True)
+    highway_seconds = models.PositiveIntegerField()
+    race_seconds = models.PositiveIntegerField()
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+
+    def __str__(self):
+        return f"{self.key}: {self.highway_seconds}s / race {self.race_seconds}s"
+
+
+class TimerChange(models.Model):
+    """Audit of a timer edit: who, old → new, and why (#77)."""
+    timer = models.ForeignKey(Timer, related_name="changes", on_delete=models.CASCADE)
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    old_highway = models.PositiveIntegerField()
+    old_race = models.PositiveIntegerField()
+    new_highway = models.PositiveIntegerField()
+    new_race = models.PositiveIntegerField()
+    reason = models.CharField(max_length=512)
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-at", "-id"]
+

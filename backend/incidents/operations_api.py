@@ -19,7 +19,7 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from . import assessments, communications, operations, reporting, services
+from . import assessments, communications, operations, reporting, services, timers
 from .models import (
     Communication, DiagnosticRule, MaintenanceWindow, OutboxMessage, RemediationTask, SmeEngagement,
     SubjectArea,
@@ -359,3 +359,25 @@ def maintenance_windows(request):
         created_by=request.user.username,
         **{k: str(request.data.get(k) or "").strip()[:128] for k in ("supplier", "customer", "service")})
     return Response(_window_json(window), status=status.HTTP_201_CREATED)
+
+
+# --- timers (#77) --------------------------------------------------------------------------------
+
+@api_view(["GET"])
+def timer_list(request):
+    """Every timer with its highway and race value and what fires (`wt timers`)."""
+    from . import modes
+    return Response({"mode": str(modes.current_mode()), "timers": timers.catalog()})
+
+
+@api_view(["POST"])
+def timer_update(request, key):
+    """`{"highway_seconds": 1200, "race_seconds": 600, "reason": "…"}`, admins only, audited."""
+    data = request.data
+    try:
+        timers.update(key, user=request.user, reason=str(data.get("reason", "")),
+                      highway_seconds=data.get("highway_seconds"), race_seconds=data.get("race_seconds"))
+    except (PermissionError, ValueError) as exc:
+        code, message = _classify(exc)
+        return _error(message, code)
+    return Response(next(t for t in timers.catalog() if t["key"] == key))
