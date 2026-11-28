@@ -6,6 +6,7 @@ plain field names (`{"body": "…"}`); the form prefix is added here. Users are 
 where a form expects a user (`target`, `owner`).
 """
 from datetime import timedelta
+from types import SimpleNamespace
 
 from django import forms
 from django.contrib.auth.models import User
@@ -144,40 +145,58 @@ def _error(message, code, **extra):
     return Response({"detail": message, **extra}, status=code)
 
 
+def _classify(exc):
+    """The domain's exceptions as (HTTP status, message), the same mapping the UI uses."""
+    if isinstance(exc, PermissionError):
+        return status.HTTP_403_FORBIDDEN, str(exc)
+    if isinstance(exc, assessments.AssessmentConflict):
+        return status.HTTP_409_CONFLICT, str(exc)
+    if isinstance(exc, ValueError):
+        return status.HTTP_400_BAD_REQUEST, str(exc)
+    raise exc
+
+
 def _guarded(fn):
     """Map the domain's exceptions to HTTP, as the UI does."""
     try:
         return fn()
-    except PermissionError as exc:
-        return _error(str(exc), status.HTTP_403_FORBIDDEN)
-    except assessments.AssessmentConflict as exc:
-        return _error(str(exc), status.HTTP_409_CONFLICT)
-    except ValueError as exc:
-        return _error(str(exc), status.HTTP_400_BAD_REQUEST)
+    except (PermissionError, ValueError) as exc:
+        code, message = _classify(exc)
+        return _error(message, code)
+
+
+def perform_action(user, row, name, payload, files=None) -> tuple[int, dict]:
+    """One workspace action for any caller (API, MCP): the page's own form and handler, so the
+    rules can't drift. `payload` uses plain field names. Returns (HTTP status, body); the body
+    lists the history entries the action added."""
+    if name not in WORKSPACE_ACTIONS:
+        return status.HTTP_400_BAD_REQUEST, {
+            "detail": f"Unknown action {name!r}; choose one of: {', '.join(sorted(WORKSPACE_ACTIONS))}."}
+    can_participate = name in PARTICIPANT_ACTIONS and participates(row, user)
+    if not (_can_manage_case(user, row) or can_participate):
+        return status.HTTP_403_FORBIDDEN, {"detail": "Your responder role does not permit this action."}
+    files = files if files is not None else MultiValueDict()
+    data, uploads = prefixed(name, with_page_defaults(_forms(row)[name], payload), files)
+    form = _forms(row, data, uploads, name)[name]
+    if not form.is_valid():
+        return status.HTTP_400_BAD_REQUEST, {"detail": "Check the fields.", "errors": form.errors.get_json_data()}
+    before = row.history.order_by("-pk").values_list("pk", flat=True).first() or 0
+    try:
+        WORKSPACE_ACTIONS[name](SimpleNamespace(user=user, FILES=uploads), row.pk, row, form.cleaned_data,
+                                user.username)
+    except (PermissionError, ValueError) as exc:
+        code, message = _classify(exc)
+        return code, {"detail": message}
+    row.refresh_from_db()
+    return status.HTTP_200_OK, {"case": row.number, "stage": row.stage, "assessment_status": row.assessment_status,
+                                "events": events_json(row.history.filter(pk__gt=before).order_by("pk"))}
 
 
 def run_action(request, row, name):
-    """POST /api/assessments/<n>/actions/<name>/ — one workspace action."""
-    if name not in WORKSPACE_ACTIONS:
-        return _error(f"Unknown action {name!r}; choose one of: {', '.join(sorted(WORKSPACE_ACTIONS))}.",
-                      status.HTTP_400_BAD_REQUEST)
-    can_participate = name in PARTICIPANT_ACTIONS and participates(row, request.user)
-    if not (_can_manage_case(request.user, row) or can_participate):
-        return _error("Your responder role does not permit this action.", status.HTTP_403_FORBIDDEN)
+    """POST /api/cases/<n>/actions/<name>/: one workspace action."""
     payload = request.data.copy() if hasattr(request.data, "lists") else dict(request.data)
-    data, files = prefixed(name, with_page_defaults(_forms(row)[name], payload), request.FILES)
-    form = _forms(row, data, files, name)[name]
-    if not form.is_valid():
-        return _error("Check the fields.", status.HTTP_400_BAD_REQUEST, errors=form.errors.get_json_data())
-    before = row.history.order_by("-pk").values_list("pk", flat=True).first() or 0
-
-    def act():
-        WORKSPACE_ACTIONS[name](request, row.pk, row, form.cleaned_data, request.user.username)
-        row.refresh_from_db()
-        return Response({"case": row.number, "stage": row.stage, "assessment_status": row.assessment_status,
-                         "events": events_json(row.history.filter(pk__gt=before).order_by("pk"))})
-
-    return _guarded(act)
+    code, body = perform_action(request.user, row, name, payload, request.FILES)
+    return Response(body, status=code)
 
 
 # --- communications, engagements, remediations ---------------------------------------------------
@@ -188,8 +207,8 @@ def communication_detail(request, pk):
     return Response(communication_json(row, revisions=True))
 
 
-def _apply_communication(request, row, name):
-    actor, data = request.user.username, request.data
+def _apply_communication(user, row, name, data):
+    actor = user.username
     if name == "send":
         communications.send(row.pk, actor=actor, expected_version=int(data.get("expected_version", 0)))
         return None
@@ -199,32 +218,37 @@ def _apply_communication(request, row, name):
         return None
     form = RevisionForm(prefixed("draft", data)[0], prefix="draft")
     if not form.is_valid():
-        return _error("Check the draft fields.", status.HTTP_400_BAD_REQUEST,
-                      errors=form.errors.get_json_data())
+        return status.HTTP_400_BAD_REQUEST, {"detail": "Check the draft fields.", "errors": form.errors.get_json_data()}
     communications.edit(row.pk, actor=actor, **form.cleaned_data)
     return None
+
+
+def perform_communication(user, row, name, data) -> tuple[int, dict]:
+    """edit (new revision) / send / suppress a communication, for any caller (API, MCP)."""
+    if name not in COMMUNICATION_ACTIONS:
+        return status.HTTP_400_BAD_REQUEST, {"detail": "Choose edit, send, or suppress."}
+    if not _can_manage_case(user, row.case):
+        return status.HTTP_403_FORBIDDEN, {"detail": "Incident tier permissions are required to send, edit, "
+                                                     "or suppress this communication."}
+    try:
+        with transaction.atomic():
+            operations.lock_case(row.case_id, user)
+            failure = _apply_communication(user, row, name, data)
+    except (PermissionError, ValueError) as exc:
+        code, message = _classify(exc)
+        return code, {"detail": message}
+    if failure is not None:
+        return failure
+    row.refresh_from_db()
+    return status.HTTP_200_OK, communication_json(row, revisions=True)
 
 
 @api_view(["POST"])
 def communication_action(request, pk, name):
     """edit (new revision) / send / suppress, each pinned to `expected_version`."""
     row = get_object_or_404(Communication.objects.select_related("case"), pk=pk)
-    if name not in COMMUNICATION_ACTIONS:
-        return _error("Choose edit, send, or suppress.", status.HTTP_400_BAD_REQUEST)
-    if not _can_manage_case(request.user, row.case):
-        return _error("Incident tier permissions are required to send, edit, or suppress this "
-                      "communication.", status.HTTP_403_FORBIDDEN)
-
-    def act():
-        with transaction.atomic():
-            operations.lock_case(row.case_id, request.user)
-            failure = _apply_communication(request, row, name)
-        if failure is not None:
-            return failure
-        row.refresh_from_db()
-        return Response(communication_json(row, revisions=True))
-
-    return _guarded(act)
+    code, body = perform_communication(request.user, row, name, request.data)
+    return Response(body, status=code)
 
 
 @api_view(["POST"])

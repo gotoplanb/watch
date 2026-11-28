@@ -1404,6 +1404,17 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - The case model (#76) should land first, so the tools are built once around `case`, not twice around assessment and incident.
 - A bearer token reaches the whole case life cycle, as the API already allows (ADR-056 consequence). The per-user, revocable OAuth tokens and key rotation (ADR-030/038) carry that weight.
 
+**As built (2026-11-28).**
+- **38 tools** in `incidents/mcp_server.py`, replacing ADR-038's nine:
+  - **Assessing:** `open_case`, `add_evidence`, `run_check` / `list_saved_checks`, `attach_evidence` (base64), `conclude`, `monitor`, `close_no_issue`, `set_severity`, `take_ownership`, `retry`.
+  - **Incident:** `promote`, `acknowledge`, `escalate`, `resolve`, `record_action`, `draft_communication` / `edit_communication` / `send_communication` / `suppress_communication` / `list_communications`, `engage_specialist` / `list_subject_areas` / `respond_to_engagement`.
+  - **Review:** `mark_for_review`, `get_rca`, `update_rca`, `curate_rca`, `add_corrective_action`, `update_corrective_action`.
+  - **Throughout:** `add_note`, `link_cases`, `list_cases`, `get_case`, plus the session check and race-mode tools.
+- **One code path:** the tools call `operations_api.perform_action` / `perform_communication`, the same form, handler and permission check the page and `/api/cases/` use, so the three can't drift.
+- **Conversation-shaped replies:** each action returns the case as it now stands, the history entries it added, and `next` (what a responder would usually do at that stage).
+- **The contract test** (`test_mcp_lifecycle.py`) checks that every workspace action, communication action and `/api/cases/` action maps to a registered tool (`mcp_server.LIFECYCLE_TOOLS`). It also drives one case from a hand-opened signal to a T3-finalized RCA using MCP tools only.
+- **Still to come:** #79's per-section RCA review tools will be added the same way.
+
 ## ADR-069 — One case: assessment, incident and RCA are stages of one record
 **Status:** Accepted (2026-11-28, Dave). Resolves #76 (spec-gap). Supersedes ADR-031's standalone `Rca` and the assessment/incident split of ADR-054 (its decisions about signals, assessment and promotion stand; only the storage changes). Builds with ADR-068 (MCP for the whole case life cycle), #77 (timers) and #79 (the RCA review stage).
 

@@ -175,6 +175,11 @@ def get_case(number: str) -> dict:
         {"kind": row["kind_label"], "direction": row["direction"], "other": row["other_label"]}
         for row in services.links_for(case)
     ]
+    from . import operations_api
+    detail["communications"] = [operations_api.communication_json(c) for c in case.communications.all()]
+    detail["engagements"] = [operations_api.engagement_json(e) for e in case.engagements.all()]
+    detail["corrective_actions"] = [operations_api.remediation_json(t) for t in case.remediations.all()]
+    detail["next"] = _next_steps(case)
     return detail
 
 
@@ -255,6 +260,364 @@ def run_session_check(session_id: str = "", user_id: str = "") -> dict:
     if bridged:
         result["case"] = _summary(bridged)
     return result
+
+
+# --- tools: the rest of the case life cycle (ADR-068) ---------------------------------------------
+# Every workspace action, communication and review step is reachable here, so a person and their
+# assistant can work a case end to end without the browser. Each tool runs the same form, handler and
+# permission check as the page and the API (operations_api.perform_*), and returns the case as it now
+# stands plus the history entries the step added and what's left to do.
+
+
+def _next_steps(case) -> list[str]:
+    """What a responder would most likely do next at this stage, to keep a conversation moving."""
+    if case.stage == "assessing":
+        if case.assessment_status == "monitoring":
+            return ["recheck evidence (add_evidence / run_check)", "conclude, then promote or close_no_issue"]
+        if not case.history.filter(kind="evidence_added").exists():
+            return ["add_evidence or run_check", "conclude"]
+        return ["conclude", "promote (degraded) or close_no_issue (no issue) or monitor"]
+    if case.stage == "incident":
+        steps = [] if case.acknowledged_at else ["acknowledge"]
+        if case.communications.filter(state__in=["review", "expired"]).exists():
+            steps.append("review the pending communication (list_communications / send_communication)")
+        steps += ["record_action / add_note as you work", "escalate or resolve"]
+        if not case.needs_review:
+            steps.append("mark_for_review if this needs an RCA")
+        return steps
+    if case.stage == "review":
+        return ["get_rca, then update_rca / curate_rca", "add_corrective_action", "update_rca state=final (T3)"]
+    return []
+
+
+def _done(case, added=()) -> dict:
+    case.refresh_from_db()
+    return {"case": _summary(case), "added": list(added), "next": _next_steps(case)}
+
+
+def _workspace(number: str, action: str, payload: dict, files=None) -> dict:
+    from . import operations_api
+    user = _user()
+    case = _get(number)
+    if case is None:
+        return {"error": f"no case {number!r}"}
+    code, body = operations_api.perform_action(user, case, action, payload, files)
+    if code != 200:
+        errors = body.get("errors")
+        return {"error": body["detail"], **({"fields": errors} if errors else {})}
+    return _done(case, body["events"])
+
+
+@_tool
+def open_case(title: str, signal: str, customer: str = "", service: str = "", supplier: str = "",
+              source: str = "operator") -> dict:
+    """Open a case by hand at the assessing stage (what "new assessment" does on the page). You
+    become its owner. source: operator | customer | supplier | monitor."""
+    import uuid
+    from . import assessments, automation
+    from .assessment_forms import SignalForm
+    user = _user()
+    if permissions.user_tier_rank(user) < 0:
+        return {"error": "a responder role is required to open cases"}
+    form = SignalForm({"title": title, "signal": signal, "customer": customer, "service": service,
+                       "supplier": supplier, "source": source, "source_event_id": str(uuid.uuid4())})
+    if not form.is_valid():
+        return {"error": "check the fields", "fields": form.errors.get_json_data()}
+    data = {**form.cleaned_data, "source_event_id": str(form.cleaned_data["source_event_id"])}
+    case, _ = assessments.receive(**data, actor=user.username, assignee=user)
+    automation.schedule(case)
+    return _done(case)
+
+
+@_tool
+def add_evidence(number: str, summary: str, result: str, query: str = "", source: str = "operator") -> dict:
+    """Record evidence on a case: what you checked (query), what you saw (result) and a one-line
+    summary. While assessing, new evidence clears an earlier conclusion."""
+    return _workspace(number, "evidence", {"summary": summary, "result": result, "query": query,
+                                           "source": source})
+
+
+@_tool
+def list_saved_checks() -> list[dict]:
+    """The saved diagnostic checks run_check can run, with their ids."""
+    from .models import DiagnosticRule
+    _user()
+    return [{"id": r.pk, "name": r.name, "provider": r.provider} for r in DiagnosticRule.objects.order_by("name")]
+
+
+@_tool
+def run_check(number: str, check: str) -> dict:
+    """Run a saved diagnostic check against the case (by id or exact name; see list_saved_checks).
+    The result lands in the history as evidence."""
+    from .models import DiagnosticRule
+    rule = (DiagnosticRule.objects.filter(pk=int(check)).first() if str(check).isdigit()
+            else DiagnosticRule.objects.filter(name=check).first())
+    if rule is None:
+        return {"error": f"no saved check {check!r}; see list_saved_checks"}
+    return _workspace(number, "query", {"rule": rule.pk})
+
+
+@_tool
+def attach_evidence(number: str, filename: str, content_base64: str, description: str = "") -> dict:
+    """Attach a file (PNG, JPEG, WebP, PDF or plain text, up to 5 MB) as evidence, base64-encoded."""
+    import base64
+    import binascii
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from django.utils.datastructures import MultiValueDict
+    try:
+        content = base64.b64decode(content_base64, validate=True)
+    except binascii.Error:
+        return {"error": "content_base64 is not valid base64"}
+    upload = SimpleUploadedFile(filename, content)
+    return _workspace(number, "attachment", {"description": description}, MultiValueDict({"file": [upload]}))
+
+
+@_tool
+def conclude(number: str, verdict: str, confidence: str, reason: str) -> dict:
+    """Record the assessment's conclusion. verdict: degraded | no_issue | unknown. confidence:
+    high | medium | low | unknown. A verdict other than unknown needs evidence first."""
+    return _workspace(number, "conclusion", {"verdict": verdict, "confidence": confidence, "reason": reason})
+
+
+@_tool
+def monitor(number: str, reason: str) -> dict:
+    """Keep assessing: not enough to promote or close yet. Rechecks follow the policy."""
+    return _workspace(number, "monitor", {"reason": reason})
+
+
+@_tool
+def close_no_issue(number: str, reason: str) -> dict:
+    """Close the case with no customer impact. Needs a no_issue conclusion first."""
+    return _workspace(number, "no_issue", {"reason": reason})
+
+
+@_tool
+def promote(number: str, reason: str, policy_reason: str = "") -> dict:
+    """Promote the case to the incident stage: same case and history, the incident clock and paging
+    start now. Needs a degraded conclusion with evidence, or an explicit policy_reason."""
+    return _workspace(number, "promote", {"reason": reason, "policy_reason": policy_reason})
+
+
+@_tool
+def set_severity(number: str, severity: str, impact: str, reason: str) -> dict:
+    """Classify severity (P1-P4) and customer impact (unknown | none | low | moderate | high)."""
+    return _workspace(number, "context", {"severity": severity, "impact": impact, "reason": reason})
+
+
+@_tool
+def take_ownership(number: str, reason: str) -> dict:
+    """Make yourself the case's owner."""
+    return _workspace(number, "claim", {"reason": reason})
+
+
+@_tool
+def retry(number: str, what: str, reason: str) -> dict:
+    """Retry what failed: what=automation (a failed automated assessment) or what=engine (an
+    escalation engine that didn't start)."""
+    if what not in ("automation", "engine"):
+        return {"error": "what must be automation or engine"}
+    return _workspace(number, f"retry_{what}", {"reason": reason})
+
+
+@_tool
+def record_action(number: str, kind: str, body: str) -> dict:
+    """Record what you're doing or deciding. kind: hypothesis | decision | operational_action |
+    mitigation | recovery | bridge_opened."""
+    return _workspace(number, "operation", {"kind": kind, "body": body})
+
+
+@_tool
+def list_communications(number: str) -> list[dict] | dict:
+    """The case's communications (customer and stakeholder updates) with state and revision."""
+    from . import operations_api
+    _user()
+    case = _get(number)
+    if case is None:
+        return {"error": f"no case {number!r}"}
+    return [operations_api.communication_json(c) for c in case.communications.prefetch_related("revisions").order_by("created_at")]
+
+
+@_tool
+def draft_communication(number: str, recipients: str, subject: str = "", body: str = "",
+                        purpose: str = "update", auto_send: bool = False) -> dict:
+    """Draft a communication. Subject and body default to Watch's drafted text. It enters a human
+    review window; auto_send authorizes delivery when the window expires."""
+    payload = {"recipients": recipients, "purpose": purpose, "auto_send": auto_send}
+    payload.update({k: v for k, v in (("subject", subject), ("body", body)) if v})
+    return _workspace(number, "email", payload)
+
+
+def _communication(id: str, name: str, data: dict) -> dict:
+    from . import operations_api
+    from .models import Communication
+    user = _user()
+    row = Communication.objects.select_related("case").filter(pk=id).first()
+    if row is None:
+        return {"error": f"no communication {id!r}"}
+    data = {"expected_version": row.revision, **data}
+    code, body = operations_api.perform_communication(user, row, name, data)
+    if code != 200:
+        return {"error": body["detail"], **({"fields": body["errors"]} if body.get("errors") else {})}
+    return {"communication": body, "next": _next_steps(row.case)}
+
+
+@_tool
+def edit_communication(id: str, subject: str, body: str, recipients: str) -> dict:
+    """Save a new revision of a communication; its deadlines don't move."""
+    return _communication(id, "edit", {"subject": subject, "body": body, "recipients": recipients})
+
+
+@_tool
+def send_communication(id: str) -> dict:
+    """Send the current revision now."""
+    return _communication(id, "send", {})
+
+
+@_tool
+def suppress_communication(id: str, reason: str) -> dict:
+    """Don't send this communication; the reason is recorded."""
+    return _communication(id, "suppress", {"reason": reason})
+
+
+@_tool
+def list_subject_areas() -> list[dict]:
+    """Specialist subject areas and their members, for engage_specialist."""
+    from .models import SubjectArea
+    _user()
+    return [{"id": a.pk, "name": a.name, "members": [m.username for m in a.members.all()]}
+            for a in SubjectArea.objects.prefetch_related("members").order_by("name")]
+
+
+@_tool
+def engage_specialist(number: str, reason: str, specialist: str = "", area: str = "") -> dict:
+    """Page a specialist for knowledge, not authority: a named person (username) or a subject area
+    (id or name). The tier and its clock don't change."""
+    from .models import SubjectArea
+    payload = {"reason": reason}
+    if specialist:
+        payload["target"] = specialist
+    if area:
+        found = (SubjectArea.objects.filter(pk=int(area)).first() if str(area).isdigit()
+                 else SubjectArea.objects.filter(name=area).first())
+        if found is None:
+            return {"error": f"no subject area {area!r}; see list_subject_areas"}
+        payload["area"] = found.pk
+    return _workspace(number, "engage", payload)
+
+
+@_tool
+def respond_to_engagement(id: str, action: str, body: str = "") -> dict:
+    """As the paged specialist: action=ack, then action=complete with what you did (body)."""
+    from . import operations, operations_api
+    from .models import SmeEngagement
+    user = _user()
+    if not SmeEngagement.objects.filter(pk=id).exists():
+        return {"error": f"no engagement {id!r}"}
+    try:
+        operations.respond_engagement(id, user=user, action=action, body=body)
+    except (PermissionError, ValueError) as exc:
+        return {"error": str(exc)}
+    return {"engagement": operations_api.engagement_json(SmeEngagement.objects.get(pk=id))}
+
+
+@_tool
+def get_rca(number: str) -> dict:
+    """The case's RCA: its sections, curated events, corrective actions, and the markdown."""
+    from . import operations_api
+    _user()
+    case = _get(number)
+    if case is None:
+        return {"error": f"no case {number!r}"}
+    return {**operations_api.rca_json(case),
+            "corrective_actions": [operations_api.remediation_json(t) for t in case.remediations.all()],
+            "next": _next_steps(case)}
+
+
+@_tool
+def update_rca(number: str, summary: str = "", impact: str = "", root_cause: str = "",
+               contributing_factors: str = "", detection_gaps: str = "", state: str = "") -> dict:
+    """Write RCA sections; only the sections you pass change. state: draft | review | final
+    (final needs the incident resolved, a summary, a root cause and curated evidence)."""
+    from .models import RcaProjection
+    case = _get(number)
+    if case is None:
+        return {"error": f"no case {number!r}"}
+    current = RcaProjection.objects.filter(case=case).first()
+    payload = {key: getattr(current, key) if current else "" for key in
+               ("summary", "impact", "root_cause", "contributing_factors", "detection_gaps")}
+    payload["state"] = current.state if current else "draft"
+    for key, value in (("summary", summary), ("impact", impact), ("root_cause", root_cause),
+                       ("contributing_factors", contributing_factors), ("detection_gaps", detection_gaps),
+                       ("state", state)):
+        if value:
+            payload[key] = value
+    return _workspace(number, "rca", payload)
+
+
+@_tool
+def curate_rca(number: str, event: int, section: str, note: str = "", remove: bool = False) -> dict:
+    """Select a history entry (by id, from get_case) as RCA evidence for a section: detection |
+    impact | escalation | decision | mitigation | recovery | communication | root_cause."""
+    return _workspace(number, "curate", {"event": event, "section": section, "note": note, "remove": remove})
+
+
+@_tool
+def add_corrective_action(number: str, title: str, owner: str, due_date: str) -> dict:
+    """Add a corrective action with an owner (username) and a due date (YYYY-MM-DD)."""
+    return _workspace(number, "remediation", {"title": title, "owner": owner, "due_date": due_date})
+
+
+@_tool
+def update_corrective_action(id: str, state: str, verification: str = "") -> dict:
+    """Move a corrective action: open | in_progress | done (done needs how it was verified)."""
+    from . import operations, operations_api
+    from .models import RemediationTask
+    user = _user()
+    if not RemediationTask.objects.filter(pk=id).exists():
+        return {"error": f"no corrective action {id!r}"}
+    try:
+        operations.update_remediation(id, user=user, state=state, verification=verification)
+    except (PermissionError, ValueError) as exc:
+        return {"error": str(exc)}
+    return {"corrective_action": operations_api.remediation_json(RemediationTask.objects.get(pk=id))}
+
+
+@_tool
+def link_cases(number: str, other: str, kind: str = "relates_to") -> dict:
+    """Link a case to another case or a problem (CASE-… / PRB-…). kind: relates_to | caused_by |
+    duplicate_of | blocks."""
+    user = _user()
+    case, target = _get(number), services.record_for_number(other)
+    if case is None or target is None:
+        return {"error": f"no record {number if case is None else other!r}"}
+    link, created = services.link_records(case, target, kind=kind, actor=user.username)
+    if link is None:
+        return {"error": "a record can't be linked to itself"}
+    return {"linked": created, "links": [{"kind": r["kind_label"], "direction": r["direction"], "other": r["other_label"]}
+                                         for r in services.links_for(case)]}
+
+
+# Every case life-cycle action and the tool that does it (ADR-068). The contract test fails when an
+# action exists without a tool here.
+LIFECYCLE_TOOLS = {
+    "workspace": {
+        "comment": "add_note", "evidence": "add_evidence", "conclusion": "conclude", "monitor": "monitor",
+        "no_issue": "close_no_issue", "promote": "promote", "retry_automation": "retry",
+        "retry_engine": "retry", "email": "draft_communication", "operation": "record_action",
+        "attachment": "attach_evidence", "query": "run_check", "engage": "engage_specialist",
+        "curate": "curate_rca", "rca": "update_rca", "remediation": "add_corrective_action",
+        "context": "set_severity", "claim": "take_ownership",
+    },
+    "case": {"create": "open_case", "ack": "acknowledge", "escalate": "escalate", "resolve": "resolve",
+             "review": "mark_for_review", "rca": "get_rca", "communications": "list_communications",
+             "history": "get_case", "retrieve": "get_case", "list": "list_cases",
+             "engagements": "get_case", "remediations": "get_rca",
+             "actions": "the workspace tools above"},
+    "communication": {"edit": "edit_communication", "send": "send_communication",
+                      "suppress": "suppress_communication"},
+    "other": {"engagement_respond": "respond_to_engagement", "remediation_update": "update_corrective_action",
+              "link": "link_cases"},
+}
 
 
 # --- tools: operating mode (T3-gated — same tools, different powers) ---
