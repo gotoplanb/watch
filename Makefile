@@ -10,7 +10,7 @@ PY := python3.12
 VENV := backend/.venv
 PYTEST := $(VENV)/bin/pytest
 
-.PHONY: help lock css css-watch css-check duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations operations migrate-dev smoke cli-keys cli-install cli-test \
+.PHONY: help manual-page lock css css-watch css-check duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations operations migrate-dev smoke cli-keys cli-install cli-test \
         coverage sonar-scan sonar-scan-only install-hooks integration clean \
         tunnel-domain tunnel-up tunnel-down tunnel-status
 
@@ -68,6 +68,9 @@ status-page: ## Serve the status page (plain HTML/JS, no CDN) on :5173 (API on :
 	cd frontend && python3 -m http.server 5173
 
 # One-command working loop (no image build): infra in Docker, app on the host.
+manual-page: ## Build the operating manual's reading page (with Listen) from docs/operating-manual.md -> .bin/
+	python3 docs/manual-page/build.py docs/operating-manual.md .bin/watch-operating-manual.html docs/manual-page/template.html
+
 lock: ## Re-pin backend/requirements.lock to what the venv runs (after changing requirements.txt and testing)
 	uv pip freeze --python $(VENV)/bin/python > .bin/installed.txt
 	cd backend && uv pip compile requirements.txt -c ../.bin/installed.txt --universal --python-version 3.12 -o requirements.lock --no-header -q

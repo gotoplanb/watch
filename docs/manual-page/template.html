@@ -1,0 +1,190 @@
+<title>Watch Operating Manual</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one reading column (about 65 characters) with a sticky player bar; chapters listed up top.
+   Tokens are Watch's own "Instrument" theme (ADR-072), so the manual looks like the product. */
+:root {
+  --surface: #f4f6f9; --panel: #ffffff; --raised: #eaeef3; --line: #d5dbe3;
+  --ink: #111827; --muted: #4b5563; --accent: #0b65a8; --accent-ink: #ffffff;
+  --ai: #6d28d9; --race: #ffc21a; --race-ink: #1a1300; --now: #fff4cc;
+  --sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #0b0f14; --panel: #121821; --raised: #1a2230; --line: #263041;
+  --ink: #e6ebf2; --muted: #97a3b6; --accent: #5cc8ff; --accent-ink: #04131c;
+  --ai: #b8a6ff; --now: #2b2410; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --surface: #0b0f14; --panel: #121821; --raised: #1a2230; --line: #263041;
+  --ink: #e6ebf2; --muted: #97a3b6; --accent: #5cc8ff; --accent-ink: #04131c;
+  --ai: #b8a6ff; --now: #2b2410; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--surface); color: var(--ink); font-family: var(--sans); font-size: 17px; line-height: 1.65;
+  -webkit-font-smoothing: antialiased; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel); }
+.wrap { max-width: 44rem; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+header.cover { padding-block: 3rem 1.5rem; }
+.brand { display: flex; align-items: center; gap: .5rem; font-weight: 600; letter-spacing: .08em; font-size: .8rem; color: var(--muted); }
+.brand svg { width: 1.4rem; height: 1.4rem; color: var(--accent); }
+h1 { font-size: clamp(2rem, 6vw, 2.8rem); line-height: 1.1; letter-spacing: -.02em; margin: .75rem 0 .5rem; text-wrap: balance; }
+.meta { font-family: var(--mono); font-size: .8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.lede { color: var(--muted); font-size: 1rem; }
+
+.player { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border-block: 1px solid var(--line); backdrop-filter: blur(8px); }
+.player .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding-block: .6rem; }
+button { font: inherit; cursor: pointer; }
+.play { display: inline-flex; align-items: center; gap: .5rem; background: var(--accent); color: var(--accent-ink); border: 0;
+  border-radius: 999px; padding: .5rem 1.1rem; font-weight: 600; font-size: .95rem; }
+.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: .4rem .8rem; font-size: .85rem; }
+.player label { font-size: .8rem; color: var(--muted); display: inline-flex; align-items: center; gap: .4rem; }
+.player select { font: inherit; font-size: .85rem; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: .4rem; padding: .25rem .4rem; max-width: 12rem; }
+.status { font-family: var(--mono); font-size: .75rem; color: var(--muted); margin-left: auto; min-width: 0; overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+nav.toc { padding-block: 1.5rem .5rem; }
+nav.toc h2 { font-size: .75rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0 0 .5rem; }
+nav.toc ol { margin: 0; padding-left: 1.4rem; columns: 2 16rem; column-gap: 2rem; font-size: .95rem; }
+nav.toc li { break-inside: avoid; padding-block: .1rem; }
+nav.toc a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line); }
+nav.toc a:hover { color: var(--accent); border-color: var(--accent); }
+
+main { padding-block: 1rem 6rem; }
+section { scroll-margin-top: 5rem; padding-top: 1.5rem; }
+h2 { font-size: 1.45rem; line-height: 1.25; letter-spacing: -.01em; margin: 1.5rem 0 .75rem; text-wrap: balance; display: flex; align-items: baseline; gap: .6rem; }
+h3 { font-size: 1.1rem; margin: 1.75rem 0 .5rem; }
+.from { flex: none; width: 1.8rem; height: 1.8rem; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--accent);
+  font-size: .7rem; display: inline-grid; place-items: center; transform: translateY(-.15rem); }
+.from:hover { border-color: var(--accent); }
+p { margin: 0 0 1.1rem; }
+p.say { border-radius: .35rem; transition: background .25s; padding-inline: .35rem; margin-inline: -.35rem; }
+p.say.now { background: var(--now); }
+code { font-family: var(--mono); font-size: .85em; background: var(--raised); border-radius: .25rem; padding: .05rem .3rem; }
+strong { font-weight: 600; }
+.coda { color: var(--muted); font-size: .9rem; border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 2.5rem; }
+.note { font-size: .85rem; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { p.say { transition: none; } }
+@media (max-width: 30rem) { body { font-size: 16px; } .status { margin-left: 0; width: 100%; } }
+</style>
+
+<header class="cover wrap">
+  <div class="brand"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m3 8 7 16 6-16 6 16 7-16" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>WATCH</div>
+  <h1>Watch: an operating manual</h1>
+  <div class="meta"><span>version 1.0 · rc.1</span><span>{{WORDS}} words</span><span>about {{MINUTES}} minutes aloud</span></div>
+</header>
+
+<div class="player" role="region" aria-label="Listen">
+  <div class="wrap">
+    <button class="play" id="play" type="button"><span id="play-icon" aria-hidden="true">▶</span><span id="play-label">Listen</span></button>
+    <button class="ghost" id="stop" type="button" hidden>Stop</button>
+    <label for="rate">Speed <select id="rate"><option value="0.9">0.9×</option><option value="1" selected>1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option><option value="1.5">1.5×</option></select></label>
+    <label for="voice">Voice <select id="voice"><option value="">Default</option></select></label>
+    <span class="status" id="status" role="status" aria-live="polite"></span>
+  </div>
+</div>
+
+<nav class="toc wrap" aria-label="Chapters">
+  <h2>Chapters</h2>
+  <ol>
+{{TOC}}
+  </ol>
+</nav>
+
+<main class="wrap" id="text">
+{{BODY}}
+<p class="note">Listening uses your device's own speech voices; nothing is sent anywhere. The page remembers where you stopped, on this device only.</p>
+</main>
+
+<script>
+(function () {
+  const synth = window.speechSynthesis;
+  const paras = Array.from(document.querySelectorAll("p.say"));
+  const $ = (id) => document.getElementById(id);
+  const status = $("status"), play = $("play"), stop = $("stop");
+  const KEY = "watch-manual-position";
+  let index = 0, speaking = false, paused = false;
+
+  const load = () => { try { return parseInt(localStorage.getItem(KEY) || "0", 10) || 0; } catch (e) { return 0; } };
+  const save = (i) => { try { localStorage.setItem(KEY, String(i)); } catch (e) { /* not saved */ } };
+  index = Math.min(load(), Math.max(paras.length - 1, 0));
+
+  if (!synth || typeof SpeechSynthesisUtterance === "undefined") {
+    play.disabled = true;
+    status.textContent = "This browser can't read aloud. Try Safari or Chrome.";
+    return;
+  }
+
+  function voices() {
+    const select = $("voice"), current = select.value;
+    const list = synth.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith("en"));
+    select.innerHTML = '<option value="">Default</option>' +
+      list.map((v) => `<option value="${v.name.replace(/"/g, "&quot;")}">${v.name.replace(/</g, "&lt;")}</option>`).join("");
+    select.value = current;
+  }
+  voices();
+  if ("onvoiceschanged" in synth) synth.onvoiceschanged = voices;
+
+  function mark(i) {
+    paras.forEach((p) => p.classList.remove("now"));
+    const p = paras[i];
+    if (!p) return;
+    p.classList.add("now");
+    const rect = p.getBoundingClientRect();
+    if (rect.top < 90 || rect.bottom > window.innerHeight - 40) {
+      p.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    }
+    const section = p.closest("section");
+    const heading = section && section.querySelector("h2");
+    status.textContent = `${heading ? heading.textContent.replace("▶", "").trim() : "Introduction"} · ${i + 1} of ${paras.length}`;
+  }
+
+  function speak(i) {
+    if (i >= paras.length) { finish(); save(0); status.textContent = "Finished."; return; }
+    index = i; save(i); mark(i);
+    const u = new SpeechSynthesisUtterance(paras[i].textContent);
+    u.rate = parseFloat($("rate").value) || 1;
+    const chosen = synth.getVoices().find((v) => v.name === $("voice").value);
+    if (chosen) u.voice = chosen;
+    u.onend = () => { if (speaking && !paused) speak(index + 1); };
+    synth.speak(u);
+  }
+
+  function setButton() {
+    $("play-icon").textContent = speaking && !paused ? "❚❚" : "▶";
+    $("play-label").textContent = speaking && !paused ? "Pause" : (paused ? "Resume" : (index ? "Resume" : "Listen"));
+    stop.hidden = !speaking;
+  }
+
+  function start(i) {
+    synth.cancel(); speaking = true; paused = false; setButton(); speak(i);
+  }
+
+  function finish() {
+    speaking = false; paused = false; synth.cancel();
+    paras.forEach((p) => p.classList.remove("now")); setButton();
+  }
+
+  play.addEventListener("click", () => {
+    if (!speaking) { start(index); return; }
+    if (paused) { paused = false; synth.resume(); if (!synth.speaking) speak(index); }
+    else { paused = true; synth.pause(); status.textContent = "Paused."; }
+    setButton();
+  });
+  stop.addEventListener("click", () => { finish(); status.textContent = "Stopped. Listen picks up here."; mark(index); });
+  document.querySelectorAll("[data-from]").forEach((b) => b.addEventListener("click", () => {
+    const first = document.getElementById(b.dataset.from).querySelector("p.say");
+    start(Math.max(0, paras.indexOf(first)));
+  }));
+  $("rate").addEventListener("change", () => { if (speaking && !paused) start(index); });
+  $("voice").addEventListener("change", () => { if (speaking && !paused) start(index); });
+  paras.forEach((p, i) => p.addEventListener("dblclick", () => start(i)));
+  setButton();
+  if (index) status.textContent = `You stopped at paragraph ${index + 1}. Listen picks up there.`;
+})();
+</script>
