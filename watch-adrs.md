@@ -1171,7 +1171,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - Source history and uploads can contain sensitive runtime evidence. They are operational data, not repository fixtures or publication artifacts. Publishing a contribution requires a separate content/history/artifact review; passing tests or a scanner is not publication authorization.
 
 ## ADR-056 — `wt`: a development CLI over the API, ahead of the browser and MCP
-**Status:** Accepted. Refines ADR-038 (MCP) and ADR-029/030 (derived per-user keys). The CLI is a development tool, not an operations product.
+**Status:** Accepted. Refines ADR-038 (MCP) and ADR-029/030 (derived per-user keys). The CLI is a development tool, not an operations product. *§1's "MCP subset" is superseded by ADR-068: the whole case life cycle goes to MCP.*
 
 **Context.** Verifying features has meant raw `curl` calls with hand-built headers, or driving Playwright through flows that only need a state check. Both are slow, and neither exercises tier authorization as a particular user without a browser login. Dave has had good results giving other projects their own CLI (`zm`, in `zeromission-cli`). Watch already has the pieces: a DRF API under `/api/`, per-user derived keys, and OAuth access tokens (ADR-038).
 
@@ -1385,3 +1385,22 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - Cheap to keep: about 2 GB of memory while running, nothing when stopped.
 - Two local Step Functions implementations could disagree; the emulator isn't used for escalation tests until the probe says READY.
 - A test that passes on the emulator says the code matches the emulator, which is close to AWS where its fidelity tests pass; for APIs that matter, AWS remains the last word.
+
+## ADR-068 — A case's whole life cycle can be done over MCP
+**Status:** Accepted (2026-11-28, Dave). Supersedes ADR-056 §1's "MCP subset" and the curated-subset stance of ADR-038 for case work. Refines ADR-056 (build order). Applies to #76 (the case model) and #79 (the RCA review stage).
+
+**Context.** The primary user is the T2 SRE (`docs/design/foundations.md`), and much of their work happens while talking to Claude or Codex, which acts on Watch through MCP. MCP was designed as a curated subset: today it covers listing and reading incidents, acknowledge, escalate, resolve, session checks and race mode. Assessments, evidence, communications, specialists, promotion and the RCA aren't reachable, so a conversation has to stop and send the person to the browser.
+
+**Decision.**
+1. **Design principle: 100% of a case's life cycle can be done solely over MCP, with the human and the AI collaborating.** From a signal arriving to the case closing: assessing (notes, evidence, checks, hypotheses, conclusions, monitor, close, promote), incident (acknowledge, escalate, resolve, communications, specialists), review (RCA sections, drafts, comments, per-section approval, finalize, corrective actions, exports), plus race mode. The browser is never required.
+2. **Build order becomes API → `wt` → MCP → browser.** A case action isn't done until it works over MCP. The browser is for seeing the whole case at once and for the paged moment on the phone.
+3. **Same rules, same person.** MCP calls run as the user (ADR-038 OAuth / `wm_` key) through the same services and tier checks as the UI. The history records the actor as the person via their assistant ("maya via claude"), so it stays clear who decided.
+4. **Conversation-shaped tools.** Tools return the updated case state and what's left to do, and offer bulk forms where a person would speak in bulk ("approve every section that's ready"), reporting what was skipped and why.
+5. **Kept honest by a test.** A contract test lists every case life-cycle action and fails if one has no MCP tool. Adding a case action without its tool breaks the build.
+6. **Out of scope for now:** admin configuration (policies, dependencies, timers, users). It stays API and UI, and can be added to MCP later by its own decision.
+
+**Consequences.**
+- MCP grows from a handful of tools to the full case surface. Tool design (names, shapes, state returned) is now product design, reviewed like the UI.
+- The case model (#76) should land first, so the tools are built once around `case`, not twice around assessment and incident.
+- A bearer token reaches the whole case life cycle, as the API already allows (ADR-056 consequence). The per-user, revocable OAuth tokens and key rotation (ADR-030/038) carry that weight.
+

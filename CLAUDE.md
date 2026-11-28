@@ -111,7 +111,7 @@ can't reach PyPI, so `make dev` is the working loop.
 - **Verify with `wt` first (ADR-056).** `cli/` is a stdlib-only CLI over `/api/` that acts as any
   seeded user: `make cli-install && make cli-keys`, then e.g. `wt intake "…"`,
   `wt --as t1a escalate INC-0042 --expect T1`, `wt --as t2a wait INC-0042 --tier T3`. Prefer it to
-  raw `curl` or Playwright for state checks. Build order: **API → `wt` → browser → MCP subset**. A
+  raw `curl` or Playwright for state checks. Build order: **API → `wt` → MCP → browser** (ADR-068: 100% of a case's life cycle must be doable over MCP alone, human and AI together; a contract test enforces it). A
   feature `wt` can't drive is an API gap to fix on the server, not something to script around.
   `wt` is also how people learn Watch (#63): when behavior changes, update the affected command's
   help in `cli/src/wt/parser.py`/`actions.py` and the `wt guide` topic in `cli/src/wt/guide/`.
