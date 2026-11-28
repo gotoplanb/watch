@@ -55,7 +55,7 @@ stateDiagram-v2
 |---|---|---|---|---|
 | **Assessing** | Are customers affected? | Policies, diagnostics, correlation, rechecks, maintenance windows (ADR-054–064) | Automation first; T2 when inconclusive | None: the signal isn't an incident yet |
 | **Incident** | Restore service | Tier lifecycle, escalation engine, paging, communications SLAs, race mode (ADR-007, 012, 013, 053, 055, 066) | T2 owns it; T1 automated or human; T3 by escalation; specialists consulted | The tier SLA clock, from promotion |
-| **Review** | What did we learn? | RCA document, curated events, corrective actions with owners and due dates | T2 owner drafts with AI; T3 approves *(assumption)* | Corrective-action due dates |
+| **Review** | What did we learn? | RCA document, curated events, corrective actions with owners and due dates | T2 owner drafts with AI; **only T3 finalizes** | Corrective-action due dates |
 | **Closed** | — | Read-only history; can reopen as a new case | — | — |
 
 A **Problem** is different: it spans many cases (recurring causes), so it stays its own record and links to cases.
