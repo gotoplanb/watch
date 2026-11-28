@@ -5,7 +5,7 @@ ADR-055 (reviewable communication), ADR-051 (drafted update emails).
 Customer and stakeholder updates are drafted, reviewed, and then sent or suppressed. Every edit is
 a new numbered revision.
 
-    wt --as t1a do CASE-0007 email recipients=ops@customer.example
+    wt --as t1a do CASE-0000-0007 email recipients=ops@customer.example
     wt --as t1a comm <id>                     # read it
     wt --as t1a comm <id> edit subject=... body=... recipients=...
     wt --as t1a comm <id> send                # or: suppress reason=...

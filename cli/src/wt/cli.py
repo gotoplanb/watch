@@ -74,10 +74,21 @@ def pairs(items) -> tuple[dict, dict]:
     return fields, files
 
 
+def canonical_number(text: str) -> str:
+    """`case-42` / `CASE-0042` → `CASE-0000-0042`, the server's stored form (ADR-069). Anything
+    that isn't a CASE-/PRB- number (a UUID, say) passes through, upper-cased."""
+    prefix, _, rest = text.strip().upper().partition("-")
+    digits = rest.replace("-", "")
+    if prefix not in ("CASE", "PRB") or not digits.isdigit():
+        return text.strip().upper()
+    high, low = divmod(int(digits), 10_000)
+    return f"{prefix}-{high:04d}-{low:04d}"
+
+
 def main(argv=None) -> int:
     args = _parser().parse_args(sys.argv[1:] if argv is None else argv)
     if getattr(args, "number", None):
-        args.number = args.number.strip().upper()
+        args.number = canonical_number(args.number)
     server = config.server_url(args.server)
     client = Api(server, args.user or os.environ.get("WT_AS"))
     try:
@@ -218,7 +229,7 @@ def _case_line(c) -> str:
         state = c.get("outcome") or ""
     if c.get("needs_review") and stage == "incident":
         state += " review"
-    return f"{number:10} {stage:9} {state:16} {c['title']}"
+    return f"{number:15} {stage:9} {state:16} {c['title']}"
 
 
 def _print_cases(rows):
@@ -539,10 +550,17 @@ def when(text: str):
 
 def _window_line(w) -> str:
     scope = " / ".join(filter(None, [w["supplier"], w["customer"], w["service"]]))
-    return f"{w['starts_at'][:16]} → {w['ends_at'][:16]}  {scope}: {w['reason']}"
+    ended = f"  (ended by {w['ended_by']})" if w.get("ended_by") else ""
+    return f"#{w['id']:<4} {w['starts_at'][:16]} → {w['ends_at'][:16]}  {scope}: {w['reason']}{ended}"
 
 
 def _maintenance(args, client):
+    if args.verb == "end":
+        if args.window is None:
+            raise SystemExit("wt maintenance end needs a window id (see wt maintenance).")
+        _out(args, client.send("POST", f"maintenance/{args.window}/end/", {}),
+             lambda w: print(_window_line(w)))
+        return
     if args.verb != "add":
         _out(args, client.get("maintenance/"),
              lambda rows: _print_rows(rows, _window_line, "No current or upcoming maintenance."))

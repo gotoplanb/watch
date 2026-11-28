@@ -69,14 +69,22 @@ the next sign of life records the recovery on it, so someone checks what might h
 
 ## Planned maintenance (ADR-064)
 
-Planned work (a supplier's, or ours) makes noise that is expected but not ignorable: customers can
+A third party's planned work (a supplier's, or a customer's) makes noise that is expected but not ignorable: customers can
 still be hurt more than planned. Signals in a window's scope still open or attach to assessments,
 annotated with the window, but automatic promotion is held until it ends. Degradation inside the
 window is monitored and rechecked just after it ends, when the normal rules apply. A responder can
 still promote at any time. A supplier window covers every customer and service depending on it.
 
+Our own releases and planned work are race mode (`wt mode`), not a window, even when we tell
+customers it's our maintenance window. A window runs during highway or race alike, so a vendor's
+window during our release shows both;
+while one is in effect, every page shows a maintenance strip under the mode band, and the mode
+page (`/ui/mode/#maintenance`) lists, plans and ends windows. Ending a window early, or cancelling
+one that hasn't started, rechecks what it was holding right away.
+
     wt --as t1a maintenance add --supplier Square --until +2h --reason "Square upgrade"
     wt --as t1a maintenance
+    wt --as t1a maintenance end 3
 
 ## Connecting monitors (ADR-065)
 

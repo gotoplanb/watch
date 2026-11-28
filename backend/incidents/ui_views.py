@@ -18,8 +18,9 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from . import apikeys, envview, irm_schedule, modes, services, session_index, timers
+from . import apikeys, envview, irm_schedule, maintenance, modes, services, session_index, timers
 from . import checks as checks_svc
+from .numbering import canonical
 from .models import (
     AnnotationTag,
     Case,
@@ -71,7 +72,7 @@ def incident_list(request):
         qs = qs.filter(current_tier=tier)
     if q:
         # one box, both human keys: free text matches the title, CASE-… matches the number
-        qs = qs.filter(Q(title__icontains=q) | Q(number__icontains=q))
+        qs = qs.filter(Q(title__icontains=q) | Q(number__icontains=q) | Q(number=canonical(q) or ""))
     ctx = {
         "incidents": list(qs[:200]),
         "status": status,
@@ -485,7 +486,7 @@ def link_add(request):
     if dst is None:
         messages.error(
             request,
-            f"No record found for “{to_number or '—'}”. Enter a record number like CASE-0007 "
+            f"No record found for “{to_number or '—'}”. Enter a record number like CASE-0000-0007 "
             "(shown next to each case and problem).",
         )
         return _record_detail_redirect(src)
@@ -548,26 +549,46 @@ def timers_view(request):
 
 # --- Operating mode (ADR-053): the switch, the "still racing?" answer, and AI suggestions ---
 
+MODE_PAGE = "ui:mode"
+MAINTENANCE_ANCHOR = "#maintenance"
+
+
+def _end_maintenance(user, post):
+    window = maintenance.end(user, post.get("window"))
+    return f"Maintenance for {window.scope} ended."
+
+
+# op → (step, success message or a function of the step's result, anchor on the mode page)
+_MODE_STEPS = {
+    "switch": (lambda u, p: modes.switch(u, p.get("mode", ""), p.get("reason", "")),
+               "Operating mode switched.", ""),
+    "still_racing": (lambda u, p: modes.still_racing(u), "Still racing; asked again in a few hours.", ""),
+    "dismiss": (lambda u, p: modes.dismiss(u, p.get("suggestion"), p.get("reason", "")),
+                "Suggestion dismissed.", ""),
+    "plan_maintenance": (lambda u, p: maintenance.plan(u, p), "Maintenance window planned.",
+                         MAINTENANCE_ANCHOR),
+    "end_maintenance": (_end_maintenance, None, MAINTENANCE_ANCHOR),
+}
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def mode_view(request):
-    if request.method == "POST":
-        op, user = request.POST.get("op"), request.user
-        try:
-            if op == "switch":
-                modes.switch(user, request.POST.get("mode", ""), request.POST.get("reason", ""))
-                messages.success(request, "Operating mode switched.")
-            elif op == "still_racing":
-                modes.still_racing(user)
-                messages.success(request, "Still racing; asked again in a few hours.")
-            elif op == "dismiss":
-                modes.dismiss(user, request.POST.get("suggestion"), request.POST.get("reason", ""))
-                messages.success(request, "Suggestion dismissed.")
-            else:
-                return HttpResponse("Unknown mode step.", status=400)
-        except PermissionError as exc:
-            return HttpResponseForbidden(str(exc))
-        except ValueError as exc:
-            messages.error(request, str(exc))
-        return redirect("ui:mode")
-    return render(request, "incidents/mode.html")
+    if request.method == "GET":
+        return render(request, "incidents/mode.html",
+                      {"windows": list(maintenance.current()), "now_ts": timezone.now()})
+    step = _MODE_STEPS.get(request.POST.get("op"))
+    if step is None:
+        return HttpResponse("Unknown mode step.", status=400)
+    run, message, anchor = step
+    try:
+        result = run(request.user, request.POST)
+        messages.success(request, message or result)
+    except PermissionError as exc:
+        return HttpResponseForbidden(str(exc))
+    except maintenance.PlanError as exc:
+        for error in exc.errors.values():
+            messages.error(request, error)
+    except (LookupError, ValueError) as exc:
+        messages.error(request, str(exc))
+    return redirect(reverse(MODE_PAGE) + anchor)

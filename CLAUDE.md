@@ -44,7 +44,7 @@ boundary is AWS — see ADR-004).
 
 ## Architecture invariants (don't violate without a new ADR)
 - **ADR-069 — one case:** an occurrence is one `Case` row whose `stage` moves assessing →
-  incident → review → closed (one number, `CASE-0042`, one append-only `CaseEvent` history).
+  incident → review → closed (one number, `CASE-0000-0042`, one append-only `CaseEvent` history).
   Promotion is a stage change, never a new record. Review is chosen (T2+ marks it; reaching T3
   marks it, only T3 clears). `/api/cases/` is the API. Breaking changes are fine pre-1.0.
 - **ADR-001 / 007 / 010 — escalation engine:** one Step Functions Standard execution
@@ -117,7 +117,7 @@ can't reach PyPI, so `make dev` is the working loop.
   Django Lambdas yet (RustPython, no network). After bumping `EMULATOR_VERSION`, rerun the probe.
 - **Verify with `wt` first (ADR-056).** `cli/` is a stdlib-only CLI over `/api/` that acts as any
   seeded user: `make cli-install && make cli-keys`, then e.g. `wt intake "…"`,
-  `wt --as t1a escalate CASE-0042 --expect T1`, `wt --as t2a wait CASE-0042 --tier T3`. Prefer it to
+  `wt --as t1a escalate CASE-0000-0042 --expect T1`, `wt --as t2a wait CASE-0000-0042 --tier T3`. Prefer it to
   raw `curl` or Playwright for state checks. Build order: **API → `wt` → MCP → browser** (ADR-068: 100% of a case's life cycle must be doable over MCP alone, human and AI together; a contract test enforces it). A
   feature `wt` can't drive is an API gap to fix on the server, not something to script around.
   `wt` is also how people learn Watch (#63): when behavior changes, update the affected command's

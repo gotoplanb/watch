@@ -137,9 +137,9 @@ def test_api_mcp_prompt_and_pages():
     assert api.post(url, {"subject": "escalation", "subject_id": person["id"], "grade": "warranted",
                           "justification": "x"}, format="json").status_code == 403
     mcp_server._principal.set(t2.pk)
-    assert mcp_server.get_escalation_record("CASE-9999") == {"error": "no case 'CASE-9999'"}
+    assert mcp_server.get_escalation_record("CASE-0000-9999") == {"error": "no case 'CASE-0000-9999'"}
     assert mcp_server.get_escalation_record(case.number)["case"] == case.number
-    assert mcp_server.record_escalation_grade("CASE-9999", "escalation", "1", "warranted", "x") == {"error": "no case 'CASE-9999'"}
+    assert mcp_server.record_escalation_grade("CASE-0000-9999", "escalation", "1", "warranted", "x") == {"error": "no case 'CASE-0000-9999'"}
     assert "error" in mcp_server.record_escalation_grade(case.number, "escalation", "1", "warranted", "x")
     assert "exits" in mcp_server.record_escalation_grade(case.number, "escalation", str(person["id"]), "warranted", "ok")
     prompts = asyncio.run(mcp_server.mcp.list_prompts())

@@ -8,12 +8,12 @@ import pytest
 
 from wt import cli, config
 
-INCIDENT = {"id": "u-1", "number": "CASE-0042", "stage": "incident", "current_tier": "T1",
+INCIDENT = {"id": "u-1", "number": "CASE-0000-0042", "stage": "incident", "current_tier": "T1",
             "acknowledged_at": None, "title": "cpu high", "sla_deadline_at": None,
             "resolved_at": None, "promoted_at": "2026-11-16T09:59:00Z", "needs_review": False,
             "transitions": [{"at": "2026-11-16T10:00:00Z", "from_status": "OPEN", "from_tier": "T1",
                              "to_status": "OPEN", "to_tier": "T2", "actor": "7", "reason": "r"}]}
-ASSESSMENT = {"id": "a-1", "number": "CASE-0007", "stage": "assessing",
+ASSESSMENT = {"id": "a-1", "number": "CASE-0000-0007", "stage": "assessing",
               "assessment_status": "investigating", "title": "latency", "promoted_at": None,
               "verdict": "", "confidence": 0.5, "created": True}
 
@@ -91,7 +91,7 @@ def test_incidents_filters_and_listing(server, capsys):
     cli.main(["--as", "t1a", "incidents", "--status", "all"])  # assessing-only cases drop out
     cli.main(["--as", "t1a", "incidents", "--status", "resolved"])
     out = capsys.readouterr().out
-    assert "CASE-0042  incident  T1" in out
+    assert "CASE-0000-0042  incident  T1" in out
     assert out.count("No cases.") == 2
 
 
@@ -101,7 +101,7 @@ def test_cases_by_stage_and_review(server, capsys):
     server.reply("GET", "/api/cases/?stage=review&current_tier=T2", body=[])
     server.reply("GET", "/api/cases/?", body=[])
     server.reply("GET", "/api/cases/?stage=assessing", body=[ASSESSMENT])
-    server.reply("POST", "/api/cases/CASE-0042/review/", body={**INCIDENT, "stage": "review",
+    server.reply("POST", "/api/cases/CASE-0000-0042/review/", body={**INCIDENT, "stage": "review",
                                                                "outcome": "resolved"})
     cli.main(["--as", "t1a", "cases"])
     cli.main(["--as", "t1a", "cases", "--stage", "review", "--tier", "T2"])
@@ -110,23 +110,23 @@ def test_cases_by_stage_and_review(server, capsys):
     cli.main(["--as", "t1a", "review", "case-0042", "--clear", "--reason", "minor"])
     assert server.calls[-1][3] == {"needed": False, "reason": "minor"}
     out = capsys.readouterr().out
-    assert "CASE-0007  assessing investigating" in out
-    assert "CASE-0042  incident  T1 acked review" in out
-    assert "CASE-0042  review    resolved" in out
+    assert "CASE-0000-0007  assessing investigating" in out
+    assert "CASE-0000-0042  incident  T1 acked review" in out
+    assert "CASE-0000-0042  review    resolved" in out
 
 
 def test_action_posts_reason_and_expected_tier(server, capsys):
     escalated = {**INCIDENT, "current_tier": "T2"}
-    server.reply("POST", "/api/cases/CASE-0042/escalate/", body=escalated)
-    argv = ["--as", "t1a", "escalate", "CASE-0042", "--expect", "t1", "--reason", "why"]
+    server.reply("POST", "/api/cases/CASE-0000-0042/escalate/", body=escalated)
+    argv = ["--as", "t1a", "escalate", "CASE-0000-0042", "--expect", "t1", "--reason", "why"]
     assert cli.main(argv) == 0
     assert server.calls[0][3] == {"reason": "why", "expected_tier": "T1"}
     assert "T2" in capsys.readouterr().out
 
 
 def test_api_error_exits_1_with_detail(server, capsys):
-    server.reply("POST", "/api/cases/CASE-0042/resolve/", 403, {"detail": "requires T2"})
-    assert cli.main(["--as", "t1a", "resolve", "CASE-0042"]) == 1
+    server.reply("POST", "/api/cases/CASE-0000-0042/resolve/", 403, {"detail": "requires T2"})
+    assert cli.main(["--as", "t1a", "resolve", "CASE-0000-0042"]) == 1
     assert "HTTP 403: requires T2" in capsys.readouterr().err
 
 
@@ -160,41 +160,41 @@ def test_assess_and_signal(server, monkeypatch, capsys):
     assert (sent["correlation_key"], sent["state"]) == ("m-1", "resolved")
     assert sent["evidence_url"] == "https://status.example.com/x"
     out = capsys.readouterr().out
-    assert "CASE-0007  assessing investigating    latency" in out
+    assert "CASE-0000-0007  assessing investigating    latency" in out
     assert "correlated" in out
     assert "(correlated)" in out
 
 
 def test_show_incident_and_assessment(server, capsys):
-    server.reply("GET", "/api/cases/CASE-0042/", body=INCIDENT)
-    server.reply("GET", "/api/cases/CASE-0042/history/", body=[])
-    server.reply("GET", "/api/cases/CASE-0007/", body=ASSESSMENT)
-    server.reply("GET", "/api/cases/CASE-0007/history/", body=[
+    server.reply("GET", "/api/cases/CASE-0000-0042/", body=INCIDENT)
+    server.reply("GET", "/api/cases/CASE-0000-0042/history/", body=[])
+    server.reply("GET", "/api/cases/CASE-0000-0007/", body=ASSESSMENT)
+    server.reply("GET", "/api/cases/CASE-0000-0007/history/", body=[
         {"id": 9, "occurred_at": "2026-11-16T10:00:00Z", "kind": "note", "actor": "t1a",
          "body": "a\nb"}])
-    cli.main(["--as", "t1a", "show", "CASE-0042"])
+    cli.main(["--as", "t1a", "show", "CASE-0000-0042"])
     cli.main(["--as", "t1a", "show", "case-0007"])
     out = capsys.readouterr().out
     assert "OPEN/T1 -> OPEN/T2  by 7  r" in out
     assert "note" in out and "t1a: a" in out
-    cli.main(["--as", "t1a", "--json", "show", "CASE-0007"])
+    cli.main(["--as", "t1a", "--json", "show", "CASE-0000-0007"])
     assert json.loads(capsys.readouterr().out)["history"][0]["kind"] == "note"
 
 
 def test_wait_until_and_timeout(server, capsys):
-    server.reply("GET", "/api/cases/CASE-0042/", body=INCIDENT)
-    assert cli.main(["--as", "t1a", "wait", "CASE-0042", "--tier", "T1", "--status", "open",
+    server.reply("GET", "/api/cases/CASE-0000-0042/", body=INCIDENT)
+    assert cli.main(["--as", "t1a", "wait", "CASE-0000-0042", "--tier", "T1", "--status", "open",
                      "--stage", "incident"]) == 0
-    code = cli.main(["--as", "t1a", "wait", "CASE-0042", "--acked", "--timeout", "0.05",
+    code = cli.main(["--as", "t1a", "wait", "CASE-0000-0042", "--acked", "--timeout", "0.05",
                      "--interval", "0.01"])
     assert code == 2
     assert "timed out" in capsys.readouterr().err
 
 
 def test_api_raw(server, capsys):
-    server.reply("POST", "/api/cases/CASE-0042/ack/", body={"ok": True})
+    server.reply("POST", "/api/cases/CASE-0000-0042/ack/", body={"ok": True})
     body = '{"reason":"x"}'
-    cli.main(["--as", "t1a", "api", "-X", "post", "cases/CASE-0042/ack/", "-d", body])
+    cli.main(["--as", "t1a", "api", "-X", "post", "cases/CASE-0000-0042/ack/", "-d", body])
     assert server.calls[0][3] == {"reason": "x"}
     assert json.loads(capsys.readouterr().out) == {"ok": True}
 
@@ -217,7 +217,7 @@ def test_server_names(monkeypatch):
 
 # --- workspace commands ---------------------------------------------------------------------------
 
-RESULT = {"case": "CASE-0007", "stage": "incident", "assessment_status": "promoted",
+RESULT = {"case": "CASE-0000-0007", "stage": "incident", "assessment_status": "promoted",
           "events": [{"id": 5, "kind": "incident_promoted", "actor": "t1a", "actor_name": "t1a",
                       "body": "Promoted", "occurred_at": "2026-11-16T10:00:00Z"}]}
 COMM = {"id": "c-1", "state": "review", "revision": 2, "subject": "Update", "body": "Hello",
@@ -233,20 +233,20 @@ def test_pairs_parse_json_lists_and_files():
 
 
 def test_do_posts_fields_and_prints_new_events(server, capsys):
-    server.reply("POST", "/api/cases/CASE-0007/actions/promote/", body=RESULT)
+    server.reply("POST", "/api/cases/CASE-0000-0007/actions/promote/", body=RESULT)
     assert cli.main(["--as", "t1a", "do", "case-0007", "promote", "reason=impact"]) == 0
     assert server.calls[0][3] == {"reason": "impact"}
     out = capsys.readouterr().out
     assert "#5" in out and "incident_promoted" in out
-    assert "CASE-0007 incident promoted" in out
+    assert "CASE-0000-0007 incident promoted" in out
 
 
 def test_note_uploads_photos_as_multipart(server, tmp_path):
     photo = tmp_path / "shot.png"
     photo.write_bytes(b"\x89PNG\r\n\x1a\nexample")
-    path = "/api/cases/CASE-0007/actions/comment/"
+    path = "/api/cases/CASE-0000-0007/actions/comment/"
     server.reply("POST", path, body={**RESULT, "events": []})
-    assert cli.main(["--as", "t1a", "note", "CASE-0007", "look", "--photo", str(photo)]) == 0
+    assert cli.main(["--as", "t1a", "note", "CASE-0000-0007", "look", "--photo", str(photo)]) == 0
     _, _, headers, body = server.calls[0]
     assert headers["Content-Type"].startswith("multipart/form-data; boundary=")
     assert b'name="photos"; filename="shot.png"' in body and b"look" in body
@@ -256,7 +256,7 @@ def test_new_assessment(server, capsys):
     server.reply("POST", "/api/cases/", 201, ASSESSMENT)
     cli.main(["--as", "t1a", "new", "latency", "--signal", "p99", "--customer", "acme"])
     assert server.calls[0][3]["customer"] == "acme"
-    assert "CASE-0007" in capsys.readouterr().out
+    assert "CASE-0000-0007" in capsys.readouterr().out
 
 
 def test_comm_show_and_send_with_current_version(server, capsys):
@@ -270,15 +270,15 @@ def test_comm_show_and_send_with_current_version(server, capsys):
 
 
 def test_lists_and_rca(server, capsys):
-    server.reply("GET", "/api/cases/CASE-0007/communications/", body=[COMM])
-    server.reply("GET", "/api/cases/CASE-0007/engagements/", body=[])
-    server.reply("GET", "/api/cases/CASE-0007/rca/", body={**RCA, "markdown": "# RCA — CASE-0007"})
+    server.reply("GET", "/api/cases/CASE-0000-0007/communications/", body=[COMM])
+    server.reply("GET", "/api/cases/CASE-0000-0007/engagements/", body=[])
+    server.reply("GET", "/api/cases/CASE-0000-0007/rca/", body={**RCA, "markdown": "# RCA — CASE-0000-0007"})
     server.reply("GET", "/api/subject-areas/", body=[{"id": 1, "name": "Pay", "members": ["t3a"]}])
-    for argv in (["comms", "CASE-0007"], ["sme", "CASE-0007"], ["rca", "CASE-0007"], ["areas"]):
+    for argv in (["comms", "CASE-0000-0007"], ["sme", "CASE-0000-0007"], ["rca", "CASE-0000-0007"], ["areas"]):
         assert cli.main(["--as", "t1a", *argv]) == 0
     out = capsys.readouterr().out
     assert "c-1  review" in out and "No specialist engagements." in out
-    assert "# RCA — CASE-0007" in out and "Pay  (t3a)" in out
+    assert "# RCA — CASE-0000-0007" in out and "Pay  (t3a)" in out
 
 
 def test_sme_respond_remediation_and_report(server, capsys):
@@ -317,11 +317,11 @@ def test_email_in_posts_the_raw_message(server, tmp_path, monkeypatch, capsys):
     assert headers["Content-Type"] == "message/rfc822"
     assert body == eml.read_bytes()
     out = capsys.readouterr().out
-    assert "signal: new signal" in out and "CASE-0007" in out
+    assert "signal: new signal" in out and "CASE-0000-0007" in out
 
 
 def test_maintenance_list_and_add_with_relative_times(server, capsys):
-    window = {"supplier": "Square", "customer": "", "service": "", "reason": "upgrade",
+    window = {"id": 3, "supplier": "Square", "customer": "", "service": "", "reason": "upgrade",
               "starts_at": "2026-11-20T02:00:00Z", "ends_at": "2026-11-20T04:00:00Z"}
     server.reply("GET", "/api/maintenance/", body=[window])
     server.reply("POST", "/api/maintenance/", 201, window)
@@ -333,6 +333,12 @@ def test_maintenance_list_and_add_with_relative_times(server, capsys):
     assert sent["ends_at"].endswith("+00:00")
     assert "Square: upgrade" in capsys.readouterr().out
     assert cli.when("") == ""
+    server.reply("POST", "/api/maintenance/3/end/", body={**window, "ended_by": "t1a"})
+    assert cli.main(["--as", "t1a", "maintenance", "end", "3"]) == 0
+    out = capsys.readouterr().out
+    assert "#3" in out and "(ended by t1a)" in out
+    with pytest.raises(SystemExit):
+        cli.main(["--as", "t1a", "maintenance", "end"])
 
 
 def test_timers_list_and_set(server, capsys):
@@ -353,33 +359,33 @@ def test_timers_list_and_set(server, capsys):
         cli.main(["--as", "t1a", "timer", "x", "--highway", "soon", "--race", "1m", "--reason", "r"])
 
 
-RCA = {"case": "CASE-0042", "state": "review", "finalize_blocked_by": ["five_whys"], "markdown": "# RCA",
+RCA = {"case": "CASE-0000-0042", "state": "review", "finalize_blocked_by": ["five_whys"], "markdown": "# RCA",
        "sections": [{"key": "summary", "state": "approved"}, {"key": "five_whys", "state": "changes_requested"}]}
 
 
 def test_rca_verbs(server, capsys, tmp_path):
-    base = "/api/cases/CASE-0042/rca"
+    base = "/api/cases/CASE-0000-0042/rca"
     server.reply("GET", f"{base}/", body=RCA)
     server.reply("POST", f"{base}/approve/", body={"approved": ["summary"], "rca": RCA,
                                                    "skipped": [{"section": "five_whys", "reason": "changes requested"}]})
     server.reply("POST", f"{base}/sections/five_whys/", body={"rca": RCA})
     server.reply("POST", f"{base}/sections/five_whys/request-changes/", body={"rca": RCA})
     server.reply("POST", f"{base}/legal-clearance/", body={"rca": RCA})
-    cli.main(["--as", "t1a", "rca", "CASE-0042"])
-    cli.main(["--as", "t1a", "rca", "CASE-0042", "approve"])
+    cli.main(["--as", "t1a", "rca", "CASE-0000-0042"])
+    cli.main(["--as", "t1a", "rca", "CASE-0000-0042", "approve"])
     assert server.calls[-1][3] == {"sections": "all"}
-    cli.main(["--as", "t1a", "rca", "CASE-0042", "edit", "five_whys", "1.", "2."])
+    cli.main(["--as", "t1a", "rca", "CASE-0000-0042", "edit", "five_whys", "1.", "2."])
     assert server.calls[-1][3] == {"body": "1. 2."}
-    cli.main(["--as", "t1a", "rca", "CASE-0042", "changes", "five_whys", "add", "times"])
-    cli.main(["--as", "t1a", "rca", "CASE-0042", "legal", "cleared", "by", "legal"])
+    cli.main(["--as", "t1a", "rca", "CASE-0000-0042", "changes", "five_whys", "add", "times"])
+    cli.main(["--as", "t1a", "rca", "CASE-0000-0042", "legal", "cleared", "by", "legal"])
     assert server.calls[-1][3] == {"note": "cleared by legal"}
     out = capsys.readouterr().out
     assert "# RCA" in out and "before final: five_whys" in out
     assert "approved: summary" in out and "skipped five_whys: changes requested" in out
     with pytest.raises(SystemExit, match="needs 2"):
-        cli.main(["--as", "t1a", "rca", "CASE-0042", "edit", "summary"])
+        cli.main(["--as", "t1a", "rca", "CASE-0000-0042", "edit", "summary"])
     with pytest.raises(SystemExit, match="-o FILE"):
-        cli.main(["--as", "t1a", "rca", "CASE-0042", "export", "internal"])
+        cli.main(["--as", "t1a", "rca", "CASE-0000-0042", "export", "internal"])
 
 
 def test_mode_show_switch_keep_and_dismiss(server, capsys):
@@ -416,17 +422,17 @@ def test_digest_shows_the_latest_or_explains(server, capsys):
 
 
 def test_grade_shows_the_record_and_records_a_grade(server, capsys):
-    record = {"case": "CASE-0042", "fixed_at_tier": "T2", "resolve_reason": "failed over the DB",
+    record = {"case": "CASE-0000-0042", "fixed_at_tier": "T2", "resolve_reason": "failed over the DB",
               "exits": [{"id": 381, "from_tier": "T1", "to_tier": "T2", "by": "person", "seconds_in_tier": 540,
                          "timing": "on_time", "needs_judgment": True, "reason": "needs DB access", "grade": None},
                         {"id": 390, "from_tier": "T2", "to_tier": "T2", "by": "person", "seconds_in_tier": 60,
                          "timing": "on_time", "needs_judgment": False, "reason": "", "grade": {"grade": "warranted"}}],
               "triage_decisions": [{"id": "d1", "verdict": "real", "responsibility": "internal", "actor": "system:t1-assistant",
                                     "grade": None}]}
-    server.reply("GET", "/api/cases/CASE-0042/escalation-record/", body=record)
-    server.reply("POST", "/api/cases/CASE-0042/escalation-grades/", body=record)
-    cli.main(["--as", "t1a", "grade", "CASE-0042"])
-    cli.main(["--as", "t1a", "grade", "CASE-0042", "escalation", "381", "warranted", "needed DB failover", "--assisted-by", "claude"])
+    server.reply("GET", "/api/cases/CASE-0000-0042/escalation-record/", body=record)
+    server.reply("POST", "/api/cases/CASE-0000-0042/escalation-grades/", body=record)
+    cli.main(["--as", "t1a", "grade", "CASE-0000-0042"])
+    cli.main(["--as", "t1a", "grade", "CASE-0000-0042", "escalation", "381", "warranted", "needed DB failover", "--assisted-by", "claude"])
     assert server.calls[-1][3] == {"subject": "escalation", "subject_id": "381", "grade": "warranted",
                                    "justification": "needed DB failover", "assisted_by": "claude"}
     out = capsys.readouterr().out
@@ -435,7 +441,7 @@ def test_grade_shows_the_record_and_records_a_grade(server, capsys):
     assert "graded warranted" in out
     assert "triage d1: real / internal by system:t1-assistant" in out
     with pytest.raises(SystemExit, match="needs SUBJECT"):
-        cli.main(["--as", "t1a", "grade", "CASE-0042", "escalation", "381"])
+        cli.main(["--as", "t1a", "grade", "CASE-0000-0042", "escalation", "381"])
 
 
 def test_hooks_list_events_add_remove(server, capsys):

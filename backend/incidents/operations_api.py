@@ -5,7 +5,6 @@ API and the page cannot drift: same validation, same permissions, same history e
 plain field names (`{"body": "…"}`); the form prefix is added here. Users are accepted by username
 where a form expects a user (`target`, `owner`).
 """
-from datetime import timedelta
 from types import SimpleNamespace
 
 from django import forms
@@ -23,7 +22,6 @@ from . import assessments, communications, operations, reporting, services, time
 from .models import (
     Communication,
     DiagnosticRule,
-    MaintenanceWindow,
     OutboxMessage,
     RemediationTask,
     SmeEngagement,
@@ -322,45 +320,39 @@ def reports(request):
 def _window_json(w):
     return {"id": w.pk, "supplier": w.supplier, "customer": w.customer, "service": w.service,
             "starts_at": _iso(w.starts_at), "ends_at": _iso(w.ends_at), "reason": w.reason,
-            "created_by": w.created_by}
+            "created_by": w.created_by, "ended_by": w.ended_by}
 
 
-def _window_errors(data):
-    from django.utils.dateparse import parse_datetime
-
-    errors = {}
-    starts = parse_datetime(str(data.get("starts_at") or "")) if data.get("starts_at") else timezone.now()
-    ends = parse_datetime(str(data.get("ends_at") or ""))
-    if not any(str(data.get(k) or "").strip() for k in ("supplier", "customer", "service")):
-        errors["scope"] = "Name a supplier, or a customer and/or service."
-    if starts is None:
-        errors["starts_at"] = "Use an ISO 8601 time, e.g. 2026-11-20T02:00:00Z."
-    if ends is None:
-        errors["ends_at"] = "Use an ISO 8601 time, e.g. 2026-11-20T04:00:00Z."
-    elif starts is not None and not timedelta(0) < ends - starts <= timedelta(days=7):
-        errors["ends_at"] = "End after the start, within 7 days."
-    if not str(data.get("reason") or "").strip():
-        errors["reason"] = "Say what the planned work is."
-    return errors, starts, ends
+def _maintenance_step(fn, created=False):
+    from . import maintenance
+    try:
+        window = fn()
+    except PermissionError as exc:
+        return _error(str(exc), status.HTTP_403_FORBIDDEN)
+    except maintenance.PlanError as exc:
+        return _error(str(exc), status.HTTP_400_BAD_REQUEST,
+                      errors={k: [{"message": v}] for k, v in exc.errors.items()})
+    except LookupError as exc:
+        return _error(str(exc), status.HTTP_404_NOT_FOUND)
+    except ValueError as exc:
+        return _error(str(exc), status.HTTP_409_CONFLICT)
+    return Response(_window_json(window), status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
 @api_view(["GET", "POST"])
 def maintenance_windows(request):
     """GET: current and upcoming windows. POST: plan one (any responder)."""
+    from . import maintenance
     if request.method == "GET":
-        rows = MaintenanceWindow.objects.filter(ends_at__gt=timezone.now()).order_by("starts_at")
-        return Response([_window_json(w) for w in rows])
-    if user_tier_rank(request.user) < 0:
-        return _error("A responder role is required to plan maintenance.", status.HTTP_403_FORBIDDEN)
-    errors, starts, ends = _window_errors(request.data)
-    if errors:
-        return _error("Check the fields.", status.HTTP_400_BAD_REQUEST,
-                      errors={k: [{"message": v}] for k, v in errors.items()})
-    window = MaintenanceWindow.objects.create(
-        starts_at=starts, ends_at=ends, reason=str(request.data["reason"]).strip()[:512],
-        created_by=request.user.username,
-        **{k: str(request.data.get(k) or "").strip()[:128] for k in ("supplier", "customer", "service")})
-    return Response(_window_json(window), status=status.HTTP_201_CREATED)
+        return Response([_window_json(w) for w in maintenance.current()])
+    return _maintenance_step(lambda: maintenance.plan(request.user, request.data), created=True)
+
+
+@api_view(["POST"])
+def maintenance_end(request, pk):
+    """End a window now, or cancel it before it starts (any responder)."""
+    from . import maintenance
+    return _maintenance_step(lambda: maintenance.end(request.user, pk))
 
 
 # --- timers (#77) --------------------------------------------------------------------------------

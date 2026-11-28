@@ -4,7 +4,7 @@ Lambda and `wt email-in` both hand over the same raw RFC 822 bytes.
   new message      → a signal through the routing path (`automation.receive_signal`), scoped by
                      EmailRoute, so a supplier's mail fans out like any supplier signal
   reply            → appended to the assessment it answers (In-Reply-To/References against our
-                     outbound Message-IDs and earlier inbound ones, else a [CASE-0042] subject token)
+                     outbound Message-IDs and earlier inbound ones, else a [CASE-0000-0042] subject token)
   auto-reply, bounce, list mail, our own mail, a repeat → ignored, with the reason
 """
 import hashlib
@@ -20,14 +20,14 @@ from io import BytesIO
 from django.conf import settings
 from django.db import transaction
 
-from . import assessments, automation, evidence_capture, operations
+from . import assessments, automation, evidence_capture, numbering, operations
 from .models import Case, CaseEvent, EmailRoute, EvidenceAttachment, OutboxMessage
 
 SOURCE = "email"
 INTAKE_USERNAME = "email-intake"  # uploader of record for attachments; inactive, can't log in
 MAX_ATTACHMENTS = 8
 MAX_TEXT = 10000
-TOKEN = re.compile(r"\[(CASE-\d+)\]", re.IGNORECASE)
+TOKEN = re.compile(r"\[(CASE-[\d-]+)\]", re.IGNORECASE)
 AUTH = re.compile(r"\b(spf|dkim|dmarc)=(\w+)", re.IGNORECASE)
 QUOTE_START = re.compile(r"^(On .+wrote:|-{2,}\s*Original Message\s*-{2,}|From: .+)$", re.IGNORECASE)
 BULK_PRECEDENCE = {"bulk", "junk", "list", "auto_reply"}
@@ -148,7 +148,7 @@ def thread_target(message) -> Case | None:
         if earlier:
             return earlier.case
     token = TOKEN.search(str(message.get("Subject", "")))
-    return Case.objects.filter(number=token.group(1).upper()).first() if token else None
+    return Case.objects.filter(number=numbering.canonical(token.group(1))).first() if token else None
 
 
 def _is_uuid(value: str) -> bool:

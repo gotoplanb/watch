@@ -1,6 +1,8 @@
 # Watch: an operating manual
 
-*For version 1.0. A long read, written to be read straight through or listened to. For the
+*For version 1.0. A long read, written to be read straight through or listened to. It describes
+Watch as it runs in production. The local test setup works differently in a few places, and those
+differences are kept together in an appendix at the end, so they don't blur the picture. For the
 decisions behind each part, see `watch-adrs.md`; for the commands, `wt guide`.*
 
 ---
@@ -56,8 +58,12 @@ waved through. Watch calls these highway mode and race mode, and you'll meet bot
 
 ## One case, four stages
 
-Every occurrence in Watch is a **case**. A case has a number like `CASE-0042` that it keeps for
-life, and it moves through up to four stages.
+Every occurrence in Watch is a **case**. A case has a number like `CASE-0000-0042` that it keeps for
+life: eight digits in two groups of four. In conversation people say only the last group, "case
+forty-two"; the first group keeps the number unique once there have been more than ten thousand
+cases, so `CASE-0000-9999` is followed by `CASE-0001-0000`. Think of a raffle ticket: everyone
+reads off the last few digits, and the rest of the number is there so no two tickets match. You can type the short form anywhere
+Watch asks for a number. A case moves through up to four stages.
 
 **Assessing** is the question stage: are customers affected? Automation does most of the work here,
 gathering evidence, running saved checks, correlating related signals, and tier one can join in.
@@ -133,9 +139,24 @@ inconclusive, or a supplier is still unstable, so the case stays open and rechec
 timer, thirty minutes on the highway, fifteen in race mode, without paging anyone. Or
 **promotion**: impact is confirmed, and the case becomes an incident.
 
-There's one deliberate exception to automatic promotion: **maintenance windows**. During a declared
-window, signals still arrive and are still recorded, but automatic promotion holds, because a
-planned change producing expected noise shouldn't page someone.
+There's one deliberate exception to automatic promotion: **maintenance windows**. A maintenance
+window is someone else's planned work: a supplier's scheduled upgrade, or a customer's. During the
+window, signals about it still arrive and are still recorded, but automatic promotion holds,
+because a third party's planned change producing expected noise shouldn't page anyone.
+
+Our own planned work is never a maintenance window. Even when we tell customers "this is our
+maintenance window", for us it's race mode, which comes later in this manual. The difference is
+the whole point. When a vendor works on their system, their alerts are expected. When we change
+our own, that's exactly when healthy has to be proven rather than assumed.
+
+So a maintenance window isn't a mode either. It names the supplier or customer doing the work,
+for a set time, and everything else carries on under highway or race as usual. If a supplier's
+upgrade quieted everything, the unrelated outage that started during it would go unnoticed. But
+it's shown the way race mode is. While a window is in effect, a strip under the mode band on every
+page says whose maintenance it is and until when. If a vendor's window overlaps our own release,
+you see two bars, the race band and the maintenance strip, and that pairing tells you a lot about
+what's going on. Any responder can plan a window on the mode page, or with `wt maintenance`, and
+end it early when the work finishes, which rechecks whatever it was holding straight away.
 
 ## The incident
 
@@ -173,11 +194,9 @@ case page shows a small "sent to the escalation engine" notice and reloads when 
 Watch pages the person on call for the tier, from the on-call schedule. In deployed environments
 the schedule lives in **Grafana IRM**, and Watch keeps a read-only copy that it refreshes every few
 minutes. Pages are delivered through IRM too, grouped so that one case at one tier is one alert,
-and cleared when the case leaves that tier. Locally, pages go to an ntfy topic that each person
-can subscribe to on their phone. Locally, if nobody is on call for a tier, the page goes to the
-tier's shared topic. With IRM, the page is routed to the tier's IRM schedule, so keep every tier's
-schedule covered: an empty IRM schedule pages nobody. Either way, a gap never stops anyone in the
-tier, or above it, from acting on the case.
+and cleared when the case leaves that tier. Each page is routed to the tier's IRM schedule, so
+keep every tier's schedule covered: an empty IRM schedule pages nobody. A gap never stops anyone in
+the tier, or above it, from acting on the case.
 
 ### Why you: the handoff brief
 
@@ -245,7 +264,9 @@ Tier three gets nothing recurring. Tier three's surface is the brief.
 
 Most of the time Watch runs in highway mode. Race mode is for the windows when you've chosen to
 take risk, a release, a migration, a vendor cutover, and want healthy to be proven rather than
-assumed.
+assumed. Any planned work of our own is race mode, including what customers hear about as our
+scheduled maintenance. A third party's planned work is a maintenance window instead, and the two
+can be on at once.
 
 **Switching.** A tier-two or tier-three engineer switches into race mode from the Operating mode
 page, or with `wt mode race`, or by asking their AI assistant, and must give a reason, which
@@ -347,9 +368,10 @@ personal key, into your assistant. From then on the assistant acts as you, with 
 permissions: if you can't escalate a tier-three case, neither can it, and everything it does is
 recorded in the history under your name.
 
-There's a command-line tool too, `wt`, which acts as any seeded user over the same API. It's how
-features are built and tested first, before MCP and before the browser, and it's also how to learn
-Watch: `wt guide` explains every part of it in plain language, by topic, without needing a server.
+There's a command-line tool too, `wt`, which acts as you over the same API, with the same personal
+key. It's how features are built and tested first, before MCP and before the browser, and it's also
+how to learn Watch: `wt guide` explains every part of it in plain language, by topic, without
+needing a server.
 
 ## Hooks: telling other systems
 
@@ -492,6 +514,47 @@ On release day the following Tuesday, tier two starts race mode before the deplo
 release 2026.49, checkout pricing. Every page gets the band. The clocks tighten. Nothing goes
 wrong, and forty minutes after the deploy, with the error rate flat, they give the all-clear and
 the shop goes back to the highway.
+
+---
+
+## Appendix: running Watch locally, for testing
+
+Everything above is how Watch runs in production. There's also a local version, started on a
+laptop with `make dev`, and it exists for building and testing Watch, not for running incidents. It
+behaves the same way in every rule that matters: the stages, the clocks, who may act, and what gets
+recorded. What differs is everything that would otherwise reach a real person or a paid service.
+Here are the differences, in one place, so they don't get mistaken for how production works.
+
+**The people are made up.** The local database comes with seeded users, two per tier, named t1a
+and t1b, t2a and t2b, t3a and t3b, plus an administrator. Their passwords come from the local
+settings file. The `wt` tool can act as any of them, which is how a single developer plays every
+role in a case.
+
+**Pages go to ntfy, not Grafana IRM.** ntfy is a simple push-notification service: each person, and
+each tier, has a topic you can subscribe to on your phone to watch pages arrive. Locally, the
+on-call schedule is edited in Watch itself, and if nobody is on call for a tier, the page goes to
+that tier's shared topic. None of that is how production pages. In production, IRM owns the
+schedule and the delivery, and an empty schedule pages nobody.
+
+**Email never leaves the machine.** Stakeholder updates and digests land in a local outbox, where
+the receipt is the record, or are printed in the server's log. In production they go out by email.
+
+**The AI is a stand-in.** By default the assistants write predictable placeholder drafts, which is
+what keeps the tests repeatable. They can also be pointed at local models running on the same
+machine. In production the assistants use Claude, inside the cloud account.
+
+**The assistants are switched on.** In production each assistant is off until an administrator
+turns its flag on. The local flag files turn them all on, so they can be tested.
+
+**The escalation clock runs on the laptop.** In production, a cloud workflow keeps each incident's
+clock. Locally, a background worker does the same job, and an emulator of the cloud workflow is
+available for the tests that need the real thing.
+
+**The status page is served locally, too.** In production it's hosted apart from the application;
+locally it's just another page on the laptop.
+
+If you find yourself reading something local into production, or the other way round, this
+appendix is the place to check.
 
 ---
 

@@ -64,7 +64,7 @@ class SignalSerializer(serializers.Serializer):
 
 
 class CaseViewSet(NumberLookupMixin, viewsets.ReadOnlyModelViewSet):
-    """`/api/cases/`: every case at every stage (ADR-069), addressed by CASE-#### or id. The
+    """`/api/cases/`: every case at every stage (ADR-069), addressed by CASE-0000-0042 (or CASE-42) or id. The
     incident actions (ack/escalate/resolve) are tier-guarded (ADR-008) with an optimistic
     expected-tier check (ADR-007); everything else goes through the workspace actions."""
 

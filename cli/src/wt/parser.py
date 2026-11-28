@@ -32,8 +32,8 @@ examples:
   wt guide lifecycle
   wt --as t1a cases
   wt intake "cpu high on web-2" --event-id e1
-  wt --as t1a escalate CASE-0042 --expect T1 --reason "needs T2"
-  wt --as t1a do CASE-0007 promote reason="customer impact"
+  wt --as t1a escalate CASE-0000-0042 --expect T1 --reason "needs T2"
+  wt --as t1a do CASE-0000-0007 promote reason="customer impact"
 
 environment: WT_AS (default user), WT_SERVER (default server), WT_WEBHOOK_SECRET (non-local intake)
 exit codes:  0 ok, 1 refused by the server (reason printed), 2 `wt wait` timed out
@@ -127,7 +127,7 @@ def _incidents(sub):
                     "The case at any stage: its fields, the tier transitions (who moved it, when, "
                     "and why, including automatic escalations by the clock, system:auto-escalation), "
                     "and its full history with ids (#342), which `wt do ... curate` uses.",
-                    ["wt --as t1a show CASE-0042", "wt --as t1a --json show CASE-0042"])
+                    ["wt --as t1a show CASE-0000-0042", "wt --as t1a --json show CASE-0000-0042"])
     show.add_argument("number")
 
     _incident_action(sub, "ack", "Acknowledge: \"I've got this.\" The clock keeps running.",
@@ -151,8 +151,8 @@ def _incidents(sub):
                       "Review is chosen, not automatic (ADR-069): T2 or T3 marks a case, at any "
                       "point while it's an incident or after it closed (it then moves to review). "
                       "Escalation to T3 marks it automatically, and only T3 can clear that mark.",
-                      ["wt --as t2a review CASE-0042 --reason \"customer-visible\"",
-                       "wt --as t3a review CASE-0042 --clear --reason \"minor after all\""])
+                      ["wt --as t2a review CASE-0000-0042 --reason \"customer-visible\"",
+                       "wt --as t3a review CASE-0000-0042 --clear --reason \"minor after all\""])
     review.add_argument("number")
     review.add_argument("--clear", action="store_true", help="Clear the mark instead of setting it.")
     review.add_argument("--reason", default="", help="Recorded on the case's history.")
@@ -161,9 +161,9 @@ def _incidents(sub):
                     "For scripts: waits for a tier, a stage, a status (OPEN or RESOLVED) or an "
                     "acknowledgement instead of sleeping blindly. Exits 2 on timeout, printing the "
                     "case's state.",
-                    ["wt --as t2a wait CASE-0042 --tier T2 --timeout 120",
-                     "wt --as t1a wait CASE-0042 --status RESOLVED",
-                     "wt --as t2a wait CASE-0042 --stage review"])
+                    ["wt --as t2a wait CASE-0000-0042 --tier T2 --timeout 120",
+                     "wt --as t1a wait CASE-0000-0042 --status RESOLVED",
+                     "wt --as t2a wait CASE-0000-0042 --stage review"])
     wait.add_argument("number")
     wait.add_argument("--tier")
     wait.add_argument("--status", help="OPEN or RESOLVED")
@@ -177,7 +177,7 @@ def _incident_action(sub, verb, summary, description):
     act = _command(sub, verb, summary,
                    description + "\n\nWho may: anyone holding the incident's current tier or "
                    "higher (ADR-008). Others are refused with 403.",
-                   [f"wt --as t1a {verb} CASE-0042 --expect T1 --reason \"...\""])
+                   [f"wt --as t1a {verb} CASE-0000-0042 --expect T1 --reason \"...\""])
     act.add_argument("number")
     act.add_argument("--reason", default="", help="Recorded on the history; read by the next tier.")
     act.add_argument("--expect", metavar="TIER",
@@ -276,10 +276,10 @@ def _workspace(sub):
     do = _command(sub, "do", "Run any workspace action on a case.",
                   "The assessment workspace, action by action: the same forms, rules and history "
                   "as the web page (ADR-055, ADR-056).\n\n" + actions.reference(),
-                  ["wt --as t1a do CASE-0007 evidence summary=\"5xx 4%\" result=\"4% for 10m\"",
-                   "wt --as t1a do CASE-0007 conclusion verdict=degraded confidence=high reason=\"sustained\"",
-                   "wt --as t1a do CASE-0007 promote reason=\"customer impact\"",
-                   "wt --as t1a do CASE-0007 engage area=1 reason=\"processor expertise\""])
+                  ["wt --as t1a do CASE-0000-0007 evidence summary=\"5xx 4%\" result=\"4% for 10m\"",
+                   "wt --as t1a do CASE-0000-0007 conclusion verdict=degraded confidence=high reason=\"sustained\"",
+                   "wt --as t1a do CASE-0000-0007 promote reason=\"customer impact\"",
+                   "wt --as t1a do CASE-0000-0007 engage area=1 reason=\"processor expertise\""])
     do.add_argument("number")
     do.add_argument("action", choices=list(actions.ACTIONS), metavar="ACTION")
     do.add_argument("pairs", nargs="*", help=PAIRS_HELP)
@@ -287,8 +287,8 @@ def _workspace(sub):
     note = _command(sub, "note", "Add a note, and photos, to a case's history.",
                     "Shortcut for `wt do ... comment`. Text and photos are saved together as one "
                     "event, or not at all.",
-                    ["wt --as t1a note CASE-0007 \"dashboard: https://grafana.example/d/x\"",
-                     "wt --as t1a note CASE-0007 \"the error\" --photo shot.png"])
+                    ["wt --as t1a note CASE-0000-0007 \"dashboard: https://grafana.example/d/x\"",
+                     "wt --as t1a note CASE-0000-0007 \"the error\" --photo shot.png"])
     note.add_argument("number")
     note.add_argument("body", nargs="?", default="")
     note.add_argument("--photo", action="append", default=[], help="Image file; repeatable.")
@@ -305,18 +305,23 @@ def _workspace(sub):
              "Queries against our own telemetry (Prometheus, Sumo Logic), or one-off HTTP checks "
              "of an endpoint such as a supplier's API (ADR-063), that policies run automatically "
              "and responders run on demand.", ["wt --as t1a rules",
-                                                            "wt --as t1a do CASE-0007 query rule=2"])
-    maint = _command(sub, "maintenance", "List current and upcoming maintenance windows, or plan one.",
-                     "Planned work by a supplier or by us (ADR-064). Signals in scope still open or "
+                                                            "wt --as t1a do CASE-0000-0007 query rule=2"])
+    maint = _command(sub, "maintenance", "List current and upcoming maintenance windows, plan one, or end one.",
+                     "A third party's planned work, a supplier's or a customer's (ADR-064); our own "
+                     "planned work is race mode (wt mode). Signals in scope still open or "
                      "attach to assessments, annotated with the window, but automatic promotion is "
                      "held until it ends; degradation inside it is monitored and rechecked just after. "
+                     "Ending a window early (or cancelling one not yet started) rechecks what it was "
+                     "holding right away. A window is scoped, not a mode: it runs during highway or race. "
                      "A supplier window covers every customer/service that depends on that supplier. "
                      "Times are ISO 8601 or relative (+30m, +2h, +1d); --from defaults to now.",
                      ["wt --as t1a maintenance",
                       "wt --as t1a maintenance add --supplier Square --until +2h --reason \"Square upgrade\"",
                       "wt --as t1a maintenance add --customer \"Example Gateway\" --service checkout "
-                      "--from 2026-11-20T02:00:00Z --until 2026-11-20T04:00:00Z --reason \"DB migration\""])
-    maint.add_argument("verb", nargs="?", choices=["add"])
+                      "--from 2026-11-20T02:00:00Z --until 2026-11-20T04:00:00Z --reason \"DB migration\"",
+                      "wt --as t1a maintenance end 3"])
+    maint.add_argument("verb", nargs="?", choices=["add", "end"])
+    maint.add_argument("window", nargs="?", type=int, help="With end: the window id (from wt maintenance).")
     for field in ("supplier", "customer", "service"):
         maint.add_argument(f"--{field}", default="")
     maint.add_argument("--from", dest="starts", default="", help="ISO time or +duration (default now)")
@@ -329,13 +334,13 @@ def _workspace(sub):
              "silent.", ["wt --as t1a heartbeats"])
     _command(sub, "areas", "Specialist subject areas and their members, with ids.",
              "Knowledge groups such as Payments, separate from tiers (ADR-052).",
-             ["wt --as t1a areas", "wt --as t1a do CASE-0007 engage area=1 reason=\"...\""])
+             ["wt --as t1a areas", "wt --as t1a do CASE-0000-0007 engage area=1 reason=\"...\""])
 
 
 def _communications(sub):
     _command(sub, "comms", "A case's communications.",
              "Each line: id, state (review, sent, suppressed, expired), revision, subject, "
-             "recipients. See `wt guide communications`.", ["wt --as t1a comms CASE-0007"]
+             "recipients. See `wt guide communications`.", ["wt --as t1a comms CASE-0000-0007"]
              ).add_argument("number")
     comm = _command(sub, "comm", "Read a communication, or edit / send / suppress it.",
                     "Drafts wait in a review window before going out. Editing makes a new revision "
@@ -357,7 +362,7 @@ def _communications(sub):
 def _specialists_and_rca(sub):
     _command(sub, "sme", "A case's specialist engagements.",
              "Each line: id, state, who was paged, why. See `wt guide specialists`.",
-             ["wt --as t1a sme CASE-0007"]).add_argument("number")
+             ["wt --as t1a sme CASE-0000-0007"]).add_argument("number")
     respond = _command(sub, "sme-respond", "As the paged specialist: acknowledge, then complete.",
                        "Only the paged person (or a member of the paged area, or an administrator) "
                        "can respond. Completing needs a note of what you did. Neither changes the "
@@ -375,10 +380,10 @@ def _specialists_and_rca(sub):
                    "resolved (#79). Verbs: show (default), draft, edit SECTION TEXT, apply [SECTION…], "
                    "comment SECTION TEXT, send, approve [SECTION…], changes SECTION TEXT, finalize, "
                    "legal NOTE, export internal|external -o FILE. See `wt guide rca`.",
-                   ["wt --as t2a rca CASE-0007", "wt --as t2a rca CASE-0007 draft",
-                    "wt --as t2a rca CASE-0007 apply", "wt --as t2a rca CASE-0007 edit root_cause \"...\"",
-                    "wt --as t3a rca CASE-0007 approve", "wt --as t3a rca CASE-0007 finalize",
-                    "wt --as t2a rca CASE-0007 export external -o rca.pdf"])
+                   ["wt --as t2a rca CASE-0000-0007", "wt --as t2a rca CASE-0000-0007 draft",
+                    "wt --as t2a rca CASE-0000-0007 apply", "wt --as t2a rca CASE-0000-0007 edit root_cause \"...\"",
+                    "wt --as t3a rca CASE-0000-0007 approve", "wt --as t3a rca CASE-0000-0007 finalize",
+                    "wt --as t2a rca CASE-0000-0007 export external -o rca.pdf"])
     rca.add_argument("number")
     rca.add_argument("verb", nargs="?", default="show",
                      choices=["show", "draft", "edit", "apply", "comment", "send", "approve", "changes",
@@ -386,7 +391,7 @@ def _specialists_and_rca(sub):
     rca.add_argument("args", nargs="*", help="section key and text, sections, a note, or a version")
     rca.add_argument("-o", "--output", help="where export writes the PDF")
     _command(sub, "remediations", "A case's corrective actions.",
-             "Each line: id, state, owner, due date, title.", ["wt --as t1a remediations CASE-0007"]
+             "Each line: id, state, owner, due date, title.", ["wt --as t1a remediations CASE-0000-0007"]
              ).add_argument("number")
     fix = _command(sub, "remediation", "Update a corrective action.",
                    "state is open, in_progress or done; done needs a verification of how it was "
@@ -424,9 +429,9 @@ def _grade(sub):
                      "warranted, premature or undetermined; a triage decision is correct, missed or "
                      "undetermined. Grades are append-only; T2 or T3 records them. Reports show per-tier rates; "
                      "you see your own grades on your settings page.",
-                     ["wt --as t2a grade CASE-0042",
-                      "wt --as t2a grade CASE-0042 escalation 381 warranted \"the fix needed a DB failover T1 can't run\"",
-                      "wt --as t2a grade CASE-0042 triage <id> missed \"called real impact a false positive\" --assisted-by claude"])
+                     ["wt --as t2a grade CASE-0000-0042",
+                      "wt --as t2a grade CASE-0000-0042 escalation 381 warranted \"the fix needed a DB failover T1 can't run\"",
+                      "wt --as t2a grade CASE-0000-0042 triage <id> missed \"called real impact a false positive\" --assisted-by claude"])
     grade.add_argument("number")
     grade.add_argument("subject", nargs="?", choices=["escalation", "triage"])
     grade.add_argument("id", nargs="?")
@@ -477,7 +482,7 @@ def _raw(sub):
     api = _command(sub, "api", "Call any /api/ path directly.",
                    "For anything without a dedicated command. Uses --as's key; prints the JSON.",
                    ["wt --as admin api \"cases/?stage=incident&current_tier=T3\"",
-                    "wt --as t1a api -X POST cases/CASE-0042/ack/ -d '{\"reason\": \"x\"}'"])
+                    "wt --as t1a api -X POST cases/CASE-0000-0042/ack/ -d '{\"reason\": \"x\"}'"])
     api.add_argument("-X", dest="method", default="GET")
     api.add_argument("-d", dest="data", type=json.loads, help="JSON body")
     api.add_argument("path")

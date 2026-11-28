@@ -1247,7 +1247,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 1. **The order we build in: API → CLI → browser → MCP subset.** A feature is drivable through `/api/` and verified with `wt` first, then verified in the browser, then (only where an assistant should have it) exposed as an MCP tool. The CLI covers the whole development surface; MCP stays a curated subset for assistants (ADR-038). A feature with no API is a gap to fill on the server, not something the CLI works around.
 2. **`wt` talks to the server's HTTP API only.** It never opens the database or runs `manage.py`, so every call goes through the same serializers, permissions and services as the UI. The one exception is bootstrapping local keys (point 4).
 3. **The API accepts user bearer credentials.** A DRF authentication class accepts `Authorization: Bearer` with the ADR-038 `wm_` key or an OAuth access token, alongside session auth. The `wk_` ops-ingest key stays ingest-only (ADR-029). Actions are attributed to the key's user, exactly as in the UI.
-4. **Acting as any seeded user is the point.** `wt --as t2a escalate CASE-0042` uses that user's key. `make cli-keys` writes each active user's `wm_` key for the local server to `~/.config/wt/keys.json` (mode 600). For any other server, keys are added by hand from `/ui/settings` (`wt key set`).
+4. **Acting as any seeded user is the point.** `wt --as t2a escalate CASE-0000-0042` uses that user's key. `make cli-keys` writes each active user's `wm_` key for the local server to `~/.config/wt/keys.json` (mode 600). For any other server, keys are added by hand from `/ui/settings` (`wt key set`).
 5. **Shape, borrowed from `zm`.** Standard library only, Python 3.12+. Global `--server` (`local` by default, or a URL), `--as` and `--json`. `wt api <path>` reaches any endpoint raw. Webhook intake uses the shared secret (the `make dev` value by default, `WT_WEBHOOK_SECRET` overrides). `wt wait` polls until a condition holds, so scripted checks don't sleep blindly.
 6. **It lives in this repo, in `cli/`,** as its own package (`uv tool install -e ./cli`), versioned with the API it drives. It has its own tests (`make cli-test`) and sits outside the backend coverage/Sonar gates. If it ever becomes how people operate a cloud estate, it can move to its own repo the way `zm` did.
 7. **Named `wt`, not `watch`,** because `watch(1)` (procps) is a standard Unix command.
@@ -1392,6 +1392,11 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - Real impact during maintenance waits until the window ends to promote automatically; a long window with real harm needs a person to promote. Windows are capped at 7 days for this reason.
 - Windows are entered by hand. Picking them out of a supplier's maintenance email automatically is a possible follow-up.
 
+**Amended 2026-11-28 (Dave): visible, and endable.**
+5. **A window is a third party's planned work; ours is race mode.** A window names the supplier or customer doing the work (a service only narrows it); a service-only window is refused, pointing at race mode. Our own releases and planned work are race mode (ADR-053), even when we tell customers "this is our maintenance window": for us, our own change is when healthy must be proven, not when alerts are expected. So a window isn't an operating mode either: it is scoped, and runs during highway or race alike. When a vendor's window overlaps our release, both bars show, which is the point. A global "maintenance mode" would also quiet the unrelated outage that starts during a supplier's upgrade, the failure this ADR exists to avoid.
+6. **But it's shown like one.** While any window is in effect, every page shows a maintenance strip under the mode band (scope, end time, and how many more). The mode page has the windows: list, plan, end.
+7. **Ending early.** Any responder can end a window now, or cancel one that hasn't started (`maintenance.end`, the one implementation behind `POST /api/maintenance/<id>/end/`, `wt maintenance end`, MCP `end_maintenance` and the mode page). The window keeps its row with `ended_by`, and its end becomes that moment. Assessments it was holding are rechecked right away and their history says who ended it.
+
 ## ADR-065 — Thin adapters for vendors that can't send Watch's signal shape
 **Status:** Accepted. Refines ADR-057 and ADR-064. Resolves #69.
 *(§3 amended by ADR-073: Sumo playbooks call `/api/signals/sumo`.)*
@@ -1474,7 +1479,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - A bearer token reaches the whole case life cycle, as the API already allows (ADR-056 consequence). The per-user, revocable OAuth tokens and key rotation (ADR-030/038) carry that weight.
 
 **As built (2026-11-28).**
-- **38 tools** at first in `incidents/mcp_server.py` (56 at 1.0, with the ADR-050/051/053/071/073 additions), replacing ADR-038's nine:
+- **38 tools** at first in `incidents/mcp_server.py` (59 at 1.0, with the ADR-050/051/053/064/071/073 additions), replacing ADR-038's nine:
   - **Assessing:** `open_case`, `add_evidence`, `run_check` / `list_saved_checks`, `attach_evidence` (base64), `conclude`, `monitor`, `close_no_issue`, `set_severity`, `take_ownership`, `retry`.
   - **Incident:** `promote`, `acknowledge`, `escalate`, `resolve`, `record_action`, `draft_communication` / `edit_communication` / `send_communication` / `suppress_communication` / `list_communications`, `engage_specialist` / `list_subject_areas` / `respond_to_engagement`.
   - **Review:** `mark_for_review`, `get_rca`, `update_rca`, `curate_rca`, `add_corrective_action`, `update_corrective_action`.
@@ -1491,7 +1496,8 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 
 **Decision.**
 1. **One `Case` table with a `stage`:** `assessing → incident → review → closed`, plus an `outcome` for how it closed (no issue, resolved, …). Its columns are the union of today's assessment and incident. Incident-only fields (tier, SLA deadline, task token, execution ARN, `acknowledged_at`) stay null until the case reaches `incident`. Promotion is a stage change on the same row. Direct intake creates a case at `incident`.
-2. **One number for life: `CASE-0151`.** The stage is a badge, not an identity.
+2. **One number for life: `CASE-0000-0151`.** The stage is a badge, not an identity.
+   - *Amended 2026-11-28:* the number is eight digits in two groups of four (`numbering.format_number`). People say the last group ("case one fifty-one"); the first group keeps it unique past 9,999 cases. The counter has no cap, so past 99,999,999 the first group grows. Every lookup (API, `wt`, MCP, UI search, email subject tokens, links) goes through `numbering.canonical`, so `CASE-151`, `CASE-0151` and `CASE-0000-0151` are the same case. *Tradeoff:* longer to read than four digits, but the width never changes in practice, so text sorts and exports keep working.
 3. **One history:** an append-only `CaseEvent` replaces `AssessmentEvent` and the case use of `TimelineEvent`. `Transition` stays the engine's audit table (the commit Lambda is still its only writer, ADR-007/010), now pointing at the case, and renders inline in the history.
 4. **Review is chosen, not automatic.**
    - A case enters `review` on resolve only when it's **marked for review**.
@@ -1624,7 +1630,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 
 **Decision (Dave, 2026-11-28).**
 1. **The playbook call acks now; Watch decides later.**
-   - Watch answers Sumo's call in under a second with the case it opened or matched (`CASE-0042`, stage, URL), and the playbook ends there.
+   - Watch answers Sumo's call in under a second with the case it opened or matched (`CASE-0000-0042`, stage, URL), and the playbook ends there.
    - Assessment, enrichment and promotion happen inside Watch.
    - The playbook's dead man's switch pages IRM only when Watch doesn't answer, or answers with an error. A slow assessment can never look like Watch being down.
    - Once Watch has answered, the assessment SLA (ADR-070) is the backstop: if nobody concludes in time, T2 is paged.

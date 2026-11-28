@@ -16,9 +16,9 @@ current tier or a higher one** ("senior override"):
 It's role-based, not per-person: you don't have to be the assigned on-call. The server enforces
 this on every action, from the UI, the API, `wt` or MCP alike. Try it:
 
-    wt --as t1a escalate CASE-0042     # at T1, T1 may act: allowed
-    wt --as t1a resolve CASE-0042      # now at T2, T1 may not: refused, 403
-    wt --as t2a resolve CASE-0042      # T2 may: resolved
+    wt --as t1a escalate CASE-0000-0042     # at T1, T1 may act: allowed
+    wt --as t1a resolve CASE-0000-0042      # now at T2, T1 may not: refused, 403
+    wt --as t2a resolve CASE-0000-0042      # T2 may: resolved
 
 ## On-call
 

@@ -32,7 +32,7 @@ with notifications on.
 > *Screen: none. This shows up later as a line in the hourly digest and as "auto-closed" in the
 > inbox counts. The design should make automation's quiet work visible without demanding attention.*
 
-**21:42. The assessment SLA pages her.** `CASE-0142 · Hotel confirmations failing — Northwind
+**21:42. The assessment SLA pages her.** `CASE-0000-0142 · Hotel confirmations failing — Northwind
 Rewards · via Square` has been *assessing* for 20 minutes, the default assessment SLA in highway mode (10 in race; an admin can edit both).
 Automation couldn't settle it. Booking-confirmation errors rose for one customer and one supplier,
 but the unique-session count sits right at the runbook's gate. Grafana IRM pushes to her phone,
@@ -103,7 +103,7 @@ is suppressed, because nobody reads a digest during a release.
 > *Screen: inbox, **inner**, list + detail. Race-mode state is visible in the list itself
 > (tighter clocks, "needs human confirm" on candidates for auto-close).*
 
-**20:31. A signal, and automation can't wave it off.** `CASE-0151 · Checkout pricing errors —
+**20:31. A signal, and automation can't wave it off.** `CASE-0000-0151 · Checkout pricing errors —
 Meridian Travel` arrives from a Sumo SLO monitor. In highway mode, triage could have auto-closed a
 borderline false positive. In race mode a human has to confirm it. Diagnostics show 5xx
 responses from the new loyalty-pricing path, and only since the deploy. Impact is confirmed, and
@@ -117,7 +117,7 @@ to T2 straight away. A tier clock is the *longest* T1 may hold a case, not a wai
 through. Watch writes the **handoff brief** to the history and pages Maya through IRM.
 Her phone is folded in her hand.
 > *Screen: the hero shot. Case page, **outer**, Incident · T2, race band compact on top.
-> Header: CASE-0151, title, **T2 · 11:40 left** (race T2 SLA, open in #77). "Why you":
+> Header: CASE-0000-0151, title, **T2 · 11:40 left** (race T2 SLA, open in #77). "Why you":
 > "Pricing 5xx on loyalty path since the 20:15 deploy; 3.1% of Meridian checkouts; started
 > with release 2026.48." Bottom bar in thumb reach, above Safari's bar:
 > **Acknowledge · Escalate**.*
@@ -192,5 +192,5 @@ Settled (Dave, 2026-11-28):
 - **Tier clocks are maximums.** The AI T1 assistant (or a human T1) escalates the moment customer
   impact needs T2, which can be seconds in. The timer only forces the escalation if nothing has
   happened by the time it expires.
-- **One number for the life of a case** (#76): `CASE-0151` from the first signal through review
+- **One number for the life of a case** (#76): `CASE-0000-0151` from the first signal through review
   and close. The stage is a badge, not part of the number.

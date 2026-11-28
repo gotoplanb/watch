@@ -21,3 +21,14 @@
   <span class="text-actor-ai" aria-hidden="true">✦</span> <strong>Suggestion, not a mode change:</strong> {{ operating.suggestion.reason }} <a href="{% url 'ui:mode' %}" class="{{ ui.link }}">Decide…</a>
 </div>
 {% endif %}
+{% if maintenance_now %}
+<div role="region" aria-label="Maintenance" class="flex items-stretch border-b border-line bg-raised text-sm text-ink">
+  <div class="w-3 shrink-0 bg-accent" aria-hidden="true"></div>
+  <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 inner:px-4">
+    <span aria-hidden="true">⚒</span><span class="font-semibold uppercase tracking-wider">Maintenance</span>
+    {% with w=maintenance_now.0 %}<span class="min-w-0 truncate">· {{ w.scope }} until {{ w.ends_at|date:"D H:i" }}{% if maintenance_now|length > 1 %} · +{{ maintenance_now|length|add:"-1" }} more{% endif %}</span>
+    <span class="hidden min-w-0 truncate text-muted inner:inline">· {{ w.reason }}</span>{% endwith %}
+    <a href="{% url 'ui:mode' %}#maintenance" class="ml-auto rounded border border-line px-2 py-0.5 text-xs hover:bg-panel">Details</a>
+  </div>
+</div>
+{% endif %}

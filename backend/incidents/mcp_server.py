@@ -145,7 +145,7 @@ def list_cases(stage: str = "open", tier: str = "", limit: int = 20) -> list[dic
 
 @_tool
 def get_case(number: str) -> dict:
-    """Full detail for one case (e.g. CASE-0042): summary, history, tier transitions, triage
+    """Full detail for one case (e.g. CASE-0000-0042): summary, history, tier transitions, triage
     decisions, and linked records."""
     _user()
     case = _get(number)
@@ -865,6 +865,48 @@ def dismiss_race_suggestion(suggestion_id: str, reason: str) -> dict:
     """Dismiss the AI's race-mode suggestion, with why (it grades the suggestion)."""
     from . import modes
     return _mode_step(lambda user: modes.dismiss(user, suggestion_id, reason))
+
+
+# --- tools: maintenance windows (ADR-064: scoped, not a mode; any responder plans or ends one) ---
+
+def _maintenance_step(fn) -> dict:
+    from . import maintenance, operations_api
+    try:
+        window = fn(_user())
+    except maintenance.PlanError as exc:
+        return {"error": str(exc), "fields": exc.errors}
+    except (PermissionError, LookupError, ValueError) as exc:
+        return {"error": str(exc)}
+    return operations_api._window_json(window)
+
+
+@_tool
+def list_maintenance() -> list:
+    """Maintenance windows in effect now or still to come, soonest first."""
+    from . import maintenance, operations_api
+    _user()
+    return [operations_api._window_json(w) for w in maintenance.current()]
+
+
+@_tool
+def plan_maintenance(ends_at: str, reason: str, supplier: str = "", customer: str = "",
+                     service: str = "", starts_at: str = "") -> dict:
+    """Plan a maintenance window for a third party's planned work: signals in scope still arrive,
+    but automatic promotion waits until it ends. Name the supplier (covers everything depending on
+    it) or customer; service narrows it. Our own planned work is race mode, not a window.
+    Times are ISO 8601; starts_at defaults to now; at most seven days."""
+    from . import maintenance
+    data = {"ends_at": ends_at, "reason": reason, "supplier": supplier, "customer": customer,
+            "service": service, "starts_at": starts_at}
+    return _maintenance_step(lambda user: maintenance.plan(user, data))
+
+
+@_tool
+def end_maintenance(window_id: int) -> dict:
+    """End a maintenance window now (or cancel one that hasn't started). Assessments it was holding
+    are rechecked right away."""
+    from . import maintenance
+    return _maintenance_step(lambda user: maintenance.end(user, window_id))
 
 
 # --- auth middleware + app ---

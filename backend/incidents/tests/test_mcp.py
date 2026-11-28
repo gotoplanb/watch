@@ -149,8 +149,8 @@ def test_list_and_get_case(as_user):
     assert "transitions" in detail
     assert "history" in detail
     assert "triage_decisions" in detail
-    assert mcp_server.get_case("CASE-9999") == {"error": "no case 'CASE-9999'"}
-    assert mcp_server.get_case("PRB-0001") == {"error": "no case 'PRB-0001'"}
+    assert mcp_server.get_case("CASE-0000-9999") == {"error": "no case 'CASE-0000-9999'"}
+    assert mcp_server.get_case("PRB-0000-0001") == {"error": "no case 'PRB-0000-0001'"}
 
 
 @pytest.mark.django_db
@@ -188,7 +188,7 @@ def test_ack_escalate_resolve_attributed_to_the_user(as_user, settings):
     assert mcp_server.resolve(incident.number) == {
         "error": f"{incident.number} is not an open incident (stage: closed)."
     }
-    assert mcp_server.escalate("CASE-0000") == {"error": "no case 'CASE-0000'"}
+    assert mcp_server.escalate("CASE-0000-0000") == {"error": "no case 'CASE-0000-0000'"}
 
 
 @pytest.mark.django_db
@@ -200,8 +200,8 @@ def test_note_and_review_marking(as_user, settings):
     mcp_server.add_note(incident.number, "checked the dashboards")
     assert incident.history.filter(kind="comment", actor="t2r").exists()
     assert mcp_server.mark_for_review(incident.number, reason="customer-visible")["needs_review"] is True
-    assert mcp_server.add_note("CASE-9999", "x") == {"error": "no case 'CASE-9999'"}
-    assert mcp_server.mark_for_review("CASE-9999") == {"error": "no case 'CASE-9999'"}
+    assert mcp_server.add_note("CASE-0000-9999", "x") == {"error": "no case 'CASE-0000-9999'"}
+    assert mcp_server.mark_for_review("CASE-0000-9999") == {"error": "no case 'CASE-0000-9999'"}
     as_user(_mk_user("t1r", Tier.T1))
     assert "needs T2 or T3" in mcp_server.mark_for_review(incident.number)["error"]
     as_user(t2)

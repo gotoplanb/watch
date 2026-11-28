@@ -16,7 +16,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from . import apikeys, escalation, events, flags, handoff_ai, notify, queue, timers
+from . import apikeys, escalation, events, flags, handoff_ai, notify, numbering, queue, timers
 from .models import (
     Annotation,
     Case,
@@ -609,21 +609,12 @@ _LINK_MODELS = {"CASE": Case, "PRB": Problem}
 
 
 def record_for_number(number: str):
-    """Resolve a human record number (CASE-/PRB-) to its record, or None.
-
-    Forgiving: case-insensitive, and the numeric part is normalized to the canonical 4-digit
-    zero-padded form (numbering.py uses ``:04d``), so ``case-7`` / ``CASE-007`` / ``CASE-0007``
-    all resolve to ``CASE-0007``.
-    """
-    number = (number or "").strip().upper()
-    prefix, _, num = number.partition("-")
-    model = _LINK_MODELS.get(prefix)
-    if model is None:
+    """Resolve a human record number (CASE-/PRB-) to its record, or None. Forgiving about case,
+    zeros and the group dash (`numbering.canonical`): ``case-7`` and ``CASE-0000-0007`` match."""
+    number = numbering.canonical(number)
+    if number is None:
         return None
-    num = num.strip()
-    if num.isdigit():
-        number = f"{prefix}-{int(num):04d}"
-    return model.objects.filter(number=number).first()
+    return _LINK_MODELS[number.partition("-")[0]].objects.filter(number=number).first()
 
 
 def _label(record) -> str:

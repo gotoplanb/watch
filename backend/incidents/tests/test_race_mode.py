@@ -83,7 +83,7 @@ def test_ai_suggests_race_mode_after_repeated_internal_faults_and_never_switches
 
 
 def test_starting_race_mode_accepts_the_open_suggestion():
-    suggestion = modes.suggest("3 faults", {"cases": ["CASE-0001"]})
+    suggestion = modes.suggest("3 faults", {"cases": ["CASE-0000-0001"]})
     assert modes.status()["suggestion"]["id"] == str(suggestion.id)
     modes.switch(_user("t2", "T2"), "race", "acting on the suggestion")
     suggestion.refresh_from_db()

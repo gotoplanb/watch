@@ -28,4 +28,33 @@
   </form>
 </section>
 {% endif %}
+<section id="maintenance" class="bg-panel border border-line rounded p-4 mb-5 scroll-mt-24">
+  <h2 class="text-base text-ink"><span aria-hidden="true">⚒</span> Maintenance windows</h2>
+  <p class="text-sm text-muted mt-1 max-w-3xl">A supplier's or a customer's planned work. Our own releases and planned work are race mode, above; both can show at once. Signals in scope still arrive and are recorded, but automatic promotion waits until the window ends; a person can promote at any time. A supplier window covers everything that depends on that supplier. At most seven days.</p>
+  {% if windows %}
+  <ul class="mt-3 divide-y divide-line border-y border-line">
+    {% for w in windows %}
+    <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+      <span class="font-semibold text-ink">{{ w.scope }}</span>
+      <span class="text-muted">{{ w.starts_at|date:"D M j H:i" }} → {{ w.ends_at|date:"D M j H:i" }}{% if w.starts_at > now_ts %} · upcoming{% else %} · in effect{% endif %}</span>
+      <span class="basis-full text-muted inner:basis-auto">{{ w.reason }} · {{ w.created_by }}</span>
+      {% if can_plan_maintenance %}<form method="post" class="ml-auto">{% csrf_token %}<input type="hidden" name="op" value="end_maintenance"><input type="hidden" name="window" value="{{ w.pk }}"><button class="{{ ui.btn_sm }}" aria-label="{% if w.starts_at > now_ts %}Cancel{% else %}End{% endif %} maintenance for {{ w.scope }}">{% if w.starts_at > now_ts %}Cancel{% else %}End now{% endif %}</button></form>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="text-sm text-muted mt-3">No current or upcoming maintenance.</p>{% endif %}
+  {% if can_plan_maintenance %}
+  <form method="post" class="mt-4 grid gap-3 inner:grid-cols-3">
+    {% csrf_token %}<input type="hidden" name="op" value="plan_maintenance">
+    <label class="{{ ui.field }}"><span class="{{ ui.label }}">Supplier</span><input name="supplier" class="{{ ui.input }}" placeholder="Square"></label>
+    <label class="{{ ui.field }}"><span class="{{ ui.label }}">Customer</span><input name="customer" class="{{ ui.input }}"></label>
+    <label class="{{ ui.field }}"><span class="{{ ui.label }}">Service</span><input name="service" class="{{ ui.input }}"></label>
+    <label class="{{ ui.field }}"><span class="{{ ui.label }}">Starts <span class="font-normal text-muted">(blank for now)</span></span><input type="datetime-local" name="starts_at" class="{{ ui.input }}"></label>
+    <label class="{{ ui.field }}"><span class="{{ ui.label }}">Ends</span><input type="datetime-local" name="ends_at" required class="{{ ui.input }}"></label>
+    <label class="{{ ui.field }}"><span class="{{ ui.label }}">What the work is</span><input name="reason" required class="{{ ui.input }}" placeholder="Square upgrade"></label>
+    <p class="{{ ui.hint }} inner:col-span-2">Name the supplier or customer doing the work; a service narrows it. Times are {% now "T" %}.</p>
+    <div class="inner:text-right"><button class="{{ ui.btn }}">Plan window</button></div>
+  </form>
+  {% else %}<p class="text-sm text-muted mt-3">Planning maintenance needs a responder role.</p>{% endif %}
+</section>
 {% endblock %}

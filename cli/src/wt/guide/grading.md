@@ -13,8 +13,8 @@ records what you agree on.
 - A person's escalation is `warranted`, `premature` (the fix was within their tier's role) or `undetermined`.
 - A triage decision, the AI assistant's included, is `correct`, `missed` or `undetermined`.
 
-    wt --as t2a grade CASE-0042                     # the record: exits, timing, triage, grades
-    wt --as t2a grade CASE-0042 escalation 381 warranted "the fix needed a DB failover T1 can't run"
+    wt --as t2a grade CASE-0000-0042                     # the record: exits, timing, triage, grades
+    wt --as t2a grade CASE-0000-0042 escalation 381 warranted "the fix needed a DB failover T1 can't run"
 
 Grades are append-only; a later grade of the same thing replaces the earlier one in reports. T2 or
 T3 records them. Reports show per-tier rates only; you see your own grades on your settings page.

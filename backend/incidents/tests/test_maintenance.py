@@ -116,3 +116,115 @@ def test_api_validates_windows(responder):
     nobody = APIClient()
     nobody.force_authenticate(User.objects.create_user("viewer"))
     assert nobody.post("/api/maintenance/", {}, format="json").status_code == 403
+
+
+# --- ending early, the strip, the mode page, MCP -------------------------------------------------
+
+def test_ending_early_rechecks_what_the_window_held(depends, responder):
+    w = window(supplier="Square")
+    [row] = signal()
+    row.next_recheck_at = w.ends_at + maintenance.RECHECK_AFTER
+    row.save(update_fields=["next_recheck_at"])
+    ended = responder.post(f"/api/maintenance/{w.pk}/end/", format="json")
+    assert ended.status_code == 200
+    assert ended.json()["ended_by"] == "t1a"
+    w.refresh_from_db()
+    row.refresh_from_db()
+    assert w.ends_at <= timezone.now()
+    assert row.next_recheck_at <= timezone.now() + maintenance.RECHECK_AFTER
+    assert "ended early by t1a" in row.history.get(kind="maintenance_ended").body
+    assert maintenance.active_for(row) is None
+    assert responder.get("/api/maintenance/").json() == []
+    again = responder.post(f"/api/maintenance/{w.pk}/end/", format="json")
+    assert again.status_code == 409
+    assert responder.post("/api/maintenance/999/end/", format="json").status_code == 404
+
+
+def test_cancelling_an_upcoming_window_leaves_assessments_alone():
+    user = User.objects.create_user("t2a")
+    user.groups.add(Group.objects.get_or_create(name="T2")[0])
+    now = timezone.now()
+    w = MaintenanceWindow.objects.create(customer="A", starts_at=now + timedelta(hours=1),
+                                         ends_at=now + timedelta(hours=2), reason="later", created_by="x")
+    maintenance.end(user, w.pk)
+    w.refresh_from_db()
+    assert w.starts_at == w.ends_at
+    assert w.ended_by == "t2a"
+    assert list(maintenance.current()) == []
+    viewer = User.objects.create_user("viewer")
+    with pytest.raises(PermissionError):
+        maintenance.end(viewer, w.pk)
+
+
+def test_parse_when_reads_naive_times_in_the_server_zone():
+    assert maintenance.parse_when("2026-11-20T02:00").tzinfo is not None
+    assert maintenance.parse_when(timezone.now()) is not None
+    assert maintenance.parse_when("soon") is None
+
+
+@pytest.fixture
+def browser(client):
+    user = User.objects.create_user("t1b", password="pw")
+    user.groups.add(Group.objects.get_or_create(name="T1")[0])
+    client.force_login(user)
+    return client
+
+
+def test_strip_shows_on_every_page_while_a_window_is_in_effect(browser):
+    assert b'aria-label="Maintenance"' not in browser.get("/ui/mode/").content
+    window(supplier="Square")
+    window(customer="A")
+    page = browser.get("/ui/assessments/").content.decode()
+    assert 'aria-label="Maintenance"' in page
+    assert "Square until" in page
+    assert "+1 more" in page
+
+
+def test_mode_page_plans_and_ends_windows(browser):
+    ends = (timezone.localtime() + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")
+    made = browser.post("/ui/mode/", {"op": "plan_maintenance", "supplier": "Square",
+                                      "ends_at": ends, "reason": "Square upgrade"})
+    assert made.status_code == 302
+    assert made.url.endswith("#maintenance")
+    w = MaintenanceWindow.objects.get()
+    page = browser.get("/ui/mode/").content.decode()
+    assert "Square upgrade" in page
+    assert "End now" in page
+    bad = browser.post("/ui/mode/", {"op": "plan_maintenance", "ends_at": ends}, follow=True)
+    assert "Name the supplier or customer" in bad.content.decode()
+    browser.post("/ui/mode/", {"op": "end_maintenance", "window": w.pk})
+    w.refresh_from_db()
+    assert w.ended_by == "t1b"
+    gone = browser.post("/ui/mode/", {"op": "end_maintenance", "window": w.pk}, follow=True)
+    assert "already ended" in gone.content.decode()
+
+
+def test_mode_page_hides_planning_from_non_responders(client):
+    client.force_login(User.objects.create_user("viewer2"))
+    assert "needs a responder role" in client.get("/ui/mode/").content.decode()
+    assert client.post("/ui/mode/", {"op": "end_maintenance", "window": 1}).status_code == 403
+
+
+def test_mcp_plans_lists_and_ends_windows():
+    from incidents import mcp_server
+    user = User.objects.create_user("t3a")
+    user.groups.add(Group.objects.get_or_create(name="T3")[0])
+    mcp_server._principal.set(user.pk)
+    ends = (timezone.now() + timedelta(hours=1)).isoformat()
+    made = mcp_server.plan_maintenance(ends, "Square upgrade", supplier="Square")
+    assert made["created_by"] == "t3a"
+    assert [w["id"] for w in mcp_server.list_maintenance()] == [made["id"]]
+    assert mcp_server.plan_maintenance("later", "")["fields"].keys() >= {"ends_at", "reason", "scope"}
+    assert mcp_server.end_maintenance(made["id"])["ended_by"] == "t3a"
+    assert "error" in mcp_server.end_maintenance(made["id"])
+
+
+def test_our_own_planned_work_is_race_mode_not_a_window(responder):
+    ends = (timezone.now() + timedelta(hours=1)).isoformat()
+    ours = responder.post("/api/maintenance/", {"service": "checkout", "ends_at": ends,
+                                                "reason": "our release"}, format="json")
+    assert ours.status_code == 400
+    assert "race mode" in ours.json()["errors"]["scope"][0]["message"]
+    theirs = responder.post("/api/maintenance/", {"customer": "A", "service": "checkout",
+                                                  "ends_at": ends, "reason": "their upgrade"}, format="json")
+    assert theirs.status_code == 201

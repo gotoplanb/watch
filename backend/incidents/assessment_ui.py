@@ -9,6 +9,7 @@ from django.views.decorators.http import require_http_methods
 from . import assessments, automation
 from .assessment_forms import SignalForm
 from .models import AssessmentStatus, Case, CaseStage, SmeEngagement
+from .numbering import canonical
 from .permissions import user_tier_rank
 
 
@@ -19,7 +20,8 @@ def inbox(request):
     query = request.GET.get("q", "").strip()
     state = request.GET.get("status", "active")
     if query:
-        qs = qs.filter(Q(title__icontains=query) | Q(number__icontains=query) | Q(customer__icontains=query))
+        qs = qs.filter(Q(title__icontains=query) | Q(number__icontains=query)
+                       | Q(number=canonical(query) or "") | Q(customer__icontains=query))
     if state == "active":
         qs = qs.exclude(assessment_status__in=[AssessmentStatus.NO_ISSUE, AssessmentStatus.PROMOTED])
     elif state in AssessmentStatus.values:

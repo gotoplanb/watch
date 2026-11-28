@@ -38,18 +38,31 @@ def test_record_for_number_resolves_each_type():
 def test_record_for_number_bad_input():
     assert services.record_for_number("") is None
     assert services.record_for_number("XYZ-0001") is None   # unknown prefix
-    assert services.record_for_number("CASE-9999") is None  # no such record
+    assert services.record_for_number("CASE-0000-9999") is None  # no such record
     assert services.record_for_number("INC-0001") is None   # retired prefix (ADR-069)
 
 
 @pytest.mark.django_db
 def test_record_for_number_is_forgiving_about_padding():
-    """Users type CASE-7 or CASE-007; normalize the numeric part to the canonical 4-digit form."""
+    """Users type CASE-7, CASE-0007 or the full grouped form; all resolve to CASE-0000-0007."""
     inc = _incident()
-    n = int(inc.number.split("-")[1])
+    n = int(inc.number.split("-", 1)[1].replace("-", ""))
     assert services.record_for_number(f"CASE-{n}") == inc          # unpadded
     assert services.record_for_number(f"case-{n:03d}") == inc      # under-padded + lowercase
-    assert services.record_for_number(f"  CASE-{n:04d}  ") == inc  # whitespace
+    assert services.record_for_number(f"  CASE-{n:04d}  ") == inc  # whitespace, no group dash
+    assert services.record_for_number(f"CASE-{n:08d}") == inc      # eight digits, no dash
+    assert services.record_for_number(inc.number) == inc            # canonical
+    assert services.record_for_number("NOPE-7") is None
+    assert services.record_for_number("CASE-x") is None
+
+
+def test_numbers_are_two_groups_of_four_and_grow_past_eight_digits():
+    from incidents import numbering
+    assert numbering.format_number("CASE", 42) == "CASE-0000-0042"
+    assert numbering.format_number("CASE", 10_000) == "CASE-0001-0000"
+    assert numbering.format_number("PRB", 123_456_789) == "PRB-12345-6789"
+    assert numbering.canonical("case-0001-0000") == "CASE-0001-0000"
+    assert numbering.canonical("") is None
 
 
 # --- linking --------------------------------------------------------------
@@ -127,7 +140,7 @@ def test_link_add_via_ui_then_remove(client):
 def test_link_add_bad_target_is_noop(client):
     client.force_login(_user())
     inc = _incident()
-    resp = client.post("/ui/links/add/", {"from_number": inc.number, "to_number": "PRB-9999", "kind": "relates_to"})
+    resp = client.post("/ui/links/add/", {"from_number": inc.number, "to_number": "PRB-0000-9999", "kind": "relates_to"})
     assert resp["Location"] == f"/ui/cases/{inc.id}/"
     assert not RecordLink.objects.exists()
 
@@ -146,13 +159,13 @@ def test_link_add_flashes_feedback_for_every_outcome(client):
     assert any("Linked" in m for m in msgs(rca.number.lower()))      # success (+ forgiving case)
     assert any("already linked" in m for m in msgs(rca.number))      # duplicate
     assert any("itself" in m for m in msgs(inc.number))              # self-link
-    assert any("No record found" in m for m in msgs("PRB-9999"))     # not found
+    assert any("No record found" in m for m in msgs("PRB-0000-9999"))     # not found
 
 
 @pytest.mark.django_db
 def test_link_add_bad_source_falls_back_to_list(client):
     client.force_login(_user())
-    resp = client.post("/ui/links/add/", {"from_number": "CASE-9999", "to_number": "CASE-9999", "kind": "relates_to"})
+    resp = client.post("/ui/links/add/", {"from_number": "CASE-0000-9999", "to_number": "CASE-0000-9999", "kind": "relates_to"})
     assert resp["Location"] == "/ui/incidents/"
 
 
@@ -176,7 +189,7 @@ def test_link_remove_bad_source_falls_back_to_list(client):
     client.force_login(_user())
     inc, prb = _incident(), Problem.objects.create(title="p")
     link, _ = services.link_records(inc, prb, kind=LinkKind.RELATES_TO)
-    resp = client.post(f"/ui/links/{link.id}/remove/", {"from_number": "CASE-9999"})
+    resp = client.post(f"/ui/links/{link.id}/remove/", {"from_number": "CASE-0000-9999"})
     assert resp["Location"] == "/ui/incidents/"
 
 

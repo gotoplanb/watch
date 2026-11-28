@@ -1,5 +1,5 @@
 """Shared API plumbing for the `wt` CLI surface (ADR-056): records addressed by their human
-number (CASE-0042) as well as their UUID, simple list filters, and who-am-I."""
+number (CASE-0000-0042) as well as their UUID, simple list filters, and who-am-I."""
 import uuid
 
 from django.shortcuts import get_object_or_404
@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import TIER_ORDER
+from .numbering import canonical
 
 
 def _is_uuid(value: str) -> bool:
@@ -18,12 +19,12 @@ def _is_uuid(value: str) -> bool:
 
 
 class NumberLookupMixin:
-    """`/api/cases/CASE-0042/` resolves like `/api/cases/<uuid>/`. Object permissions still
+    """`/api/cases/CASE-0000-0042/` (or CASE-42) resolves like `/api/cases/<uuid>/`. Object permissions still
     run, so authz is unchanged."""
 
     def get_object(self):
         key = str(self.kwargs[self.lookup_url_kwarg or self.lookup_field])
-        lookup = {"pk": key} if _is_uuid(key) else {"number": key.strip().upper()}
+        lookup = {"pk": key} if _is_uuid(key) else {"number": canonical(key) or key.strip().upper()}
         obj = get_object_or_404(self.filter_queryset(self.get_queryset()), **lookup)
         self.check_object_permissions(self.request, obj)
         return obj

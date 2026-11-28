@@ -19,6 +19,7 @@ from django.utils import timezone
 
 from . import queue
 from .models import DeliveryStatus, WebhookDelivery, WebhookSubscription
+from .numbering import canonical
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,8 @@ def _with_case(data: dict) -> dict:
     ref = data.get("case_id") or data.get("number") or data.get("case")
     if not ref:
         return data
-    lookup = {"number": ref} if str(ref).startswith("CASE-") else {"pk": ref}
+    number = canonical(str(ref)) if str(ref).upper().startswith("CASE-") else None
+    lookup = {"number": number} if number else {"pk": ref}
     case = Case.objects.filter(**lookup).first()
     return {**data, "case": case_snapshot(case)} if case else data
 

@@ -55,7 +55,7 @@ status page (S3 + CloudFront) ────────────────�
 
 ## 3. Domain model (v1)
 
-**Case** (ADR-069: one row for an occurrence, `CASE-0042` for life)
+**Case** (ADR-069: one row for an occurrence, `CASE-0000-0042` for life)
 - `id`, `number`, `source`, `payload` (raw intake), `title`, `created_at`, `customer`, `service`, `supplier`, `correlation_key`
 - **`stage`** ∈ `{assessing, incident, review, closed}` with an `outcome`; promotion is a stage change, never a new record. Every change is an append-only `CaseEvent` in one history.
 - **While an incident** (ADR-007): `current_tier` ∈ `{T1, T2, T3}` plus `acknowledged_at` (set when a human acks the *current* tier, cleared on escalation); `engine_status` (OPEN/RESOLVED) is derived from `resolved_at`. Resolve is reachable from any tier, and moves the case to review (if marked) or closed.

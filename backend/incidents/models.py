@@ -113,7 +113,7 @@ class Case(models.Model):
     incident stage; promotion is a stage change on this row, never a new record."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    # CASE-0151, for life. Direct intake inserts with a unique placeholder first (see intake).
+    # CASE-0000-0151, for life. Direct intake inserts with a unique placeholder first (see intake).
     number = models.CharField(max_length=48, unique=True)
     stage = models.CharField(max_length=16, choices=CaseStage.choices, default=CaseStage.ASSESSING)
     outcome = models.CharField(max_length=16, choices=CaseOutcome.choices, blank=True, default="")
@@ -722,7 +722,7 @@ class Problem(models.Model):
     engine (that's incident-only); it shares the generic timeline + links. `data` holds variable bits."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    number = models.CharField(max_length=20, unique=True, null=True, blank=True)  # PRB-0007
+    number = models.CharField(max_length=20, unique=True, null=True, blank=True)  # PRB-0000-0007
     title = models.CharField(max_length=512)
     description = models.TextField(blank=True, default="")
     status = models.CharField(max_length=16, choices=ProblemStatus.choices, default=ProblemStatus.OPEN)
@@ -1200,7 +1200,7 @@ class MonitoredSource(models.Model):
 
 
 class MaintenanceWindow(models.Model):
-    """Planned work by a supplier or by us (ADR-064). Signals in scope still open or attach to
+    """Planned work by a third party, a supplier or a customer (ADR-064); ours is race mode. Signals in scope still open or attach to
     assessments, annotated with the window, but automatic promotion is held until it ends. Scope is
     a supplier (which covers every customer/service depending on it) and/or a customer and service."""
     supplier = models.CharField(max_length=128, blank=True)
@@ -1213,9 +1213,16 @@ class MaintenanceWindow(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # ADR-065: the supplier's own id when a status page announced it, so updates edit one window.
     external_id = models.CharField(max_length=128, blank=True, db_index=True)
+    # Set when a responder ends the window early (or cancels it before it starts); `ends_at` is
+    # then the moment it ended.
+    ended_by = models.CharField(max_length=128, blank=True)
+
+    @property
+    def scope(self) -> str:
+        return " / ".join(filter(None, [self.supplier, self.customer, self.service]))
 
     def __str__(self):
-        scope = " / ".join(filter(None, [self.supplier, self.customer, self.service]))
+        scope = self.scope
         return f"{scope}: {self.starts_at:%Y-%m-%d %H:%M} → {self.ends_at:%H:%M} ({self.reason})"
 
 

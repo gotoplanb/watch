@@ -168,7 +168,7 @@ def test_assessing_dispositions_and_errors_over_mcp(people):
     _ok(mcp_server.conclude(number, "no_issue", "high", "volume within the normal band"))
     closed = _ok(mcp_server.close_no_issue(number, "no customer impact"))
     assert (closed["case"]["stage"], closed["case"]["outcome"], closed["next"]) == ("closed", "no_issue", [])
-    assert mcp_server.promote("CASE-9999", "x") == {"error": "no case 'CASE-9999'"}
+    assert mcp_server.promote("CASE-0000-9999", "x") == {"error": "no case 'CASE-0000-9999'"}
     assert "fields" in mcp_server.conclude(number, "sideways", "high", "x") or \
         "error" in mcp_server.conclude(number, "sideways", "high", "x")
     assert mcp_server.retry(number, "everything", "x") == {"error": "what must be automation or engine"}
@@ -176,13 +176,13 @@ def test_assessing_dispositions_and_errors_over_mcp(people):
     other = mcp_server.open_case("Related dip", "same customer")["case"]["number"]
     assert _ok(mcp_server.link_cases(number, other, "relates_to"))["linked"] is True
     assert mcp_server.link_cases(number, number) == {"error": "a record can't be linked to itself"}
-    assert "error" in mcp_server.link_cases(number, "PRB-9999")
+    assert "error" in mcp_server.link_cases(number, "PRB-0000-9999")
     assert mcp_server.respond_to_engagement("00000000-0000-0000-0000-000000000000", "ack") == {
         "error": "no engagement '00000000-0000-0000-0000-000000000000'"}
     assert "error" in mcp_server.update_corrective_action("00000000-0000-0000-0000-000000000000", "done")
-    assert mcp_server.list_communications("CASE-9999") == {"error": "no case 'CASE-9999'"}
-    assert mcp_server.get_rca("CASE-9999") == {"error": "no case 'CASE-9999'"}
-    assert mcp_server.update_rca("CASE-9999") == {"error": "no case 'CASE-9999'"}
+    assert mcp_server.list_communications("CASE-0000-9999") == {"error": "no case 'CASE-0000-9999'"}
+    assert mcp_server.get_rca("CASE-0000-9999") == {"error": "no case 'CASE-0000-9999'"}
+    assert mcp_server.update_rca("CASE-0000-9999") == {"error": "no case 'CASE-0000-9999'"}
 
 
 def test_open_case_needs_a_responder_and_valid_fields(people):

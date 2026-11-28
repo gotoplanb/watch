@@ -5,7 +5,7 @@ ADR-069 (one case), ADR-007 (incident state), ADR-001 and ADR-010 (the escalatio
 
 ## One case, four stages
 
-Everything that happens about one occurrence is one **case**, with one number for life (CASE-0042)
+Everything that happens about one occurrence is one **case**, with one number for life (CASE-0000-0042)
 and one history. Its **stage** decides which rules apply and who mostly works it:
 
 | Stage | The question | Who mostly works it |

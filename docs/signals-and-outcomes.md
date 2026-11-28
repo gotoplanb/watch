@@ -50,7 +50,7 @@ outcome is named.
 | **Synthetic check on a supplier** (e.g. Square API) | Uptime Robot webhook | `POST /api/signals/intake` with `supplier=Square` | monitor id + down-event time | supplier → fans out | Works. Fan-out needs `ServiceDependency` rows. |
 | **Supplier status page** (Square, GitHub) | The status page's webhook or email subscription | `POST /api/signals/statuspage/<token>` (webhook) or email-in | incident id from the status page | supplier → fans out | Works: the Statuspage adapter (ADR-065), or email-in. |
 | **Email from a person** (customer, supplier, colleague) | Today an address hosted by ServiceNow; SES on a subdomain later (#72) | `POST /api/email/inbound` (raw message) | `Message-ID` | `EmailRoute`: sender address or domain → customer/service/supplier | Parser works locally (`wt email-in`); the SES transport is still to come. |
-| **Reply to a Watch email** | email | `POST /api/email/inbound` | `In-Reply-To` / `References` / `[CASE-0025]` token | the existing assessment | Works locally. |
+| **Reply to a Watch email** | email | `POST /api/email/inbound` | `In-Reply-To` / `References` / `[CASE-0000-0025]` token | the existing assessment | Works locally. |
 | **Operator by hand** | UI or `wt new` | `POST /api/cases/` | generated | whatever they enter | Works. |
 | **Public status-page report** | Anonymous form (ADR-027) | `/api/report/incident` | rate-limited | none | Works. |
 | **Session check** | Webhook (ADR-022) | `/api/checks/webhook` | check id | user session | Works. |
@@ -139,7 +139,7 @@ and it can be developed and tested locally (`wt email-in message.eml`).
 What the parser has to handle:
 - **Sender → scope:** a table of domains/addresses → customer or supplier (like `ServiceDependency`).
   Unknown senders still create an assessment, just unscoped.
-- **Threading:** `In-Reply-To`/`References`, or a `[CASE-0025]` token in the subject, append the
+- **Threading:** `In-Reply-To`/`References`, or a `[CASE-0000-0025]` token in the subject, append the
   message to the existing assessment instead of opening a new one.
 - **Dedupe:** `Message-ID` is the `source_event_id`.
 - **Attachments** become evidence, under the existing upload limits.
