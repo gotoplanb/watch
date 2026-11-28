@@ -1,0 +1,17 @@
+{% comment %}"Why you": the tier handoff brief (ADR-040/042), the incoming responder's first read. Reserved on escalate and written off the request, so it has three states; a pending card polls itself.{% endcomment %}
+{% if handoff %}{% with data=handoff.data %}
+<section id="handoff-card" class="rounded-lg border border-actor-ai/40 bg-panel p-4" aria-label="Handoff brief"
+  {% if data.status == 'pending' %}hx-get="{% url 'ui:case_handoff' case.pk %}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <p class="text-xs font-semibold uppercase tracking-wider text-actor-ai"><span aria-hidden="true">✦</span> Why you · handoff brief to {{ data.to_tier }}</p>
+    <p class="text-xs text-muted">{{ handoff.occurred_at|date:"M j, H:i" }}{% if data.provider %} · {{ data.provider }}{% endif %}</p>
+  </div>
+  {% if data.status == 'pending' %}
+  <p data-testid="handoff-pending" class="mt-2 flex items-center gap-2 text-sm text-muted" role="status"><span class="h-2 w-2 animate-pulse rounded-full bg-actor-ai" aria-hidden="true"></span>Writing the brief for {{ data.to_tier }}…</p>
+  {% elif data.status == 'failed' %}
+  <p data-testid="handoff-failed" class="mt-2 text-sm text-muted">The brief couldn't be written; the history below is the full record.</p>
+  {% else %}
+  <p data-testid="handoff-ready" class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink">{{ handoff.body }}</p>
+  {% endif %}
+</section>
+{% endwith %}{% endif %}

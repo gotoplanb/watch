@@ -1,6 +1,0 @@
-{% extends "base.html" %}
-{% block title %}{{ incident.title }} · Watch{% endblock %}
-{% block content %}
-<a href="{% url 'ui:incident_list' %}" class="text-sm text-muted hover:text-ink">&larr; all incidents</a>
-{% include "incidents/_body.html" %}
-{% endblock %}

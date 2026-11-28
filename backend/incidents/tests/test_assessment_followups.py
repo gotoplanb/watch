@@ -142,8 +142,8 @@ def test_lifecycle_actor_identity_survives_rename_and_resolves_at_display(case, 
     client = Client(); client.force_login(operator)
     page = client.get(f"/ui/assessments/{case.pk}/").content.decode()
     assert "Lifecycle transition · renamed-operator" in page
-    legacy_body = client.get(f"/ui/incidents/{incident.pk}/body/").content.decode()
-    assert "renamed-operator" in legacy_body
+    direct_page = client.get(f"/ui/incidents/{incident.pk}/").content.decode()
+    assert "renamed-operator" in direct_page
     timeline = services.timeline(incident)
     transition = next(item["obj"] for item in timeline if item["kind"] == "transition")
     assert transition.actor_label == "renamed-operator"

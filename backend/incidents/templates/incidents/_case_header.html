@@ -3,7 +3,7 @@
   <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
     <a class="{{ ui.link }}" href="{% url 'ui:assessment_inbox' %}">‹ Cases</a>
     <span class="font-mono text-muted">{{ case.number }}</span>
-    <span class="hidden inner:block">{% stage_track case.stage case.needs_review %}</span>
+    <span class="hidden inner:block">{% stage_track case.stage case.needs_review case.signal %}</span>
     <span class="ml-auto flex flex-wrap items-center gap-1.5">
       {% if case.stage == 'assessing' %}{% pill case.assessment_status case.get_assessment_status_display dot=True %}{% else %}{% pill case.stage case.get_stage_display dot=True %}{% endif %}
       {% if case.promoted_at %}<span data-testid="case-tier">{% pill case.current_tier %}</span>{% if case.severity %}{% pill case.severity %}{% endif %}{% endif %}

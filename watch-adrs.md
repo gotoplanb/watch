@@ -1535,12 +1535,20 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
    - Narrow (the folded Duo) is clock, history, then composer, with a sticky two-thumb bar (Acknowledge / Escalate).
    - From ~38rem (the unfolded Duo) it's two panes: history and composer on the left, the case panel (clock, actions, communications, assessment, decisions) on the right.
    - History lines are colored by actor: human, AI (✦) or system.
-7. **Light and dark.** The system preference is the default, and the header's ◐ switch saves the viewer's choice in the browser.
+7. **One case page for every intake path.**
+   - A case opened straight at the incident stage (webhook, `wt intake`) uses the same page as an assessed one. `/ui/incidents/<id>/` and `/ui/cases/<id>/` both open it.
+   - Its stage track shows assessment as skipped, and an "Opened as an incident" card replaces the empty assessment card.
+   - The old incident page and its HTMX routes are gone (`body/`, `note/`, `ack/`, `escalate/`, `resolve/`).
+   - **Actions:** acknowledge, escalate (reason optional) and resolve (what fixed it) are one panel for everyone at the case's tier or higher (ADR-008).
+   - **Handoff brief:** it leads the page as "Why you", and a pending brief polls `/ui/cases/<id>/handoff/` until it's written.
+   - **Annotations and links** live on the history lines and in the case panel.
+   - **Cloud mode:** escalate and resolve commit asynchronously. The page waits on the state it's leaving (`?awaiting=`) and reloads when the commit lands.
+   - **Following changes:** the page reloads itself within seconds when anyone (a teammate, `wt`, MCP) adds to the history. Your own actions post and redirect.
+8. **Light and dark.** The system preference is the default, and the header's ◐ switch saves the viewer's choice in the browser.
 
 **Consequences.**
 - Every page uses the same vocabulary. A new page uses `{{ ui.* }}` and the tokens, never a palette color (`slate-400`, `emerald-300`…).
 - Tests assert on ids, roles and `data-*` hooks, not on class names.
 - **Not yet done:**
-  - Direct-intake cases (opened straight at the incident stage) still render through the older incident page, now restyled with the tokens. Moving them onto the shared case page is a follow-up.
   - The DRF login page and the React status page (`frontend/`, which still loads Tailwind from a CDN) are outside this theme.
 

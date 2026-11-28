@@ -116,7 +116,7 @@ def test_ui_case_link_opens_the_right_page():
     client.force_login(_user("viewer"))
     direct = make_incident()
     assessed, _ = assessments.receive(title="Concern", source="monitor", signal="errors up")
-    assert client.get(f"/ui/cases/{direct.pk}/")["Location"] == f"/ui/incidents/{direct.pk}/"
+    assert client.get(f"/ui/cases/{direct.pk}/")["Location"] == f"/ui/assessments/{direct.pk}/"  # one page (#75)
     assert client.get(f"/ui/cases/{assessed.pk}/")["Location"] == f"/ui/assessments/{assessed.pk}/"
 
 

@@ -5,6 +5,7 @@ actions reuse the same services/permissions as the API; HTMX swaps the incident 
 partial so the page updates without a full reload.
 """
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
@@ -12,23 +13,22 @@ from django.contrib.auth.models import User
 from django.db.models import Q
 from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from django.contrib import messages
-
-from . import apikeys
+from . import apikeys, envview, irm_schedule, modes, services, session_index, timers
 from . import checks as checks_svc
-from . import envview, irm_schedule, modes, services, session_index, timers
 from .models import (
     AnnotationTag,
+    Case,
+    CaseEvent,
+    CaseStage,
     CheckSource,
     CheckSubjectKind,
     Digest,
     EnvStatus,
-    Case,
-    CaseStage,
     LinkKind,
     OnCallShift,
     Problem,
@@ -38,12 +38,7 @@ from .models import (
     Tier,
     WebhookDelivery,
     WebhookSubscription,
-    next_tier,
 )
-from .permissions import can_act_on
-
-# The swappable incident panel (ADR-011) returned by every mutating endpoint.
-_BODY_PARTIAL = "incidents/_body.html"
 
 
 def _resolve_target(case, target):
@@ -57,35 +52,6 @@ def _resolve_target(case, target):
     if kind == "transition":
         return case.transitions.filter(pk=int(sid)).first()
     return None
-
-
-def _was_assessed(case) -> bool:
-    """A case that began from a signal has the assessment workspace as its page; a direct-intake
-    case (it began at the incident stage) still uses the incident page until #75 merges them."""
-    return bool(case.signal)
-
-
-def _detail_ctx(request, incident, awaiting=None):
-    history = services.timeline(incident)
-    return {
-        "incident": incident,
-        # Set when a cloud-mode escalate/resolve has been issued but the commit Lambda hasn't
-        # landed yet (ADR-007): the swapped-in body carries a poller that refreshes until the
-        # transition commits. Without it the async response shows stale pre-commit state and the
-        # page sits dead until a manual reload (the handoff card's poller only exists once the card
-        # itself is reserved, which is also post-commit). The value is the state we're waiting to
-        # LEAVE — "<tier>:<status>" — so the poll self-terminates the moment it changes.
-        "awaiting": awaiting,
-        # Newest-first (ADR-040): the incoming responder reads the handoff brief, then history.
-        # RCA assembly (rca_markdown) stays chronological — this reversal is display-only.
-        "timeline": list(reversed(history)),
-        "can_act": can_act_on(request.user, incident),
-        "next_tier": next_tier(incident.current_tier),
-        "annotation_tags": AnnotationTag.choices,
-        "links": services.links_for(incident),
-        "link_kinds": LinkKind.choices,
-        "record_number": incident.number,
-    }
 
 
 @login_required
@@ -120,48 +86,27 @@ def incident_list(request):
 @login_required
 @require_GET
 def incident_detail(request, pk):
-    incident = get_object_or_404(Case, pk=pk, promoted_at__isnull=False)
-    if _was_assessed(incident):
-        from .operations_ui import workspace
-        return workspace(request, incident.pk)
-    return render(request, "incidents/detail.html", _detail_ctx(request, incident))
+    """`/ui/incidents/<id>/`: the case page (#75), the same one every stage and every intake path uses."""
+    get_object_or_404(Case, pk=pk, promoted_at__isnull=False)
+    from .operations_ui import workspace
+    return workspace(request, pk)
 
 
 @login_required
 @require_GET
 def case_detail(request, pk):
-    """`/ui/cases/<id>/`: the one link to a case at any stage (IRM pages, `wt`, MCP). Until #75's
-    single case page lands it opens the workspace, or the incident page for direct-intake cases."""
+    """`/ui/cases/<id>/`: the one link to a case at any stage (IRM pages, `wt`, MCP)."""
     case = get_object_or_404(Case, pk=pk)
-    if case.promoted_at and not _was_assessed(case):
-        return redirect("ui:incident_detail", pk=case.pk)
     return redirect("ui:assessment_detail", pk=case.pk)
 
 
 @login_required
 @require_GET
-def incident_body(request, pk):
-    """The incident body on its own — what a pending handoff card polls while the model writes it
-    (ADR-042). Same partial every mutation swaps in, so the poll that lands the brief also refreshes
-    everything else; the swapped-in body has no poller, which is how the polling stops."""
-    incident = get_object_or_404(Case, pk=pk)
-    # `?await=<tier>:<status>` = an escalate/resolve poller waiting for its commit (see _detail_ctx).
-    # Keep polling only while the case is still in that state; once it moves, drop the poller.
-    await_state = request.GET.get("await") or ""
-    awaiting = await_state if await_state == f"{incident.current_tier}:{incident.engine_status}" else None
-    return render(request, _BODY_PARTIAL, _detail_ctx(request, incident, awaiting=awaiting))
-
-
-@login_required
-@require_POST
-def add_note(request, pk):
-    """Post a human note onto the incident timeline (a TimelineEvent of type `note`). Commentary,
-    not a state change — available to any authenticated user (like the old add_comment)."""
-    incident = get_object_or_404(Case, pk=pk)
-    body = (request.POST.get("body") or "").strip()
-    if body:
-        services.add_note(incident, actor=request.user.username, body=body)
-    return render(request, _BODY_PARTIAL, _detail_ctx(request, incident))
+def case_handoff(request, pk):
+    """The handoff-brief card on its own (ADR-042): a pending card polls this every 2s; the card it
+    gets back once the brief is written (or failed) has no poller, which is how the polling stops."""
+    case = get_object_or_404(Case, pk=pk)
+    return render(request, "incidents/_handoff_card.html", {"case": case, "handoff": services.latest_handoff(case)})
 
 
 @login_required
@@ -175,7 +120,8 @@ def annotate(request, pk):
     tag = request.POST.get("tag") or AnnotationTag.NOTE
     if obj is not None and tag in AnnotationTag.values and (body or tag != AnnotationTag.NOTE):
         services.annotate_event(obj, author=request.user, body=body, tag=tag)
-    return render(request, _BODY_PARTIAL, _detail_ctx(request, incident))
+    page = reverse("ui:assessment_detail", args=[incident.pk])
+    return redirect(f"{page}#event-{obj.pk}" if isinstance(obj, CaseEvent) else page)
 
 
 @login_required
@@ -188,29 +134,6 @@ def rca(request, pk):
     resp = HttpResponse(md, content_type="text/markdown; charset=utf-8")
     resp["Content-Disposition"] = f'attachment; filename="rca-{incident.id}.md"'
     return resp
-
-
-@login_required
-@require_POST
-def act(request, pk, action):
-    incident = get_object_or_404(Case, pk=pk)
-    if not can_act_on(request.user, incident):
-        return HttpResponseForbidden("You must hold this case's tier (or higher) to act.")
-    # The human's stated reason: why they escalated (ADR-041) or what actually fixed it (ADR-042).
-    # Optional by design; it lands on the Transition, where the next tier's brief and the RCA read it.
-    reason = (request.POST.get("reason") or "").strip()
-    try:
-        services.act(incident, action, actor=str(request.user.pk), reason=reason)
-    except services.ActionError:
-        pass  # stale click (already resolved / moved): re-render the current state
-    incident.refresh_from_db()
-    # In cloud mode escalate/resolve only issue SendTaskSuccess here; the commit Lambda writes the
-    # new state a beat later (ADR-007), so the body carries a poller keyed to the state we're
-    # leaving and refreshes itself when the commit lands. Local mode commits inline.
-    awaiting = None
-    if action in ("escalate", "resolve") and not settings.ESCALATION_LOCAL_MODE:
-        awaiting = f"{incident.current_tier}:{incident.engine_status}"
-    return render(request, _BODY_PARTIAL, _detail_ctx(request, incident, awaiting=awaiting))
 
 
 # --- On-call schedule (ADR-012) ---

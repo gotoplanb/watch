@@ -60,8 +60,8 @@ async function markDocument(page: Page) {
     ).toBe(token);
 }
 
-// The timeline is the <ol> under the "Timeline" heading in the swappable #incident-body.
-const timeline = (page: Page) => page.locator("#incident-body ol").first();
+// The case page's history (#75: every case, however it was opened, has the one case page).
+const timeline = (page: Page) => page.getByTestId("assessment-history");
 
 // --- 1. HTMX list filter ------------------------------------------------------------------------
 
@@ -124,17 +124,14 @@ test("incident list: HTMX status/tier filter swaps in the matching rows", { tag:
 
 // --- 2. Add a note ------------------------------------------------------------------------------
 
-test("incident detail: add a note → it lands in the timeline", { tag: "@local" }, async ({ page }) => {
+test("case page: add a note → it lands in the history", { tag: "@local" }, async ({ page }) => {
   await login(page);
   const { id } = await createIncident(page, "note");
   await page.goto(`${BASE}/ui/incidents/${id}/`);
 
   const note = `Checked the dashboards at ${Date.now()}; p99 latency is flat.`;
-  const box = page.getByPlaceholder("Add a note…");
-  const add = page.getByRole("button", { name: "Add note" });
-  await expect(add, "empty note can't be submitted").toBeDisabled();
-  await box.fill(note);
-  await add.click();
+  await page.getByPlaceholder(/Add a note/).fill(note);
+  await page.getByRole("button", { name: "Add note", exact: true }).click();
 
   const entry = timeline(page).locator("li").filter({ hasText: note });
   await expect(entry).toBeVisible();
@@ -147,23 +144,21 @@ test("incident detail: add a note → it lands in the timeline", { tag: "@local"
 
 // --- 3. Explicit ACK (ADR-007) ------------------------------------------------------------------
 
-test("incident detail: ACK marks acknowledged but keeps the tier and the incident actionable", { tag: "@local" }, async ({ page }) => {
+test("case page: ACK marks acknowledged but keeps the tier and the incident actionable", { tag: "@local" }, async ({ page }) => {
   await login(page);
   const { id } = await createIncident(page, "ack");
   await page.goto(`${BASE}/ui/incidents/${id}/`);
 
-  const body = page.locator("#incident-body");
-  await expect(body.getByText(/^Acknowledged /)).toHaveCount(0);
+  await expect(page.getByText(/^Acknowledged · /)).toHaveCount(0);
   const before = await api(page, id);
-  await page.getByRole("button", { name: "Acknowledge" }).click();
+  await page.getByRole("button", { name: "Acknowledge incident", exact: true }).click();
 
   // Acknowledged state shows…
-  await expect(body.getByText(/^Acknowledged /)).toBeVisible();
+  await expect(page.getByText(/^Acknowledged · /)).toBeVisible();
   // …ACK is a one-shot: the button is gone (re-acking is a no-op server-side anyway)…
-  await expect(page.getByRole("button", { name: "Acknowledge" })).toHaveCount(0);
-  // …the tier is UNCHANGED and the incident is still OPEN — ACK doesn't consume the token…
-  await expect(body.getByText("Open", { exact: true }).first()).toBeVisible();
-  await expect(body.getByText("T1", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Acknowledge incident" })).toHaveCount(0);
+  // …the tier is UNCHANGED — ACK doesn't consume the token…
+  await expect(page.getByTestId("case-tier")).toHaveText("T1");
   // …and it's still actionable: escalate + resolve remain on offer.
   await expect(page.getByRole("button", { name: /escalate to t2/i }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /^resolve$/i }).first()).toBeVisible();
@@ -181,41 +176,26 @@ test("incident detail: ACK marks acknowledged but keeps the tier and the inciden
     expect(inc.sla_deadline_at, "SLA deadline untouched by ACK").toBe(before.sla_deadline_at);
   }
   if (inc.sla_deadline_at) {
-    await page.reload();
-    await expect(body.getByText(/^SLA deadline /)).toBeVisible();
+    await expect(page.getByText(/^Deadline /).filter({ visible: true })).toHaveCount(1);
   }
 });
 
-// --- 4. Live timeline update (HTMX swap, no reload) ---------------------------------------------
+// --- 4. The page follows changes made elsewhere -------------------------------------------------
 
-test("incident detail: actions update the timeline live, without a full page reload", { tag: "@local" }, async ({ page }) => {
+test("case page: follows a change made elsewhere (a teammate, wt or MCP) without a manual reload", { tag: "@local" }, async ({ page }) => {
   await login(page);
   const { id } = await createIncident(page, "live");
   await page.goto(`${BASE}/ui/incidents/${id}/`);
+  await expect(page.getByText(/^Acknowledged · /)).toHaveCount(0);
 
-  const sameDoc = await markDocument(page);
-  let navigations = 0;
-  page.on("framenavigated", (f) => {
-    if (f === page.mainFrame()) navigations++;
-  });
+  // Someone else acknowledges through the API (the same path wt and the MCP tools take).
+  const csrf = (await page.context().cookies()).find((c) => c.name === "csrftoken")?.value ?? "";
+  const acked = await page.request.post(`${BASE}/api/cases/${id}/ack/`, { headers: { "X-CSRFToken": csrf }, data: {} });
+  expect(acked.ok(), "ack via the API").toBeTruthy();
 
-  // ACK → its transition line ("T1 → T1 … — acknowledged") appears in the timeline.
-  await page.getByRole("button", { name: "Acknowledge" }).click();
-  const ackLine = timeline(page).locator("li").filter({ hasText: "— acknowledged" });
-  await expect(ackLine).toBeVisible();
-  // The actor is stored as the user's pk; the timeline must show who that is.
-  await expect(ackLine).toContainText(` · ${USER} · `);
-
-  // Note → it appears, newest-first, above the ACK line.
-  const note = `live-update ${Date.now()}`;
-  await page.getByPlaceholder("Add a note…").fill(note);
-  await page.getByRole("button", { name: "Add note" }).click();
-  const items = timeline(page).locator("li");
-  await expect(items.first(), "newest entry first (ADR-040)").toContainText(note);
-  await expect(items.filter({ hasText: "— acknowledged" })).toBeVisible();
-
-  await sameDoc();
-  expect(navigations, "no main-frame navigation happened").toBe(0);
+  // The open page notices the new history and shows it; the test never reloads.
+  await expect(page.getByText(/^Acknowledged · /)).toBeVisible({ timeout: 15_000 });
+  await expect(timeline(page).locator("li").filter({ hasText: USER }).first()).toBeVisible();
 });
 
 // --- 5. Status page honest degradation (ADR-005) ------------------------------------------------

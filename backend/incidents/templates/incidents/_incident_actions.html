@@ -1,0 +1,16 @@
+{% comment %}Acknowledge, escalate, resolve (ADR-007/041/042): one panel for every intake path. Ack keeps the clock running; escalate says why (optional), resolve says what fixed it.{% endcomment %}
+<section id="incident-actions" class="{{ ui.card }} scroll-mt-24 space-y-3" aria-label="Incident actions" x-data="{ open: '' }">
+  {% if not case.acknowledged_at %}<form method="post" action="{% url 'ui:case_incident_action' case.pk %}">{% csrf_token %}<input type="hidden" name="action" value="ack"><input type="hidden" name="expected_tier" value="{{ case.current_tier }}"><button class="{{ ui.btn }} w-full">Acknowledge incident</button></form>{% else %}<p class="text-xs text-status-resolved">Acknowledged · the clock keeps running</p>{% endif %}
+  {% if next_tier %}
+  <button type="button" class="{{ ui.btn_t3 }} w-full" @click="open = open === 'escalate' ? '' : 'escalate'" :aria-expanded="(open === 'escalate').toString()">Escalate to {{ next_tier }}…</button>
+  <form x-show="open === 'escalate'" x-cloak method="post" action="{% url 'ui:case_incident_action' case.pk %}" class="space-y-2">{% csrf_token %}<input type="hidden" name="action" value="escalate"><input type="hidden" name="expected_tier" value="{{ case.current_tier }}">
+    <label class="{{ ui.label }}" for="escalate-reason">Why are you escalating? <span class="font-normal text-muted">(optional)</span></label>
+    <textarea id="escalate-reason" name="reason" rows="2" maxlength="512" class="{{ ui.input }}"></textarea>
+    <button data-testid="escalate-confirm" class="{{ ui.btn }} w-full">Confirm escalation</button></form>
+  {% endif %}
+  <button type="button" class="{{ ui.btn_ok }} w-full" @click="open = open === 'resolve' ? '' : 'resolve'" :aria-expanded="(open === 'resolve').toString()">Resolve</button>
+  <form x-show="open === 'resolve'" x-cloak method="post" action="{% url 'ui:case_incident_action' case.pk %}" class="space-y-2">{% csrf_token %}<input type="hidden" name="action" value="resolve"><input type="hidden" name="expected_tier" value="{{ case.current_tier }}">
+    <label class="{{ ui.label }}" for="resolve-reason">What fixed it?</label>
+    <textarea id="resolve-reason" name="reason" rows="2" maxlength="512" class="{{ ui.input }}"></textarea>
+    <button data-testid="resolve-confirm" class="{{ ui.btn }} w-full">Confirm resolution</button></form>
+</section>

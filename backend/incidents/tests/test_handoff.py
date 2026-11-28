@@ -167,7 +167,7 @@ def test_detail_renders_brief_first(settings, django_capture_on_commit_callbacks
     client = Client()
     client.force_login(user)
     html = client.get(f"/ui/incidents/{incident.id}/").content.decode()
-    assert "Handoff brief — T2 engaged" in html
+    assert "Why you · handoff brief to T2" in html
     # newest-first: the brief appears before the earlier human note in the document
     assert html.index("Handoff brief") < html.index("looked at the dashboards early on")
 
@@ -183,8 +183,8 @@ def test_ui_escalate_captures_optional_reason(settings, django_capture_on_commit
     client = Client()
     client.force_login(user)
     with django_capture_on_commit_callbacks(execute=True):
-        client.post(f"/ui/incidents/{incident.id}/escalate/",
-                    {"reason": "swapped the SDK back, no change — needs a vendor call"})
+        client.post(f"/ui/assessments/{incident.id}/incident-action/",
+                    {"action": "escalate", "expected_tier": incident.current_tier, "reason": "swapped the SDK back, no change — needs a vendor call"})
     transition = incident.transitions.get(to_tier=Tier.T2)
     assert transition.reason == "swapped the SDK back, no change — needs a vendor call"
     brief = services.latest_handoff(incident)
@@ -201,7 +201,8 @@ def test_ui_escalate_without_reason_still_escalates(settings, django_capture_on_
     client = Client()
     client.force_login(user)
     with django_capture_on_commit_callbacks(execute=True):
-        client.post(f"/ui/incidents/{incident.id}/escalate/", {"reason": "   "})
+        client.post(f"/ui/assessments/{incident.id}/incident-action/",
+                    {"action": "escalate", "expected_tier": incident.current_tier, "reason": "   "})
     incident.refresh_from_db()
     assert incident.current_tier == Tier.T2
     assert services.latest_handoff(incident) is not None
@@ -305,23 +306,28 @@ def test_detail_shows_the_pending_card_polling(settings, django_capture_on_commi
     finally:
         queue.set_provider_for_tests(None)
     assert "Writing the brief for T2" in html
-    assert f"/ui/incidents/{incident.id}/body/" in html
+    assert f"/ui/cases/{incident.id}/handoff/" in html
     assert "every 2s" in html
 
 
 @pytest.mark.django_db
-def test_body_partial_requires_login_and_renders_the_timeline():
+def test_handoff_partial_requires_login_and_stops_polling_once_written():
     incident = _mk_incident()
     client = Client()
-    assert client.get(f"/ui/incidents/{incident.id}/body/").status_code == 302  # login gate
-    user = _mk_user("t1z", Tier.T1)
-    client.force_login(user)
-    html = client.get(f"/ui/incidents/{incident.id}/body/").content.decode()
-    assert "Timeline" in html
-    assert "<html" not in html  # the partial, not the page
+    url = f"/ui/cases/{incident.id}/handoff/"
+    assert client.get(url).status_code == 302  # login gate
+    client.force_login(_mk_user("t1z", Tier.T1))
+    assert client.get(url).content.decode().strip() == ""  # no brief started: nothing to show
+    from incidents.assessments import append
+    pending = append(incident, "ai_event", "brief", "system", {"kind": "handoff", "status": "pending", "to_tier": "T2"})
+    assert "every 2s" in client.get(url).content.decode()
+    append(incident, "handoff_ready", "Here is what happened.", "system",
+           {"kind": "handoff", "status": "ready", "pending_id": pending.pk, "to_tier": "T2"})
+    html = client.get(url).content.decode()
+    assert "Here is what happened." in html
+    assert "every 2s" not in html
+    assert "<html" not in html  # the card, not the page
 
-
-# --- what fixed it: the resolve reason (ADR-042) ---
 
 @pytest.mark.django_db
 def test_ui_resolve_captures_what_fixed_it():
@@ -329,8 +335,8 @@ def test_ui_resolve_captures_what_fixed_it():
     incident = _mk_incident()
     client = Client()
     client.force_login(user)
-    client.post(f"/ui/incidents/{incident.id}/resolve/",
-                {"reason": "rolled back the payments deploy"})
+    client.post(f"/ui/assessments/{incident.id}/incident-action/",
+                    {"action": "resolve", "expected_tier": incident.current_tier, "reason": "rolled back the payments deploy"})
     incident.refresh_from_db()
     transition = incident.transitions.latest("at")
     assert incident.engine_status == "RESOLVED"
@@ -345,7 +351,8 @@ def test_ui_resolve_without_a_reason_still_resolves():
     incident = _mk_incident()
     client = Client()
     client.force_login(user)
-    client.post(f"/ui/incidents/{incident.id}/resolve/", {"reason": "  "})
+    client.post(f"/ui/assessments/{incident.id}/incident-action/",
+                    {"action": "resolve", "expected_tier": incident.current_tier, "reason": "  "})
     incident.refresh_from_db()
     assert incident.engine_status == "RESOLVED"
     assert incident.transitions.latest("at").reason == "resolved"  # the default, not blank

@@ -102,8 +102,8 @@ test("investigation supports real telemetry, reviewed communications, SME handof
   await page.getByRole("button", { name: "Create incident", exact: true }).click();
   await page.waitForURL(u => /^\/ui\/incidents\/[a-f0-9-]+\/$/.test(u.pathname));
   await page.getByRole("button", { name: "Acknowledge incident", exact: true }).click();
-  await page.getByText("Escalate tier", { exact: true }).click();
-  await page.getByLabel("Why is higher-tier authority needed?").fill("Tier 2 investigation needed.");
+  await page.getByRole("button", { name: "Escalate to T2…", exact: true }).click();
+  await page.getByLabel(/why are you escalating/i).fill("Tier 2 investigation needed.");
   await page.getByRole("button", { name: "Confirm escalation", exact: true }).click();
   await expect(page.getByTestId("case-tier")).toHaveText("T2");
 
@@ -171,8 +171,8 @@ test("investigation supports real telemetry, reviewed communications, SME handof
   await page.locator("#operation-kind").selectOption("recovery");
   await page.locator("#operation-body").fill("Order errors returned to baseline; customer journey recovered.");
   await page.getByRole("button", { name: "Record action", exact: true }).click();
-  await page.getByText("Resolve incident", { exact: true }).click();
-  await page.getByLabel("What restored service?").fill("Connection pool stabilized and journey recovery verified.");
+  await page.getByRole("button", { name: "Resolve", exact: true }).click();
+  await page.getByLabel(/what fixed it/i).fill("Connection pool stabilized and journey recovery verified.");
   await page.getByRole("button", { name: "Confirm resolution", exact: true }).click();
   await page.getByRole("link", { name: "RCA", exact: true }).click();
   await page.getByText("Select or annotate RCA evidence", { exact: true }).click();

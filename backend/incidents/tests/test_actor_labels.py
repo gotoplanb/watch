@@ -44,7 +44,7 @@ def test_detail_page_shows_the_username():
     client = Client()
     client.force_login(u)
     body = client.get(f"/ui/incidents/{incident.id}/").content.decode()
-    assert "· t1a ·" in body
+    assert "· t1a</p>" in body  # the history line names the user, not their id
     assert f"· {u.pk} ·" not in body
 
 

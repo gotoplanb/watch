@@ -1,5 +1,6 @@
 import uuid
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Q
@@ -12,16 +13,40 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from . import assessments, automation, communications, operations, reporting, services, timers
 from .assessment_forms import ConclusionForm, EvidenceForm, PromotionForm, ReasonForm
 from .models import (
-    Case, AssessmentPolicy, Communication, DiagnosticRule, DiagnosticRun, EvidenceAttachment,
-    OperationsHeartbeat, OutboxMessage, RemediationTask, ServiceDependency,
-    SmeEngagement, SubjectArea,
+    AnnotationTag,
+    AssessmentPolicy,
+    Case,
+    Communication,
+    DiagnosticRule,
+    DiagnosticRun,
+    EvidenceAttachment,
+    LinkKind,
+    OperationsHeartbeat,
+    OutboxMessage,
+    RemediationTask,
+    ServiceDependency,
+    SmeEngagement,
+    SubjectArea,
+    next_tier,
 )
 from .operations_forms import (
-    AttachmentForm, CommunicationForm, ContextForm, CurateForm, DependencyForm, DiagnosticRuleForm,
-    OperationalActionForm, PhotoNoteForm, PolicyForm, QueryForm, RcaForm, RemediationForm, RevisionForm, SmeForm, SubjectAreaForm,
+    AttachmentForm,
+    CommunicationForm,
+    ContextForm,
+    CurateForm,
+    DependencyForm,
+    DiagnosticRuleForm,
+    OperationalActionForm,
+    PhotoNoteForm,
+    PolicyForm,
+    QueryForm,
+    RcaForm,
+    RemediationForm,
+    RevisionForm,
+    SmeForm,
+    SubjectAreaForm,
 )
 from .permissions import can_act_on, user_tier_rank
-
 
 ASSESSMENT_DETAIL = "ui:assessment_detail"
 PARTICIPANT_ACTIONS = {"comment", "attachment", "query", "evidence"}
@@ -270,6 +295,13 @@ def _workspace_context(request, row, forms, action, can_manage, can_participate,
         "remediations": row.remediations.select_related("owner"),
         "engine_pending": bool(row.is_incident and not row.escalation_execution_arn),
         "pending_communications": row.communications.filter(state__in=["review", "expired"]),
+        # The incident stage, the same for every intake path (#75): tier-or-higher acts (ADR-008).
+        "can_act": bool(row.is_incident) and can_act_on(request.user, row),
+        "next_tier": next_tier(row.current_tier) if row.current_tier else None,
+        "handoff": services.latest_handoff(row) if row.promoted_at else None,
+        "links": services.links_for(row), "link_kinds": LinkKind.choices, "record_number": row.number,
+        "annotation_tags": AnnotationTag.choices,
+        "awaiting": request.GET.get("awaiting") if request.GET.get("awaiting") == _state_key(row) else None,
     }
 
 
@@ -465,7 +497,8 @@ def _apply_incident_action(request, row):
         return HttpResponseForbidden("Incident tier permissions changed; refresh before acting.")
     if request.POST.get("expected_tier") != case.current_tier:
         return HttpResponse("The incident moved tier; refresh before acting.", status=409)
-    if kind in {"escalate", "resolve"} and not case.escalation_execution_arn:
+    # Local mode decides inline (ESCALATION_LOCAL_MODE); only the real engine needs an execution.
+    if kind in {"escalate", "resolve"} and not case.escalation_execution_arn and not settings.ESCALATION_LOCAL_MODE:
         return HttpResponse("Escalation has not started. Retry the engine first.", status=409)
     try:
         services.act(case, kind, actor=str(request.user.pk), reason=request.POST.get("reason", "").strip()[:512])
@@ -484,7 +517,28 @@ def incident_action(request, pk):
         response = _apply_incident_action(request, row)
     if response is not None:
         return response
-    return redirect(ASSESSMENT_DETAIL, pk=pk)
+    row.refresh_from_db()
+    page = reverse(ASSESSMENT_DETAIL, args=[pk])
+    # In cloud mode escalate/resolve only issue SendTaskSuccess; the commit Lambda moves the tier a
+    # beat later (ADR-007). The page waits on the state it's leaving and reloads when it moves.
+    if request.POST.get("action") in ("escalate", "resolve") and not settings.ESCALATION_LOCAL_MODE:
+        return redirect(f"{page}?awaiting={row.current_tier}:{row.engine_status}")
+    return redirect(page)
+
+
+def _state_key(row) -> str:
+    return f"{row.current_tier}:{row.engine_status}"
+
+
+@login_required
+@require_GET
+def case_transition(request, pk):
+    """Polled while an escalate/resolve commit is in flight: 204 while the case is still in the state
+    being left, then an HX-Refresh so the page reloads on the new state (htmx stops on reload)."""
+    row = get_object_or_404(Case, pk=pk)
+    if request.GET.get("await") == _state_key(row):
+        return HttpResponse(status=204)
+    return HttpResponse(headers={"HX-Refresh": "true"})
 
 
 @login_required

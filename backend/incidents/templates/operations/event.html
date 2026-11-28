@@ -9,6 +9,11 @@
 {% if event.kind == 'evidence_attached' %}{% if 'image/' in event.data.content_type %}<img src="{% url 'ui:evidence_attachment' event.data.attachment_id %}?inline=1" alt="{{ event.body }}" class="mt-2 max-h-72 max-w-full rounded-md border border-line object-contain" loading="lazy" data-evidence-image>{% endif %}<a class="{{ ui.link }} mt-2 inline-block text-xs" href="{% url 'ui:evidence_attachment' event.data.attachment_id %}">Download {{ event.data.filename }}</a>{% endif %}
 {% if event.data.communication_id %}<a class="{{ ui.link }} mt-2 inline-block text-xs" href="{% url 'ui:communication_detail' event.data.communication_id %}">View communication{% if event.data.revision %} · revision {{ event.data.revision }}{% endif %}</a>{% endif %}
 {% for annotation in event.annotations.all %}<p class="mt-2 border-l-2 border-line pl-3 text-xs text-muted">{{ annotation.get_tag_display }} · {{ annotation.author.username }} · {{ annotation.body }}</p>{% endfor %}
+{% if can_participate %}<div x-data="{ open: false }" class="mt-1"><button type="button" class="text-xs text-muted hover:text-ink" @click="open = !open" :aria-expanded="open.toString()">+ annotate</button>
+<form x-show="open" x-cloak method="post" action="{% url 'ui:annotate' assessment.pk %}" class="mt-1.5 flex flex-wrap gap-2">{% csrf_token %}<input type="hidden" name="target" value="case_event:{{ event.pk }}">
+<select name="tag" aria-label="Annotation tag" class="rounded-md border border-line bg-raised px-2 py-1 text-base text-ink inner:text-xs">{% for val, label in annotation_tags %}<option value="{{ val }}">{{ label }}</option>{% endfor %}</select>
+<input name="body" autocomplete="off" aria-label="Annotation" placeholder="annotation…" class="min-w-0 flex-1 rounded-md border border-line bg-raised px-2 py-1 text-base text-ink placeholder:text-muted inner:text-xs">
+<button class="{{ ui.btn_sm }}">Save</button></form></div>{% endif %}
 <details class="mt-1.5"><summary class="cursor-pointer text-xs text-muted hover:text-ink">Inspect event</summary><pre class="mt-2 overflow-x-auto whitespace-pre-wrap rounded bg-raised p-2 font-mono text-xs text-ink">{{ event.data }}</pre><p class="mt-1 text-xs text-muted">Recorded {{ event.recorded_at|date:'M j, H:i:s T' }} · source event {{ event.pk }}</p></details>
 </div>
 </li>

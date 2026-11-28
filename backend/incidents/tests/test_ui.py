@@ -227,55 +227,42 @@ def test_list_search_filters_by_title_and_number(client):
     assert a.title not in html
 
 
+def _act(client, inc, action, **extra):
+    inc.refresh_from_db()
+    return client.post(f"/ui/assessments/{inc.id}/incident-action/",
+                       {"action": action, "expected_tier": inc.current_tier, **extra})
+
+
 @pytest.mark.django_db
-def test_detail_renders_body(client):
+def test_direct_intake_opens_the_case_page(client):
+    """#75: a case opened straight at the incident stage uses the same case page as every other."""
     inc = _incident()
     client.force_login(_user("viewer3"))
     resp = client.get(f"/ui/incidents/{inc.id}/")
     assert resp.status_code == 200
-    assert b'id="incident-body"' in resp.content
-
-
-@pytest.mark.django_db
-def test_add_note_appends_to_timeline(client):
-    inc = _incident()
-    client.force_login(_user("commenter"))
-    resp = client.post(f"/ui/incidents/{inc.id}/note/", {"body": "looking into it"})
-    assert resp.status_code == 200
-    assert b"looking into it" in resp.content
-    ev = inc.history.get(kind="comment")
-    assert ev.type == "note"
-    assert ev.actor == "commenter"
-
-
-@pytest.mark.django_db
-def test_empty_note_is_noop(client):
-    inc = _incident()
-    client.force_login(_user("commenter2"))
-    resp = client.post(f"/ui/incidents/{inc.id}/note/", {"body": "   "})
-    assert resp.status_code == 200
-    assert not inc.history.filter(kind="comment").exists()
+    body = resp.content.decode()
+    assert 'data-testid="assessment-history"' in body
+    assert "Opened as an incident" in body
+    assert 'aria-label="Incident actions"' not in body  # no tier, no actions
+    assert client.get(f"/ui/cases/{inc.id}/")["Location"] == f"/ui/assessments/{inc.id}/"
 
 
 @pytest.mark.django_db
 def test_annotate_transition_and_event_with_tag(client):
     inc = _incident(Tier.T1)
     client.force_login(_user("t3", "T3"))
-    client.post(f"/ui/incidents/{inc.id}/escalate/")  # creates a Transition + a system event
+    _act(client, inc, "escalate")  # creates a Transition
     t = inc.transitions.first()
     ev = services.add_note(inc, actor="t3", body="note")
-    # annotate the authoritative Transition, and the note event
     r1 = client.post(f"/ui/incidents/{inc.id}/annotate/",
                      {"target": f"transition:{t.id}", "tag": "unexpected", "body": "should not have fired"})
     r2 = client.post(f"/ui/incidents/{inc.id}/annotate/",
                      {"target": f"case_event:{ev.id}", "tag": "root-cause", "body": "here"})
-    assert r1.status_code == 200
-    assert r2.status_code == 200
-    assert t.annotations.count() == 1
-    assert t.annotations.first().tag == "unexpected"
-    assert ev.annotations.count() == 1
-    assert ev.annotations.first().tag == "root-cause"
-    assert b"should not have fired" in r2.content
+    assert r1["Location"] == f"/ui/assessments/{inc.id}/"
+    assert r2["Location"] == f"/ui/assessments/{inc.id}/#event-{ev.id}"
+    assert t.annotations.get().tag == "unexpected"
+    assert ev.annotations.get().tag == "root-cause"
+    assert "+ annotate" in client.get(f"/ui/assessments/{inc.id}/").content.decode()
 
 
 @pytest.mark.django_db
@@ -284,7 +271,7 @@ def test_annotate_invalid_target_is_noop(client):
     client.force_login(_user("annot"))
     for bad in ["transition:999999", "event:nope", "bogus:1", ""]:
         resp = client.post(f"/ui/incidents/{inc.id}/annotate/", {"target": bad, "tag": "note", "body": "x"})
-        assert resp.status_code == 200
+        assert resp.status_code == 302
     assert Annotation.objects.count() == 0
 
 
@@ -293,7 +280,7 @@ def test_annotate_rejects_bad_tag(client):
     inc = _incident(Tier.T1)
     client.force_login(_user("t3b", "T3"))
     ev = services.add_note(inc, actor="t3b", body="n")
-    client.post(f"/ui/incidents/{inc.id}/annotate/", {"target": f"event:{ev.id}", "tag": "nonsense", "body": "x"})
+    client.post(f"/ui/incidents/{inc.id}/annotate/", {"target": f"case_event:{ev.id}", "tag": "nonsense", "body": "x"})
     assert ev.annotations.count() == 0
 
 
@@ -301,7 +288,7 @@ def test_annotate_rejects_bad_tag(client):
 def test_rca_export_downloads_markdown(client):
     inc = _incident(Tier.T1, title="disk full")
     client.force_login(_user("t3c", "T3"))
-    client.post(f"/ui/incidents/{inc.id}/escalate/")
+    _act(client, inc, "escalate")
     ev = services.add_note(inc, actor="t3c", body="tail of the log")
     services.annotate_event(ev, author=None, body="root here", tag=AnnotationTag.ROOT_CAUSE)
     resp = client.get(f"/ui/incidents/{inc.id}/rca.md")
@@ -312,7 +299,6 @@ def test_rca_export_downloads_markdown(client):
     assert "# RCA — disk full" in body
     assert "escalated T1→T2" in body
     assert "tail of the log" in body
-    assert "root-cause" in body
     assert "root here" in body
 
 
@@ -320,13 +306,17 @@ def test_rca_export_downloads_markdown(client):
 def test_ack_escalate_resolve_authorized(client):
     inc = _incident(Tier.T1)
     client.force_login(_user("t3", "T3"))  # senior — can act at any tier
-    assert client.post(f"/ui/incidents/{inc.id}/ack/").status_code == 200
+    page = client.get(f"/ui/incidents/{inc.id}/").content.decode()
+    assert 'aria-label="Incident actions"' in page
+    assert "Escalate to T2…" in page
+    assert _act(client, inc, "ack").status_code == 302
     inc.refresh_from_db()
     assert inc.acknowledged_at is not None
-    client.post(f"/ui/incidents/{inc.id}/escalate/")
+    _act(client, inc, "escalate", reason="needs the database team")
     inc.refresh_from_db()
     assert inc.current_tier == Tier.T2
-    client.post(f"/ui/incidents/{inc.id}/resolve/")
+    assert inc.transitions.get(to_tier=Tier.T2).reason == "needs the database team"
+    _act(client, inc, "resolve")  # no reason: still resolves
     inc.refresh_from_db()
     assert inc.engine_status == Status.RESOLVED
 
@@ -335,41 +325,33 @@ def test_ack_escalate_resolve_authorized(client):
 def test_action_forbidden_for_lower_tier(client):
     inc = _incident(Tier.T3)
     client.force_login(_user("t1", "T1"))
-    assert client.post(f"/ui/incidents/{inc.id}/ack/").status_code == 403
+    assert _act(client, inc, "ack").status_code == 403
+    assert 'aria-label="Incident actions"' not in client.get(f"/ui/incidents/{inc.id}/").content.decode()
 
 
 @pytest.mark.django_db
-def test_escalate_real_mode_leaves_state_to_lambda(client, settings, monkeypatch):
+def test_escalate_real_mode_waits_for_the_commit(client, settings, monkeypatch):
+    """Cloud mode: escalate only sends the outcome; the page waits on the state it's leaving and
+    reloads when the commit Lambda moves it (ADR-007, platform#64)."""
     settings.ESCALATION_LOCAL_MODE = False
     from incidents import escalation
     monkeypatch.setattr(escalation, "send_outcome", lambda *a, **k: None)
     inc = _incident(Tier.T1)
     client.force_login(_user("t1b", "T1"))
-    resp = client.post(f"/ui/incidents/{inc.id}/escalate/")
+    assert _act(client, inc, "escalate").status_code == 409  # no execution yet: nothing to signal
+    inc.escalation_execution_arn = "arn:aws:states:local:0:execution:x"
+    inc.save(update_fields=["escalation_execution_arn"])
+    resp = _act(client, inc, "escalate")
     inc.refresh_from_db()
-    assert resp.status_code == 200
     assert inc.current_tier == Tier.T1  # unchanged; commit Lambda owns it
-    # The commit is deferred, so the swapped-in body MUST carry a poller keyed to the state we're
-    # leaving — otherwise the page shows stale pre-commit state until a manual reload (platform#64).
-    body = resp.content.decode()
-    assert 'data-testid="transition-pending"' in body
-    assert f"await=T1%3A{Status.OPEN}" in body
-
-
-@pytest.mark.django_db
-def test_transition_poller_stops_once_the_commit_lands(client, settings):
-    """The escalate/resolve poller self-terminates: incident_body keeps it only while the incident is
-    still in the state being left, and drops it the moment the commit moves the state (platform#64)."""
-    inc = _incident(Tier.T1)
-    client.force_login(_user("t2c", "T2"))
-    url = f"/ui/incidents/{inc.id}/body/"
-    # Commit hasn't landed: the incident is still T1:OPEN, so the poller persists and keeps polling.
-    still = client.get(url, {"await": f"T1:{Status.OPEN}"}).content.decode()
-    assert 'data-testid="transition-pending"' in still
-    # Commit lands (T2): the same poll now sees a changed state and returns a body WITHOUT the poller.
+    assert resp["Location"] == f"/ui/assessments/{inc.id}/?awaiting=T1:{Status.OPEN}"
+    page = client.get(resp["Location"]).content.decode()
+    assert 'data-testid="transition-pending"' in page
+    assert 'data-testid="transition-pending"' not in client.get(f"/ui/assessments/{inc.id}/?awaiting=T2:x").content.decode()
+    poll = f"/ui/assessments/{inc.id}/transition/"
+    assert client.get(poll, {"await": f"T1:{Status.OPEN}"}).status_code == 204
     services.escalate(inc.id, actor="9")
-    landed = client.get(url, {"await": f"T1:{Status.OPEN}"}).content.decode()
-    assert 'data-testid="transition-pending"' not in landed
+    assert client.get(poll, {"await": f"T1:{Status.OPEN}"})["HX-Refresh"] == "true"
 
 
 @pytest.mark.django_db

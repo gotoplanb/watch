@@ -273,7 +273,7 @@ def test_ui_promoted_history_api_and_annotation(assessment, responder, django_ca
     target = assessment.history.filter(kind="evidence_added").first()
     response = client.post(f"/ui/incidents/{incident.pk}/annotate/",
                            {"target": f"case_event:{target.pk}", "tag": "root-cause", "body": "Important evidence"})
-    assert response.status_code == 200
+    assert response.status_code == 302  # back to the case page
     assert target.annotations.count() == 1
     assert "Important evidence" in services.rca_markdown(incident)
 

@@ -69,26 +69,29 @@ def tone_text(value) -> str:
 STAGES = [("assessing", "Assessing"), ("incident", "Incident"), ("review", "Review"), ("closed", "Closed")]
 
 
+def _step(key, label, position, at, skipped_keys):
+    """One stage of the track: done (ticked, or struck through if skipped), current, or upcoming."""
+    if position < at:
+        if key in skipped_keys:
+            return format_html('<li class="text-muted line-through">{}<span class="sr-only"> ({})</span></li>', label, "skipped")
+        return format_html('<li class="text-muted">✓ {}</li>', label)
+    if position == at:
+        return format_html('<li class="font-semibold text-ink underline decoration-2 underline-offset-4" '
+                           'aria-current="step">{}</li>', label)
+    return format_html('<li class="text-muted">{}</li>', label)
+
+
 @register.simple_tag
-def stage_track(stage, reviewed=True):
+def stage_track(stage, reviewed=True, assessed=True):
     """`✓ Assessing › Incident › Review › Closed`, current step underlined (aria-current=step).
-    A case that skips review shows it struck through once it's closed."""
+    A stage the case skipped (assessment for a direct-intake case, review when not chosen) is struck
+    through instead of ticked."""
     keys = [key for key, _ in STAGES]
     at = keys.index(stage) if stage in keys else 0
-    items = []
-    for i, (key, label) in enumerate(STAGES):
-        if i:
-            items.append(('<li aria-hidden="true" class="text-muted/50">{}</li>', ("›",)))
-        if i < at:
-            skipped = key == "review" and not reviewed
-            css = "text-muted line-through" if skipped else "text-muted"
-            items.append(('<li class="{}">{}{}</li>', (css, "" if skipped else "✓ ", label)))
-        elif i == at:
-            items.append(('<li class="font-semibold text-ink underline decoration-2 underline-offset-4" '
-                          'aria-current="step">{}{}</li>', ("", label)))
-        else:
-            items.append(('<li class="text-muted">{}{}</li>', ("", label)))
-    inner = format_html_join("", "{}", ((format_html(fmt, *args),) for fmt, args in items))
+    skipped = {key for key, flag in (("review", reviewed), ("assessing", assessed)) if not flag}
+    separator = format_html('<li aria-hidden="true" class="text-muted/50">{}</li>', "›")
+    steps = [_step(key, label, i, at, skipped) for i, (key, label) in enumerate(STAGES)]
+    inner = format_html_join(separator, "{}", ((step,) for step in steps))
     return format_html('<ol class="flex flex-wrap items-center gap-1.5 text-xs" aria-label="Case stage">{}</ol>', inner)
 
 
