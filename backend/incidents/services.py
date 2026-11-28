@@ -81,11 +81,20 @@ def paging_topic(kind: str, ident, seed: str = "") -> str:
     return f"{base}-{digest[:12]}"
 
 
+def page_group(case, tier) -> str:
+    """The IRM grouping key for a case's page at a tier (ADR-073 §2). A case that came from a Sumo
+    playbook uses Sumo's alert id, `sumo-<alertId>-<tier>`: the same key the playbook's dead-man's-
+    switch step sends when Watch doesn't answer, so if both page, IRM shows one alert group."""
+    if case.correlation_key.startswith("sumo-"):
+        return f"{case.correlation_key}-{tier}"
+    return f"watch-{settings.PAGING_ENV}-{case.id}-{tier}"
+
+
 def page_alert(case, tier, user=None) -> dict:
     """What a provider that tracks pages (Grafana IRM, ADR-066) needs: one alert per case and tier,
     so a re-page groups with the first and leaving the tier can resolve it."""
     return {
-        "uid": f"watch-{settings.PAGING_ENV}-{case.id}-{tier}",
+        "uid": page_group(case, tier),
         "tier": str(tier),
         "incident": case.number,
         "assignee": user.username if user else "",
@@ -167,6 +176,7 @@ def acknowledge(case_id, actor: str, reason: str = "") -> Case:
         case.save(update_fields=["acknowledged_at", "updated_at"])
         _record(case, from_status=Status.OPEN, from_tier=case.current_tier, to_status=Status.OPEN,
                 to_tier=case.current_tier, actor=actor, reason=reason or "acknowledged")
+        events.emit("case.acknowledged", {"case_id": str(case.id), "tier": case.current_tier, "actor": actor})
     return case
 
 
@@ -266,6 +276,9 @@ def resolve(case_id, actor: str, reason: str = "") -> Case:
         "case_id": str(case.id), "number": case.number, "title": case.title,
         "tier": case.current_tier, "actor": actor, "stage": case.stage,
     })
+    # ADR-073: the stage the resolve moved it to is its own event, so hooks can react to either.
+    events.emit("case.review" if case.stage == CaseStage.REVIEW else "case.closed",
+                {"case_id": str(case.id), "outcome": case.outcome, "actor": actor})
     return case
 
 
@@ -290,6 +303,7 @@ def set_review(case_id, *, user, needed: bool, reason: str = "") -> Case:
     if needed and case.stage == CaseStage.CLOSED and case.outcome == CaseOutcome.RESOLVED:
         case.stage, case.closed_at = CaseStage.REVIEW, None
         fields += ["stage", "closed_at"]
+        events.emit("case.review", {"case_id": str(case.id), "outcome": case.outcome, "actor": str(user.pk)})
     case.save(update_fields=fields)
     append(case, "review_marked" if needed else "review_cleared",
            reason or ("Marked for review." if needed else "Review no longer needed."), str(user.pk))

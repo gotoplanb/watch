@@ -162,6 +162,8 @@ def run(args, client: Api):
             return _workspace(args, client)
         case "mode":
             _mode(args, client)
+        case "hooks":
+            _hooks(args, client)
         case "grade":
             _grade(args, client)
         case "digest":
@@ -443,6 +445,33 @@ def _rca_reply(args, reply):
             print(f"skipped {skip['section']}: {skip['reason']}")
         print(_rca_line(r["rca"]))
     _out(args, reply, human)
+
+
+def _hook_line(hook) -> str:
+    filters = "".join(f" · {k}: {', '.join(v)}" for k, v in hook["filters"].items())
+    line = f"{hook['id']}  {hook['url']}  {', '.join(hook['events'])}{filters}"
+    for d in hook.get("recent_deliveries", []):
+        line += f"\n    {d['at'][:19]} {d['event']} {d['status']}{' ' + str(d['status_code']) if d['status_code'] else ''}"
+    return line
+
+
+def _hooks(args, client):
+    if args.verb == "list":
+        _out(args, client.get("hooks/"), lambda r: print("\n".join(_hook_line(h) for h in r["hooks"]) or "No hooks."))
+    elif args.verb == "events":
+        _out(args, client.get("hooks/"), lambda r: print("\n".join(f"{k:22} {v}" for k, v in r["events"].items())))
+    elif args.verb == "add":
+        if not (args.url and args.secret):
+            raise SystemExit("wt: hooks add needs --url and --secret")
+        filters = dict(f.split("=", 1) for f in args.filter)
+        body = {"url": args.url, "secret": args.secret, "events": args.event, "description": args.description,
+                "filters": {k: v.split(",") for k, v in filters.items()}}
+        _out(args, client.send("POST", "hooks/", body), lambda h: print(_hook_line(h)))
+    else:
+        if not args.id:
+            raise SystemExit("wt: hooks remove needs the hook id")
+        client.send("DELETE", f"hooks/{args.id}/", None)
+        print(f"Removed {args.id}.")
 
 
 def _grade_lines(record) -> str:

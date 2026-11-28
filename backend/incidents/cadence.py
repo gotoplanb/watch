@@ -11,8 +11,27 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import assessments, assistant, automation, communications, escalation, heartbeats, irm_schedule, services, timers
-from .models import Case, CaseStage, Communication, DiagnosticRun, OperationsHeartbeat, SmeEngagement, Tier
+from . import (
+    assessments,
+    assistant,
+    automation,
+    communications,
+    escalation,
+    heartbeats,
+    hooks,
+    irm_schedule,
+    services,
+    timers,
+)
+from .models import (
+    Case,
+    CaseStage,
+    Communication,
+    DiagnosticRun,
+    OperationsHeartbeat,
+    SmeEngagement,
+    Tier,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +182,11 @@ def tick():
                                assessment_due_at__lte=now).values_list("pk", flat=True),
            lambda pk: _expire_assessment_sla(pk, now), counts, "assessment_slas")
     assistant.run(now, counts)  # ADR-051: T1 nudges, update drafts, the T2 digest (each flag-gated)
+    try:
+        counts["hook_retries"] = hooks.retry_due(now)  # ADR-073: at-least-once delivery
+    except Exception:
+        counts["errors"] += 1
+        logger.exception("Hook retries failed")
     try:
         irm_schedule.sync_if_due(now)  # ADR-066 §7; a no-op unless IRM schedules are configured
     except Exception:

@@ -40,11 +40,13 @@ def test_promotion_emits_created_once_before_later_lifecycle_events(case, operat
         services.escalate(incident.pk, actor=str(operator.pk), reason="Higher tier needed")
         services.resolve(incident.pk, actor=str(operator.pk), reason="Recovery verified")
     deliveries = list(WebhookDelivery.objects.order_by("created_at", "pk"))
-    assert [row.event_type for row in deliveries] == ["case.promoted", "case.escalated", "case.resolved"]
-    assert deliveries[0].payload["data"] == {
-        "case_id": str(incident.pk), "number": incident.number, "title": incident.title, "source": incident.source,
-    }
-    assert post.call_count == 3
+    assert [row.event_type for row in deliveries] == ["case.promoted", "case.escalated", "case.resolved", "case.closed"]
+    data = dict(deliveries[0].payload["data"])
+    snapshot = data.pop("case")  # ADR-073: every case event carries the case's snapshot
+    assert data == {"case_id": str(incident.pk), "number": incident.number, "title": incident.title,
+                    "source": incident.source}
+    assert (snapshot["number"], snapshot["stage"]) == (incident.number, "incident")
+    assert post.call_count == 4
 
 
 def test_exercise_promotion_preserves_no_dispatch_contract(case, settings):

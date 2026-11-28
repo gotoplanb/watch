@@ -68,6 +68,7 @@ def build() -> argparse.ArgumentParser:
     _mode(sub)
     _digest(sub)
     _grade(sub)
+    _hooks(sub)
     _timers(sub)
     _raw(sub)
     return p
@@ -392,6 +393,26 @@ def _specialists_and_rca(sub):
                    "checked. Its owner may update it, as may anyone who can act on the case.", ["wt --as t2a remediation <id> state=done verification=\"canary live\""])
     fix.add_argument("id")
     fix.add_argument("pairs", nargs="+", help=PAIRS_HELP)
+
+
+def _hooks(sub):
+    hooks = _command(sub, "hooks", "List, add or remove hooks on case life-cycle events (admins add/remove).",
+                     "A hook POSTs an event (case.opened, case.promoted, case.escalated, case.resolved, "
+                     "case.closed, mode.race.opened, …; `wt hooks events` lists them) to a URL, HMAC-signed, "
+                     "optionally only for cases matching filters on source, service, customer, severity, "
+                     "tier or stage. Hooks react; they never change the case. Failed deliveries retry with "
+                     "backoff (ADR-073).",
+                     ["wt --as admin hooks", "wt --as admin hooks events",
+                      "wt --as admin hooks add --url https://example.test/watch --secret <16+ chars> "
+                      "--event case.promoted --event case.resolved --filter source=sumo --filter severity=P1,P2",
+                      "wt --as admin hooks remove <id>"])
+    hooks.add_argument("verb", nargs="?", default="list", choices=["list", "events", "add", "remove"])
+    hooks.add_argument("id", nargs="?")
+    hooks.add_argument("--url", default="")
+    hooks.add_argument("--secret", default="")
+    hooks.add_argument("--event", action="append", default=[])
+    hooks.add_argument("--filter", action="append", default=[], help="field=value[,value]")
+    hooks.add_argument("--description", default="")
 
 
 def _grade(sub):

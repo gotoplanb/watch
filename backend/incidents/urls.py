@@ -3,11 +3,19 @@ from rest_framework.routers import DefaultRouter
 
 from . import operations_api
 from .api_common import MeView
-from .health import HealthView, StatusView, status_stream_view
 from .assessment_api import (
-    AlertmanagerView, AssessmentIntakeView, CaseViewSet, EmailIntakeView, HeartbeatListView,
-    HeartbeatView, SignalIntakeView, StatuspageView, UptimeRobotView,
+    AlertmanagerView,
+    AssessmentIntakeView,
+    CaseViewSet,
+    EmailIntakeView,
+    HeartbeatListView,
+    HeartbeatView,
+    SignalIntakeView,
+    StatuspageView,
+    SumoView,
+    UptimeRobotView,
 )
+from .health import HealthView, StatusView, status_stream_view
 from .views import (
     DigestIngestView,
     DigestListView,
@@ -39,6 +47,8 @@ urlpatterns = [
     path("timers/", operations_api.timer_list, name="api-timers"),
     path("mode/", operations_api.mode, name="api-mode"),
     path("digest/", operations_api.t2_digest, name="api-t2-digest"),
+    path("hooks/", operations_api.hook_list, name="api-hooks"),
+    path("hooks/<uuid:pk>/", operations_api.hook_detail, name="api-hook"),
     path("mode/still-racing/", operations_api.mode_still_racing, name="api-mode-still-racing"),
     path("mode/suggestions/<uuid:pk>/dismiss/", operations_api.mode_dismiss, name="api-mode-dismiss"),
     path("timers/<str:key>/", operations_api.timer_update, name="api-timer"),
@@ -51,6 +61,7 @@ urlpatterns = [
     # Vendor adapters (ADR-065): payloads that can't be templated into the signal shape.
     path("signals/uptimerobot", UptimeRobotView.as_view(), name="signal-uptimerobot"),
     path("signals/alertmanager", AlertmanagerView.as_view(), name="signal-alertmanager"),
+    path("signals/sumo", SumoView.as_view(), name="signal-sumo"),
     path("signals/statuspage/<str:token>", StatuspageView.as_view(), name="signal-statuspage"),
     path("heartbeats/", HeartbeatListView.as_view(), name="heartbeats"),
     path("heartbeats/<str:token>", HeartbeatView.as_view(), name="heartbeat"),

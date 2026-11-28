@@ -119,6 +119,8 @@ def conclude(pk, *, actor, verdict, confidence, reason):
     case.save(update_fields=["verdict", "confidence", "conclusion", "assessment_status", "updated_at"])
     append(case, "conclusion_recorded", reason.strip(), actor,
            {"verdict": verdict, "confidence": confidence, "evidence_ids": evidence})
+    events.emit("case.concluded", {"case_id": str(case.pk), "verdict": verdict, "confidence": confidence,
+                                   "actor": actor})
     return case
 
 
@@ -140,6 +142,8 @@ def dispose(pk, *, actor, outcome, reason):
     case.save(update_fields=["assessment_status", "stage", "outcome", "closed_at", "updated_at"])
     append(case, "closed_no_issue" if outcome == AssessmentStatus.NO_ISSUE else "monitoring_started",
            reason.strip(), actor)
+    if outcome == AssessmentStatus.NO_ISSUE:
+        events.emit("case.closed", {"case_id": str(case.pk), "outcome": "no_issue", "actor": actor})
     return case
 
 

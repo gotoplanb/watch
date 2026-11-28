@@ -1,59 +1,60 @@
 {% extends "base.html" %}
-{% block title %}Webhooks · Watch{% endblock %}
+{% block title %}Hooks · Watch{% endblock %}
 {% block content %}
-<h1 class="text-lg font-semibold text-ink">Event Webhooks</h1>
-<p class="text-sm text-muted mt-1">Push Watch events to other systems, HMAC-signed (ADR-023). Each delivery carries <span class="font-mono">X-Watch-Signature: sha256=…</span>.</p>
+<h1 class="{{ ui.h1 }}">Hooks</h1>
+<p class="mt-1 max-w-3xl text-sm text-muted">A hook POSTs a case life-cycle event to another system, HMAC-signed (<span class="font-mono">X-Watch-Signature: sha256=…</span>, ADR-023/073). Hooks react; they never block or change the case. Failed deliveries are retried with backoff, and every attempt is logged below.</p>
 
-<form method="post" action="{% url 'ui:add_subscription' %}" class="mt-4 grid gap-2 inner:grid-cols-2 max-w-3xl">
+<details class="{{ ui.card_tight }} mt-4 max-w-3xl">
+  <summary class="cursor-pointer text-sm font-medium text-ink">Sumo Logic playbooks: the first step calls Watch</summary>
+  <div class="mt-2 space-y-2 text-sm text-ink">
+    <p>Point the playbook's first HTTP step at <code class="font-mono text-xs">{{ sumo_url }}</code> with the intake secret in <code class="font-mono text-xs">X-Watch-Webhook-Secret</code>, sending <code class="font-mono text-xs">alert_id</code>, <code class="font-mono text-xs">name</code>, <code class="font-mono text-xs">status</code> (Active or Resolved) and optionally <code class="font-mono text-xs">description</code>, <code class="font-mono text-xs">alert_url</code>, <code class="font-mono text-xs">customer</code>, <code class="font-mono text-xs">service</code>.</p>
+    <p>Watch answers at once with the case and its <code class="font-mono text-xs">page_group</code>, and the playbook can end there: Watch assesses and pages Grafana IRM itself. If Watch doesn't answer or errors, the playbook's dead-man step pages IRM with alert uid <code class="font-mono text-xs">sumo-&lt;alert_id&gt;-T1</code>, the same key Watch uses, so a double page lands in one alert group.</p>
+  </div>
+</details>
+
+{% if can_manage_hooks %}
+<form method="post" action="{% url 'ui:add_subscription' %}" class="{{ ui.card }} mt-4 max-w-3xl space-y-3">
   {% csrf_token %}
-  <input name="url" required autocomplete="off" placeholder="https://receiver.example/webhook"
-         class="bg-raised border border-line rounded px-3 py-1.5 text-base inner:text-sm text-ink placeholder-muted">
-  <input name="secret" required autocomplete="off" placeholder="signing secret"
-         class="bg-raised border border-line rounded px-3 py-1.5 text-base inner:text-sm text-ink placeholder-muted">
-  <input name="event_types" autocomplete="off" placeholder="event filter, comma-separated (blank = all)"
-         class="bg-raised border border-line rounded px-3 py-1.5 text-base inner:text-sm text-ink placeholder-muted">
-  <input name="description" autocomplete="off" placeholder="description (optional)"
-         class="bg-raised border border-line rounded px-3 py-1.5 text-base inner:text-sm text-ink placeholder-muted">
-  <button class="inner:col-span-2 justify-self-start px-3 py-1.5 rounded bg-accent hover:bg-accent/90 text-accent-ink text-sm">Add subscription</button>
+  <h2 class="{{ ui.h2 }}">Add a hook</h2>
+  <div class="grid gap-3 inner:grid-cols-2">
+    <label class="{{ ui.label }}">Receiver URL<input name="url" required autocomplete="off" placeholder="https://receiver.example/watch" class="mt-1.5 {{ ui.input }}"></label>
+    <label class="{{ ui.label }}">Signing secret (16+ characters)<input name="secret" required autocomplete="off" class="mt-1.5 {{ ui.input }}"></label>
+  </div>
+  <fieldset><legend class="{{ ui.label }}">Events <span class="font-normal text-muted">(none ticked = all)</span></legend>
+    <div class="mt-1.5 grid gap-1 inner:grid-cols-2">{% for name, about in catalog.items %}<label class="flex items-start gap-2 text-sm text-ink" title="{{ about }}"><input type="checkbox" name="events" value="{{ name }}" class="{{ ui.check }} mt-0.5"><span><span class="font-mono text-xs">{{ name }}</span> <span class="text-xs text-muted">{{ about }}</span></span></label>{% endfor %}</div>
+  </fieldset>
+  <fieldset><legend class="{{ ui.label }}">Only for cases where <span class="font-normal text-muted">(comma-separated; blank = any)</span></legend>
+    <div class="mt-1.5 grid gap-2 inner:grid-cols-3">{% for field in filter_fields %}<label class="text-xs text-muted">{{ field }}<input name="filter_{{ field }}" autocomplete="off" class="mt-1 {{ ui.input }}"></label>{% endfor %}</div>
+  </fieldset>
+  <label class="{{ ui.label }}">Description<input name="description" autocomplete="off" class="mt-1.5 {{ ui.input }}"></label>
+  <button class="{{ ui.btn }}">Add hook</button>
 </form>
+{% else %}<p class="mt-4 text-sm text-muted">Only an admin can add or remove hooks.</p>{% endif %}
 
-<h2 class="text-sm font-semibold text-muted mt-6 mb-2">Subscriptions</h2>
+<h2 class="{{ ui.eyebrow }} mt-6 mb-2">Hooks</h2>
 <ul class="space-y-2">
   {% for s in subscriptions %}
-  <li class="bg-panel border border-line rounded p-3 text-sm flex items-center justify-between gap-4">
-    <span class="font-mono text-muted truncate">{{ s.url }}</span>
-    <div class="flex items-center gap-2 shrink-0">
-      <span class="text-muted text-xs">{% if s.event_types %}{{ s.event_types|join:", " }}{% else %}all events{% endif %}</span>
-      {% if s.active %}
-        <span class="px-2 py-0.5 rounded text-xs border border-status-resolved/50 text-status-resolved">active</span>
-      {% else %}
-        <span class="px-2 py-0.5 rounded text-xs bg-line text-muted">off</span>
-      {% endif %}
+  <li class="{{ ui.card_tight }} flex flex-wrap items-center justify-between gap-3 text-sm">
+    <div class="min-w-0">
+      <p class="truncate font-mono text-ink">{{ s.url }}</p>
+      <p class="text-xs text-muted">{% if s.event_types %}{{ s.event_types|join:", " }}{% else %}all events{% endif %}{% for field, values in s.filters.items %} · {{ field }}: {{ values|join:", " }}{% endfor %}{% if s.description %} · {{ s.description }}{% endif %}</p>
     </div>
+    {% if can_manage_hooks %}<form method="post" action="{% url 'ui:remove_subscription' s.pk %}">{% csrf_token %}<button class="{{ ui.btn_sm }}">Remove</button></form>{% endif %}
   </li>
   {% empty %}
-  <li class="text-sm text-muted">No subscriptions yet.</li>
+  <li class="text-sm text-muted">No hooks yet.</li>
   {% endfor %}
 </ul>
 
-<h2 class="text-sm font-semibold text-muted mt-6 mb-2">Recent deliveries</h2>
+<h2 class="{{ ui.eyebrow }} mt-6 mb-2">Recent deliveries</h2>
 <ul class="space-y-2">
   {% for d in deliveries %}
-  <li class="bg-panel border border-line rounded p-3 text-sm flex items-center justify-between gap-4">
-    <div class="truncate">
-      <span class="text-muted">{{ d.event_type }}</span>
-      <span class="font-mono text-xs text-muted"> → {{ d.subscription.url }}</span>
-    </div>
-    <div class="flex items-center gap-2 shrink-0">
-      {% if d.status == "delivered" %}
-        <span class="px-2 py-0.5 rounded text-xs border border-status-resolved/50 text-status-resolved">{{ d.status_code }}</span>
-      {% elif d.status == "failed" %}
-        <span class="px-2 py-0.5 rounded text-xs border border-status-open/50 text-status-open">failed{% if d.status_code %} · {{ d.status_code }}{% endif %}</span>
-      {% else %}
-        <span class="px-2 py-0.5 rounded text-xs bg-line text-muted">pending</span>
-      {% endif %}
-      <span class="text-muted text-xs">{{ d.created_at|date:"M j, H:i:s" }}</span>
-    </div>
+  <li class="{{ ui.card_tight }} flex flex-wrap items-center justify-between gap-3 text-sm">
+    <p class="min-w-0 truncate"><span class="text-ink">{{ d.event_type }}</span> <span class="font-mono text-xs text-muted">→ {{ d.subscription.url }}</span></p>
+    <p class="flex shrink-0 items-center gap-2">
+      {% if d.status == "delivered" %}{% pill "delivered" d.status_code %}{% elif d.status == "failed" %}{% pill "failed" "failed" %}{% if d.status_code %} <span class="text-xs text-muted">{{ d.status_code }}</span>{% endif %}{% else %}{% pill "pending" "pending" %}{% endif %}
+      <span class="text-xs text-muted">{{ d.attempts }} attempt{{ d.attempts|pluralize }} · {{ d.updated_at|date:"M j, H:i:s" }}</span>
+    </p>
   </li>
   {% empty %}
   <li class="text-sm text-muted">No deliveries yet.</li>

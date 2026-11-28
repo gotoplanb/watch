@@ -32,8 +32,32 @@ def emit(event_type: str, data: dict) -> None:
         logger.warning("events.emit failed for %s", event_type, exc_info=True)
 
 
+def case_snapshot(case) -> dict:
+    """What a hook sees of a case, and what its filters match against (ADR-073)."""
+    return {"id": str(case.pk), "number": case.number, "title": case.title, "stage": case.stage,
+            "tier": case.current_tier or "", "severity": case.severity or "", "source": case.source,
+            "service": case.service, "customer": case.customer, "supplier": case.supplier,
+            "outcome": case.outcome or "", "correlation_key": case.correlation_key}
+
+
+def _with_case(data: dict) -> dict:
+    """Every case.* event carries the case's snapshot, however its emitter named the case."""
+    if "case" in data and isinstance(data["case"], dict):
+        return data
+    from .models import Case
+    ref = data.get("case_id") or data.get("number") or data.get("case")
+    if not ref:
+        return data
+    lookup = {"number": ref} if str(ref).startswith("CASE-") else {"pk": ref}
+    case = Case.objects.filter(**lookup).first()
+    return {**data, "case": case_snapshot(case)} if case else data
+
+
 def _emit(event_type: str, data: dict) -> None:
-    subs = [s for s in WebhookSubscription.objects.filter(active=True) if s.matches(event_type)]
+    if event_type.startswith("case."):
+        data = _with_case(data)
+    case = data.get("case") if isinstance(data.get("case"), dict) else None
+    subs = [s for s in WebhookSubscription.objects.filter(active=True) if s.matches(event_type, case)]
     if not subs:
         return
     envelope = {

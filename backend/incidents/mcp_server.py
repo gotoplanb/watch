@@ -781,6 +781,43 @@ def record_escalation_grade(number: str, subject: str, subject_id: str, grade: s
     return grading.record(case)
 
 
+# --- hooks (ADR-073): signed webhooks on case life-cycle events; admins manage them ---
+
+@_tool
+def list_hooks() -> dict:
+    """Active hooks (their URLs, events and case filters; never secrets), recent deliveries, and the
+    catalog of events a hook can subscribe to."""
+    from . import hooks
+    from .models import WebhookSubscription
+    _user()
+    return {"hooks": [hooks.as_dict(h, deliveries=5) for h in WebhookSubscription.objects.filter(active=True)],
+            "events": hooks.EVENTS, "filter_fields": list(hooks.FILTER_FIELDS)}
+
+
+@_tool
+def add_hook(url: str, secret: str, events: list[str] | None = None, filters: dict | None = None,
+             description: str = "") -> dict:
+    """Add a hook (admins only): POST the chosen events (none = all) to url, HMAC-signed with secret,
+    only for cases matching filters, e.g. {"source": ["sumo"], "severity": ["P1", "P2"]}. Hooks react;
+    they never change the case."""
+    from . import hooks
+    try:
+        return hooks.as_dict(hooks.create(_user(), url=url, secret=secret, events=events, filters=filters,
+                                          description=description))
+    except (PermissionError, ValueError) as exc:
+        return {"error": str(exc)}
+
+
+@_tool
+def remove_hook(hook_id: str) -> dict:
+    """Remove a hook (admins only). Its delivery log stays."""
+    from . import hooks
+    try:
+        return {"removed": hooks.remove(_user(), hook_id)}
+    except (PermissionError, ValueError) as exc:
+        return {"error": str(exc)}
+
+
 # --- tools: the T2 digest (ADR-051 §6) ---
 
 @_tool

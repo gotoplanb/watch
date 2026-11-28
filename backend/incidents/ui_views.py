@@ -213,23 +213,45 @@ def check_detail(request, pk):
 @login_required
 @require_GET
 def webhook_list(request):
+    """Hooks (ADR-073): signed webhooks that react to case life-cycle events. Everyone can see them
+    and their deliveries; only an admin adds or removes one."""
+    from . import hooks
     return render(request, "incidents/webhooks.html", {
-        "subscriptions": WebhookSubscription.objects.all()[:50],
+        "subscriptions": WebhookSubscription.objects.filter(active=True)[:50],
         "deliveries": WebhookDelivery.objects.select_related("subscription")[:50],
+        "catalog": hooks.EVENTS, "filter_fields": hooks.FILTER_FIELDS,
+        "can_manage_hooks": request.user.is_staff or request.user.is_superuser,
+        "sumo_url": request.build_absolute_uri("/api/signals/sumo"),
     })
 
 
 @login_required
 @require_POST
 def add_subscription(request):
-    url = (request.POST.get("url") or "").strip()
-    secret = (request.POST.get("secret") or "").strip()
-    if url and secret:
-        event_types = [e.strip() for e in (request.POST.get("event_types") or "").split(",") if e.strip()]
-        WebhookSubscription.objects.create(
-            url=url, secret=secret, event_types=event_types,
-            description=(request.POST.get("description") or "").strip(),
-        )
+    from . import hooks
+    filters = {field: [v for v in (request.POST.get(f"filter_{field}") or "").split(",") if v.strip()]
+               for field in hooks.FILTER_FIELDS}
+    try:
+        hooks.create(request.user, url=request.POST.get("url", ""), secret=request.POST.get("secret", ""),
+                     events=request.POST.getlist("events"), filters=filters,
+                     description=request.POST.get("description", ""))
+        messages.success(request, "Hook added.")
+    except PermissionError as exc:
+        return HttpResponseForbidden(str(exc))
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    return redirect("ui:webhooks")
+
+
+@login_required
+@require_POST
+def remove_subscription(request, pk):
+    from . import hooks
+    try:
+        hooks.remove(request.user, pk)
+    except PermissionError as exc:
+        return HttpResponseForbidden(str(exc))
+    messages.success(request, "Hook removed; its delivery log stays.")
     return redirect("ui:webhooks")
 
 

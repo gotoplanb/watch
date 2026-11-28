@@ -82,6 +82,33 @@ def alertmanager(payload: dict) -> list[dict]:
     return signals
 
 
+# --- Sumo Logic automation playbook (ADR-073) -----------------------------------------------------
+
+def sumo(payload: dict) -> dict:
+    """One signal from a Sumo playbook's first step. The playbook's HTTP action sends this JSON (its
+    template fills the values from the alert):
+
+        {"alert_id": "...", "name": "<monitor name>", "status": "Active" | "Resolved",
+         "description": "...", "severity": "...", "query": "...", "alert_url": "https://...",
+         "customer": "...", "service": "...", "supplier": "..."}
+
+    The alert id is the key: a retry of the same call is a duplicate, and the alert's resolved
+    notification correlates to the case its activation opened (ADR-059)."""
+    alert_id = _text(payload.get("alert_id"), 128)
+    name = _text(payload.get("name"), 300)
+    if not alert_id or not name:
+        raise AdapterError("A Sumo playbook call needs alert_id and name (the monitor).")
+    state = "resolved" if str(payload.get("status", "")).strip().lower() == "resolved" else "active"
+    url = _text(payload.get("alert_url"), 2000)
+    return {
+        "title": name[:512], "source": "sumo",
+        "signal": _text(payload.get("description")) or name,
+        "source_event_id": f"sumo:{alert_id}:{state}", "correlation_key": f"sumo-{alert_id}", "state": state,
+        "evidence_url": url if url.startswith("https://") else "", "payload": payload,
+        **{k: _text(payload.get(k), 128) for k in ("customer", "service", "supplier")},
+    }
+
+
 # --- Statuspage ----------------------------------------------------------------------------------
 
 INCIDENT_RESOLVED = {"resolved", "postmortem"}

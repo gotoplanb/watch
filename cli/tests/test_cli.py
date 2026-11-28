@@ -46,7 +46,7 @@ def server(tmp_path, monkeypatch):
             self.end_headers()
             self.wfile.write(payload)
 
-        do_GET = do_POST = _serve
+        do_GET = do_POST = do_DELETE = _serve
 
         def log_message(self, *args):
             pass
@@ -436,3 +436,27 @@ def test_grade_shows_the_record_and_records_a_grade(server, capsys):
     assert "triage d1: real / internal by system:t1-assistant" in out
     with pytest.raises(SystemExit, match="needs SUBJECT"):
         cli.main(["--as", "t1a", "grade", "CASE-0042", "escalation", "381"])
+
+
+def test_hooks_list_events_add_remove(server, capsys):
+    hook = {"id": "h1", "url": "https://example.test/watch", "events": ["case.promoted"],
+            "filters": {"source": ["sumo"]}, "recent_deliveries": [
+                {"at": "2026-11-28T18:00:00Z", "event": "case.promoted", "status": "delivered", "status_code": 200}]}
+    server.reply("GET", "/api/hooks/", body={"hooks": [hook], "events": {"case.promoted": "An assessment became an incident."}})
+    server.reply("POST", "/api/hooks/", body=hook)
+    server.reply("DELETE", "/api/hooks/h1/", status=204, body=None)
+    cli.main(["--as", "t1a", "hooks"])
+    cli.main(["--as", "t1a", "hooks", "events"])
+    cli.main(["--as", "t1a", "hooks", "add", "--url", "https://example.test/watch", "--secret", "s" * 16,
+              "--event", "case.promoted", "--filter", "source=sumo", "--filter", "severity=P1,P2"])
+    assert server.calls[-1][3]["filters"] == {"source": ["sumo"], "severity": ["P1", "P2"]}
+    cli.main(["--as", "t1a", "hooks", "remove", "h1"])
+    out = capsys.readouterr().out
+    assert "h1  https://example.test/watch  case.promoted · source: sumo" in out
+    assert "case.promoted delivered 200" in out
+    assert "An assessment became an incident." in out
+    assert "Removed h1." in out
+    with pytest.raises(SystemExit, match="--url and --secret"):
+        cli.main(["--as", "t1a", "hooks", "add"])
+    with pytest.raises(SystemExit, match="hook id"):
+        cli.main(["--as", "t1a", "hooks", "remove"])

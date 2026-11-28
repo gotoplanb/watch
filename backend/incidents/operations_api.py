@@ -430,3 +430,35 @@ def t2_digest(request):
     return Response({"digest": {"created_at": digest.created_at.isoformat(), "tier": digest.tier,
                                 "recipient": digest.recipient.username if digest.recipient else None,
                                 "body": digest.body, "cases": digest.cases, "emailed": bool(digest.transport)}})
+
+
+# --- hooks (ADR-073) ------------------------------------------------------------------------------
+
+@api_view(["GET", "POST"])
+def hook_list(request):
+    """GET: active hooks (never their secrets), recent deliveries, and the event catalog.
+    POST (admins): `{"url", "secret", "events": [...], "filters": {"source": [...]}, "description"}`."""
+    from . import hooks
+    from .models import WebhookSubscription
+    if request.method == "POST":
+        data = request.data
+        try:
+            hook = hooks.create(request.user, url=str(data.get("url", "")), secret=str(data.get("secret", "")),
+                                events=data.get("events") or [], filters=data.get("filters") or {},
+                                description=str(data.get("description", "")))
+        except (PermissionError, ValueError) as exc:
+            code, message = _classify(exc)
+            return _error(message, code)
+        return Response(hooks.as_dict(hook), status=201)
+    return Response({"hooks": [hooks.as_dict(h, deliveries=5) for h in WebhookSubscription.objects.filter(active=True)],
+                     "events": hooks.EVENTS, "filter_fields": list(hooks.FILTER_FIELDS)})
+
+
+@api_view(["DELETE"])
+def hook_detail(request, pk):
+    from . import hooks
+    try:
+        removed = hooks.remove(request.user, pk)
+    except PermissionError as exc:
+        return _error(str(exc), 403)
+    return Response(status=204) if removed else _error("No such hook.", 404)

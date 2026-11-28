@@ -15,7 +15,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from . import assessments, permissions, rca_ai, timers
+from . import assessments, events, permissions, rca_ai, timers
 from .models import CaseStage, RcaComment, RcaProjection, RcaSection, RcaSectionState
 
 SECTIONS = rca_ai.SECTIONS
@@ -227,6 +227,7 @@ def finalize(case, *, user):
     if case.stage == CaseStage.REVIEW:
         case.stage, case.closed_at = CaseStage.CLOSED, now
         case.save(update_fields=["stage", "closed_at", "updated_at"])
+        events.emit("case.closed", {"case_id": str(case.pk), "outcome": case.outcome, "actor": user.username})
     _log(case, "rca_finalized", "T3 finalized the RCA; the case is closed.", user)
     return projection
 

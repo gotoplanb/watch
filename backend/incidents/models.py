@@ -531,6 +531,8 @@ class WebhookSubscription(models.Model):
     url = models.URLField(max_length=512)
     secret = models.CharField(max_length=128)  # per-receiver HMAC signing key
     event_types = models.JSONField(default=list, blank=True)  # [] = all events
+    # ADR-073: case-field filters, e.g. {"source": ["sumo"], "severity": ["P1", "P2"]}; {} = every case.
+    filters = models.JSONField(default=dict, blank=True)
     active = models.BooleanField(default=True)
     description = models.CharField(max_length=256, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -538,8 +540,14 @@ class WebhookSubscription(models.Model):
     class Meta:
         ordering = ["-created_at", "-id"]
 
-    def matches(self, event_type: str) -> bool:
-        return not self.event_types or event_type in self.event_types
+    def matches(self, event_type: str, case: dict | None = None) -> bool:
+        """The event type is wanted, and the case (its snapshot) passes every filter. An event with no
+        case (mode.*) only reaches hooks without case filters."""
+        if self.event_types and event_type not in self.event_types:
+            return False
+        if not self.filters:
+            return True
+        return case is not None and all(str(case.get(field, "")) in values for field, values in self.filters.items())
 
     def __str__(self):
         return f"webhook -> {self.url}"

@@ -1598,7 +1598,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
   - The DRF login page is still unthemed.
 
 ## ADR-073 — Hooks on case life-cycle events; the Sumo playbook → Watch → IRM pattern
-**Status:** Accepted (design; not yet built) · *Resolves #80 (spec-gap). Builds on ADR-023 (signed event webhooks), ADR-059 (correlating by the source's id), ADR-066 (IRM paging), ADR-070 (the assessment SLA).*
+**Status:** Accepted; built 2026-11-28 (as built at the end) · *Resolves #80 (spec-gap). Builds on ADR-023 (signed event webhooks), ADR-059 (correlating by the source's id), ADR-066 (IRM paging), ADR-070 (the assessment SLA).*
 
 **Context.** The first real deployment is Watch + Sumo Logic + Grafana IRM. Sumo monitors run an automation playbook whose first step calls Watch. If Watch is down, Sumo has to page IRM itself (a dead man's switch). Beyond that, Dave wants hooks registrable per case life-cycle event, not just webhooks in for intake and out for paging.
 
@@ -1618,10 +1618,23 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 4. **First action: the signed webhook.** A hook POSTs the event in ADR-023's HMAC-signed format to a URL. It filters on event type and case fields (source, service, customer, severity, tier, stage). This generalizes `WebhookSubscription` rather than adding a second mechanism.
    - Paging, email and "run a check" stay as they are today, and can become hook actions later if needed.
 
-**Open, for the build:**
-- The exact ack payload, and its idempotency on Sumo retries (ADR-009's dedupe key = Sumo's alert id).
-- How the grouping key is shared with the Sumo playbook's dead-man page.
-- The full event catalog and payload schema.
-- Who may register hooks (admins).
-- Managing hooks over the API, `wt` and MCP (ADR-068).
+**As built (2026-11-28).** The open details are settled as follows:
+- **The Sumo call:** `POST /api/signals/sumo` takes the intake secret (header or `Authorization: Bearer`) and `{alert_id, name, status: Active|Resolved, description?, severity?, query?, alert_url?, customer?, service?, supplier?}`.
+  - It goes through the signal path: an assessment, fanned into the scope's existing one if any (ADR-060).
+  - The alert id is the source event id, so a retry opens no second case, and it's the correlation key (`sumo-<alertId>`), so the Resolved notification finds the case (ADR-059).
+  - The answer comes before any assessment runs: `{outcome, cases: [{number, stage, …, url, page_group}]}`.
+- **The grouping key:** `services.page_group(case, tier)` is `sumo-<alertId>-<tier>` for a case that came from Sumo, else `watch-<env>-<case id>-<tier>`. The playbook's dead-man step pages IRM with alert uid `sumo-<alertId>-T1` and `tier: T1`.
+- **The event catalog** (`hooks.EVENTS`): case.opened, concluded, triaged, promoted, acknowledged, escalated, resolved, review, closed, update_sent; mode.race.opened, closed, suggested; check.completed.
+  - `case.acknowledged`, `case.concluded`, `case.review` and `case.closed` are new.
+  - Every `case.*` event carries a `case` snapshot: number, stage, tier, severity, source, service, customer, supplier, outcome, correlation key.
+- **Filters:** `WebhookSubscription.filters`, for example `{"source": ["sumo"], "severity": ["P1","P2"]}`, matched against the snapshot. An event with no case reaches only hooks without filters.
+- **Delivery:** failed local deliveries retry with backoff (1, 2, 4, 8 minutes, up to 5 attempts) from the operations sweep; in the cloud the queue's redrive does it. The delivery log shows the attempts.
+- **Management, admins only:**
+  - the Hooks page (formerly Webhooks): events from the catalog, filters, remove;
+  - `GET/POST /api/hooks/`, `DELETE /api/hooks/<id>/`;
+  - MCP `list_hooks`, `add_hook`, `remove_hook`;
+  - `wt hooks`.
+
+  Everyone can see hooks and deliveries; secrets are never shown. Adding a hook was open to any signed-in user before, which this fixes.
+- **Not built:** hook actions other than the signed webhook (paging, email and running a check stay where they are).
 

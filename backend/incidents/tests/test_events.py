@@ -184,20 +184,32 @@ def _user(username):
 
 @pytest.mark.django_db
 def test_ui_webhooks_list_and_add(client, post):
+    """ADR-073: anyone sees hooks; only an admin adds or removes one, with catalog events and filters."""
     client.force_login(_user("op"))
-    resp = client.post("/ui/webhooks/add/",
-                       {"url": "https://rx/hook", "secret": "sk", "event_types": "incident.escalated, check.completed"})
-    assert resp.status_code == 302
+    form = {"url": "https://rx/hook", "secret": "s" * 16, "events": ["case.escalated", "check.completed"],
+            "filter_source": "sumo", "filter_severity": "P1, P2"}
+    assert client.post("/ui/webhooks/add/", form).status_code == 403
+    assert "Only an admin" in client.get("/ui/webhooks/").content.decode()
+    client.force_login(User.objects.create(username="admin1", is_staff=True))
+    assert client.post("/ui/webhooks/add/", form).status_code == 302
     s = WebhookSubscription.objects.get()
-    assert s.event_types == ["incident.escalated", "check.completed"]
-    page = client.get("/ui/webhooks/")
-    assert page.status_code == 200
-    assert b"https://rx/hook" in page.content
+    assert s.event_types == ["case.escalated", "check.completed"]
+    assert s.filters == {"source": ["sumo"], "severity": ["P1", "P2"]}
+    page = client.get("/ui/webhooks/").content.decode()
+    assert "https://rx/hook" in page
+    assert "source: sumo" in page
+    client.post("/ui/webhooks/add/", {**form, "events": ["case.nonsense"]})  # refused, flashed
+    assert WebhookSubscription.objects.count() == 1
+    client.post(f"/ui/webhooks/{s.pk}/remove/")
+    s.refresh_from_db()
+    assert s.active is False
+    client.force_login(_user("op3"))
+    assert client.post(f"/ui/webhooks/{s.pk}/remove/").status_code == 403
 
 
 @pytest.mark.django_db
 def test_ui_add_subscription_requires_url_and_secret(client):
-    client.force_login(_user("op2"))
+    client.force_login(User.objects.create(username="op2", is_staff=True))
     client.post("/ui/webhooks/add/", {"url": "", "secret": "sk"})
     assert WebhookSubscription.objects.count() == 0
 

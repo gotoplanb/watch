@@ -43,6 +43,7 @@ urlpatterns = [
     path("checks/<uuid:pk>/", ui_views.check_detail, name="check_detail"),
     path("webhooks/", ui_views.webhook_list, name="webhooks"),
     path("webhooks/add/", ui_views.add_subscription, name="add_subscription"),
+    path("webhooks/<uuid:pk>/remove/", ui_views.remove_subscription, name="remove_subscription"),
     path("problems/", ui_views.problem_list, name="problems"),
     path("problems/create/", ui_views.problem_create, name="problem_create"),
     path("problems/<uuid:pk>/", ui_views.problem_detail, name="problem_detail"),

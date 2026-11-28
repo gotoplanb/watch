@@ -11,8 +11,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import adapters, assessments, automation, email_intake, heartbeats, operations_api, services
-from .assessment_forms import SignalForm
 from .api_common import NumberLookupMixin, filtered
+from .assessment_forms import SignalForm
 from .models import OPEN_STAGES, Case, MaintenanceWindow, MonitoredSource, StatusPage
 from .permissions import can_act_on, user_tier_rank
 from .serializers import ActionSerializer, CaseSerializer, ReviewSerializer
@@ -425,6 +425,29 @@ class AlertmanagerView(APIView):
         if error:
             return error
         return routed_response([row for signal in signals for row in automation.receive_signal(**signal)])
+
+
+class SumoView(APIView):
+    """The first step of a Sumo Logic automation playbook (ADR-073). Answers at once, before any
+    assessment runs: the playbook ends on this answer, and only pages IRM itself (its dead man's
+    switch) if Watch doesn't answer or errors. Each case carries its `page_group`, the IRM alert uid
+    Watch pages with and the playbook's dead-man step should use."""
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        if (denied := _adapter_denied(request)) is not None:
+            return denied
+        signal, error = _adapted(lambda: adapters.sumo(_payload(request)))
+        if error:
+            return error
+        response = routed_response(automation.receive_signal(**signal))
+        from .models import Case
+        for item in response.data["cases"]:
+            case = Case.objects.get(pk=item["id"])
+            item["page_group"] = services.page_group(case, "T1")
+            item["url"] = f"{settings.WATCH_PUBLIC_BASE_URL.rstrip('/')}/ui/cases/{case.pk}/"
+        return response
 
 
 class StatuspageView(APIView):
