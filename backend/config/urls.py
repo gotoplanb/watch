@@ -1,13 +1,24 @@
+from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth.views import LoginView
+from django.shortcuts import render
 from django.urls import include, path
-from django.views.generic import TemplateView
+from django.views.decorators.http import require_GET
 
 from incidents import oauth_views
 
+
+@require_GET
+def landing(request):
+    """Simple root landing (not a 404) pointing at the working surfaces and the deployment's own
+    public status page (WATCH_STATUS_PAGE_URL), never a hard-coded one."""
+    url = settings.WATCH_STATUS_PAGE_URL.rstrip("/")
+    return render(request, "landing.html", {"status_page_url": url,
+                                            "status_page_label": url.split("://", 1)[-1]})
+
+
 urlpatterns = [
-    # Simple root landing (not a 404) pointing at the working surfaces.
-    path("", TemplateView.as_view(template_name="landing.html"), name="landing"),
+    path("", landing, name="landing"),
     path("admin/", admin.site.urls),
     path("api/", include("incidents.urls")),
     # Server-rendered incident-management UI (ADR-011): HTMX + Alpine + Tailwind.

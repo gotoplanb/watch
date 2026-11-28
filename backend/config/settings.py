@@ -213,6 +213,9 @@ TRIAGE_MATRIX_PATH = _env("TRIAGE_MATRIX_PATH", str(BASE_DIR / "triage-matrix.ya
 # WATCH_PUBLIC_BASE_URL is the OAuth authorization server (this Django app).
 MCP_PUBLIC_BASE_URL = _env("MCP_PUBLIC_BASE_URL", "http://localhost:8011")
 WATCH_PUBLIC_BASE_URL = _env("WATCH_PUBLIC_BASE_URL", "http://localhost:8010")
+# The public status page (ADR-011), hosted apart from the app. Each deployment sets its own; empty
+# hides the link. The default is the local one (`make status-page`).
+WATCH_STATUS_PAGE_URL = _env("WATCH_STATUS_PAGE_URL", "http://localhost:5173")
 
 # Bedrock backend
 BEDROCK_REGION = _env("BEDROCK_REGION", AWS_REGION)

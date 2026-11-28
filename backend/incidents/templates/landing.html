@@ -23,7 +23,7 @@
         API health <span class="block text-sm text-muted">/api/health · /api/status</span>
       </a>
     </nav>
-    <p class="text-muted text-sm mt-6">Public status: <a class="text-status-resolved underline" href="https://status.davestanton.com">status.davestanton.com</a></p>
+    {% if status_page_url %}<p class="text-muted text-sm mt-6">Public status: <a class="text-status-resolved underline" href="{{ status_page_url }}">{{ status_page_label }}</a></p>{% endif %}
   </main>
 </body>
 </html>

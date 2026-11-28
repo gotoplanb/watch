@@ -5,7 +5,7 @@
 #
 # Exception: the public AllowAny endpoints are NOT basic-auth'd, so the status-page SPA served over
 # its own tunnel can reach the API cross-origin (a browser won't send basic-auth cross-origin):
-#   - /api/status, /api/status/stream — the public status posture (same as status.davestanton.com)
+#   - /api/status, /api/status/stream — the public status posture (same as the deployed status page)
 #   - /api/report/*                   — the public incident/check report form (ADR-027, AllowAny)
 # Everything else stays password-protected.
 on_http_request:
