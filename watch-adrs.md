@@ -1018,8 +1018,8 @@ It bit exactly as you'd predict. A single **seeded demo incident**, left unresol
 
 ---
 
-## ADR-050 — Escalation correctness: AI grades the judgment, timestamps grade the timing
-**Status:** Accepted (design; not yet built) · *Resolves watch#52 (spec-gap). Consumes ADR-041/042 (stated reasons), ADR-036 (TriageDecision), ADR-021 (Annotation).*
+## ADR-050 — Escalation correctness: a review conversation grades the judgment, timestamps grade the timing
+**Status:** Accepted; amended and built 2026-11-28 (see the amendment) · *Resolves watch#52 (spec-gap). Consumes ADR-041/042 (stated reasons), ADR-036 (TriageDecision), ADR-021 (Annotation).*
 
 **Implementation state after PR #60.** Escalation grading, grader jobs, grade visibility and grading flags remain unimplemented. Assessment/incident reporting in ADR-054 is not a grading implementation and does not replace this decision.
 
@@ -1033,6 +1033,15 @@ It bit exactly as you'd predict. A single **seeded demo incident**, left unresol
 3. **The AI triage assistant is graded on the same scale as a T1.** A `TriageDecision` (ADR-036) is gradeable the same way once the incident resolves: an auto-resolve that turned out real, or a `no_action` on a false positive, is a graded miss. The assistant gets no special pass for being software.
 4. **Who sees what.** A responder sees their **own** grades (on their settings page and on each incident they escalated). The team sees **per-tier rates only** — warranted/premature/unattended/late by tier and week, and the assistant's rate alongside. No per-person leaderboard. The point is a feedback loop, not a scoreboard.
 5. **Off the hot path, provider-seamed.** Grading is a fourth ADR-025 queue job kind (`grade`), enqueued on resolve, idempotent per transition. Provider seam `grade_ai` (`stub | bedrock | conduct`, ADR-034 pattern); the stub grades from structured facts only (fix tier vs. escalating tier) and says `undetermined` otherwise. Behind the `escalation_grading` flag (ADR-003), both branches tested.
+
+**Amended 2026-11-28 (Dave): grading is a conversation, not a pipeline; built.** "It's less software and more some prompts we store, and a Claude session has an interactive session with the human." Watch already assumes an AI assistant is there to collaborate (ADR-068), so judgment grading is done by a person with an assistant over MCP, not by a background grader. This replaces §2's `system:grader` and §5 (the queue job, the `grade_ai` seam and the `escalation_grading` flag). §1's two axes, §3 and §4 stand.
+- **The prompt is stored, versioned with the code:** `incidents/prompts/grade_escalations.md`. MCP serves it as the `grade_escalations` prompt. It holds the rubric, how to run the session, and the ground rules.
+- **Timing is computed, never stored:** `grading.record(case)` measures each tier exit against that tier's limit in the mode it ran in: `on_time`, `late` (a person after 80%) or `unattended` (the clock or unanswered nudges).
+- **Judgment is recorded by the person:** `record_escalation_grade`, `POST /api/cases/<n>/escalation-grades/` or `wt grade`.
+  - It writes an append-only `EscalationGrade` row (case, a person's escalation or a triage decision, grade, justification, graded_by, assisted_by), plus a history entry.
+  - T2 or T3, once the incident is resolved. A later grade of the same subject supersedes in reports.
+- **Who sees what (§4):** the reports page shows per-tier timing and judgment rates, and triage's grades alongside. The settings page shows you your own escalations' grades. There's no per-person view.
+- **The record:** `get_escalation_record` / `GET /api/cases/<n>/escalation-record/` / `wt grade <case>` gives the conversation everything. The ADR-068 contract covers both new endpoints.
 
 **Consequences.**
 - *Gain:* the reasons ADR-041/042 capture now pay off as learning; the KPI becomes measurable per tier and for the assistant on the same terms.

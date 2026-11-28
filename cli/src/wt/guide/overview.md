@@ -35,5 +35,6 @@ The design is recorded as numbered decisions (ADRs) in `watch-adrs.md`. The orig
     wt guide communications  reviewed, deadline-driven customer updates
     wt guide specialists     engaging subject-matter experts without escalating
     wt guide rca             curated root-cause analysis and corrective actions
+    wt guide grading         escalation correctness: measured timing, judgment by review
     wt guide interfaces      the API, wt, the web UI and MCP, and how they relate
     wt guide tour            a hands-on walkthrough against a local server

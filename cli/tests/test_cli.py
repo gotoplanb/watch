@@ -413,3 +413,26 @@ def test_digest_shows_the_latest_or_explains(server, capsys):
     out = capsys.readouterr().out
     assert "No T2 digest yet" in out
     assert "T2 digest 2026-11-28T18:00 to t2a\n2 open T2 incidents." in out
+
+
+def test_grade_shows_the_record_and_records_a_grade(server, capsys):
+    record = {"case": "CASE-0042", "fixed_at_tier": "T2", "resolve_reason": "failed over the DB",
+              "exits": [{"id": 381, "from_tier": "T1", "to_tier": "T2", "by": "person", "seconds_in_tier": 540,
+                         "timing": "on_time", "needs_judgment": True, "reason": "needs DB access", "grade": None},
+                        {"id": 390, "from_tier": "T2", "to_tier": "T2", "by": "person", "seconds_in_tier": 60,
+                         "timing": "on_time", "needs_judgment": False, "reason": "", "grade": {"grade": "warranted"}}],
+              "triage_decisions": [{"id": "d1", "verdict": "real", "responsibility": "internal", "actor": "system:t1-assistant",
+                                    "grade": None}]}
+    server.reply("GET", "/api/cases/CASE-0042/escalation-record/", body=record)
+    server.reply("POST", "/api/cases/CASE-0042/escalation-grades/", body=record)
+    cli.main(["--as", "t1a", "grade", "CASE-0042"])
+    cli.main(["--as", "t1a", "grade", "CASE-0042", "escalation", "381", "warranted", "needed DB failover", "--assisted-by", "claude"])
+    assert server.calls[-1][3] == {"subject": "escalation", "subject_id": "381", "grade": "warranted",
+                                   "justification": "needed DB failover", "assisted_by": "claude"}
+    out = capsys.readouterr().out
+    assert "#381 T1→T2 by person after 9m · on_time · needs judgment" in out
+    assert "why: needs DB access" in out
+    assert "graded warranted" in out
+    assert "triage d1: real / internal by system:t1-assistant" in out
+    with pytest.raises(SystemExit, match="needs SUBJECT"):
+        cli.main(["--as", "t1a", "grade", "CASE-0042", "escalation", "381"])

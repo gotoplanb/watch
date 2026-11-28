@@ -1256,3 +1256,26 @@ class RaceSuggestion(models.Model):
     class Meta:
         ordering = ["-created_at"]
 
+
+
+class EscalationGrade(models.Model):
+    """A judgment grade from a review session (ADR-050 as amended): a person, usually working with an
+    AI assistant over MCP and the stored grading prompt, grades one human escalation or one triage
+    decision. Append-only: a later grade of the same subject supersedes, nothing is edited, and the
+    Transition itself is never touched. Timing is never stored; it's computed from timestamps."""
+    SUBJECTS = [("escalation", "Escalation"), ("triage", "Triage decision")]
+    GRADES = [("warranted", "Warranted"), ("premature", "Premature"), ("correct", "Correct"),
+              ("missed", "Missed"), ("undetermined", "Undetermined")]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    case = models.ForeignKey("Case", related_name="escalation_grades", on_delete=models.CASCADE)
+    subject = models.CharField(max_length=12, choices=SUBJECTS)
+    transition = models.ForeignKey("Transition", null=True, blank=True, related_name="grades", on_delete=models.CASCADE)
+    triage = models.ForeignKey("TriageDecision", null=True, blank=True, related_name="grades", on_delete=models.CASCADE)
+    grade = models.CharField(max_length=12, choices=GRADES)
+    justification = models.TextField()
+    graded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    assisted_by = models.CharField(max_length=128, blank=True, default="")  # e.g. the AI model in the session
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]

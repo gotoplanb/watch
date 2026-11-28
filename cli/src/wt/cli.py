@@ -162,6 +162,8 @@ def run(args, client: Api):
             return _workspace(args, client)
         case "mode":
             _mode(args, client)
+        case "grade":
+            _grade(args, client)
         case "digest":
             reply = client.get("digest/")
             _out(args, reply, lambda r: print(_digest_text(r["digest"])))
@@ -441,6 +443,32 @@ def _rca_reply(args, reply):
             print(f"skipped {skip['section']}: {skip['reason']}")
         print(_rca_line(r["rca"]))
     _out(args, reply, human)
+
+
+def _grade_lines(record) -> str:
+    lines = [f"{record['case']} fixed at {record['fixed_at_tier'] or '—'}: {record['resolve_reason'] or '(no resolve reason)'}"]
+    for e in record["exits"]:
+        mins = e["seconds_in_tier"] // 60
+        grade = f" · graded {e['grade']['grade']}" if e.get("grade") else (" · needs judgment" if e["needs_judgment"] else "")
+        lines.append(f"  #{e['id']} {e['from_tier']}→{e['to_tier']} by {e['by']} after {mins}m · {e['timing']}{grade}"
+                     + (f"\n      why: {e['reason']}" if e["reason"] else ""))
+    for d in record["triage_decisions"]:
+        grade = f" · graded {d['grade']['grade']}" if d.get("grade") else ""
+        lines.append(f"  triage {d['id']}: {d['verdict']} / {d['responsibility']} by {d['actor']}{grade}")
+    return "\n".join(lines)
+
+
+def _grade(args, client):
+    base = f"cases/{args.number}"
+    if not args.subject:
+        _out(args, client.get(f"{base}/escalation-record/"), lambda r: print(_grade_lines(r)))
+        return
+    if not (args.id and args.grade and args.justification):
+        raise SystemExit("wt: grade needs SUBJECT ID GRADE JUSTIFICATION; see `wt grade --help`")
+    reply = client.send("POST", f"{base}/escalation-grades/", {
+        "subject": args.subject, "subject_id": args.id, "grade": args.grade,
+        "justification": args.justification, "assisted_by": args.assisted_by})
+    _out(args, reply, lambda r: print(_grade_lines(r)))
 
 
 def _rca(args, client):

@@ -237,6 +237,30 @@ class CaseViewSet(NumberLookupMixin, viewsets.ReadOnlyModelViewSet):
         from . import rca
         return self._rca(request, lambda c, u: rca.clear_legal(c, user=u, note=str(request.data.get("note", ""))))
 
+    @action(detail=True, methods=["get"], url_path="escalation-record")
+    def escalation_record(self, request, pk=None):
+        """ADR-050: every tier exit with timing measured, the triage decisions, and any grades."""
+        from . import grading
+        return Response(grading.record(self.get_object()))
+
+    @action(detail=True, methods=["post"], url_path="escalation-grades")
+    def escalation_grades(self, request, pk=None):
+        """Record an agreed judgment grade: `{"subject": "escalation"|"triage", "subject_id", "grade",
+        "justification", "assisted_by"}`. T2 or T3, once resolved."""
+        from . import grading
+        case = self.get_object()
+        data = request.data
+        try:
+            grading.record_grade(case, user=request.user, subject=str(data.get("subject", "")),
+                                 subject_id=data.get("subject_id"), grade=str(data.get("grade", "")),
+                                 justification=str(data.get("justification", "")),
+                                 assisted_by=str(data.get("assisted_by", "")))
+        except PermissionError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(grading.record(case), status=status.HTTP_201_CREATED)
+
     @action(detail=True, methods=["get"], url_path="rca/export")
     def rca_export(self, request, pk=None):
         """The RCA as a PDF: `?version=internal` (default) or `external` (final + legal clearance)."""

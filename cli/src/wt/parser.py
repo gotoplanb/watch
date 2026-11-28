@@ -67,6 +67,7 @@ def build() -> argparse.ArgumentParser:
     _workspace(sub)
     _mode(sub)
     _digest(sub)
+    _grade(sub)
     _timers(sub)
     _raw(sub)
     return p
@@ -391,6 +392,26 @@ def _specialists_and_rca(sub):
                    "checked. Its owner may update it, as may anyone who can act on the case.", ["wt --as t2a remediation <id> state=done verification=\"canary live\""])
     fix.add_argument("id")
     fix.add_argument("pairs", nargs="+", help=PAIRS_HELP)
+
+
+def _grade(sub):
+    grade = _command(sub, "grade", "Escalation correctness: show the record, or record a grade.",
+                     "After an incident resolves, review how it was escalated (ADR-050). Timing is measured "
+                     "for you: on_time, late (a person escalated after 80% of the tier's limit) or unattended "
+                     "(the clock or unanswered nudges escalated it). Judgment is a conversation, usually with "
+                     "an AI assistant following the `grade_escalations` MCP prompt: a person's escalation is "
+                     "warranted, premature or undetermined; a triage decision is correct, missed or "
+                     "undetermined. Grades are append-only; T2 or T3 records them. Reports show per-tier rates; "
+                     "you see your own grades on your settings page.",
+                     ["wt --as t2a grade CASE-0042",
+                      "wt --as t2a grade CASE-0042 escalation 381 warranted \"the fix needed a DB failover T1 can't run\"",
+                      "wt --as t2a grade CASE-0042 triage <id> missed \"called real impact a false positive\" --assisted-by claude"])
+    grade.add_argument("number")
+    grade.add_argument("subject", nargs="?", choices=["escalation", "triage"])
+    grade.add_argument("id", nargs="?")
+    grade.add_argument("grade", nargs="?")
+    grade.add_argument("justification", nargs="?")
+    grade.add_argument("--assisted-by", default="")
 
 
 def _digest(sub):

@@ -250,7 +250,11 @@ def settings_view(request):
         {"tier": t, "topic": services.paging_topic("tier", t), "url": f"{base}/{services.paging_topic('tier', t)}"}
         for t in tiers
     ]
+    from .models import EscalationGrade
     return render(request, "incidents/settings.html", {
+        # ADR-050 §4: you see your own escalations' grades; the team sees per-tier rates only.
+        "my_grades": EscalationGrade.objects.filter(subject="escalation", transition__actor=str(request.user.pk))
+                     .select_related("case", "transition").order_by("-created_at")[:20],
         "api_key": apikeys.api_key_for(request.user),
         "api_key_set": bool(settings.API_KEY_SECRET),
         "mcp_key": apikeys.mcp_key_for(request.user),

@@ -726,7 +726,8 @@ LIFECYCLE_TOOLS = {
              "rca_request_changes": "request_rca_changes", "rca_draft": "draft_rca",
              "rca_apply": "apply_rca_drafts", "rca_approve": "approve_rca_sections", "rca_send": "send_rca_to_t3",
              "rca_finalize": "finalize_rca", "rca_legal_clearance": "record_legal_clearance",
-             "rca_export": "export_rca",
+             "rca_export": "export_rca", "escalation_record": "get_escalation_record",
+             "escalation_grades": "record_escalation_grade",
              "history": "get_case", "retrieve": "get_case", "list": "list_cases",
              "engagements": "get_case", "remediations": "get_rca",
              "actions": "the workspace tools above"},
@@ -737,6 +738,47 @@ LIFECYCLE_TOOLS = {
     "mode": {"status": "get_operating_mode", "switch": "switch_mode", "still_racing": "keep_racing",
              "dismiss": "dismiss_race_suggestion"},
 }
+
+
+# --- escalation correctness (ADR-050): a stored prompt guides a person + AI review session ---
+
+@mcp.prompt(name="grade_escalations", description="Review how a resolved incident was escalated, with the person, and record the grades you agree on.")
+def grade_escalations_prompt(case_number: str = "") -> str:
+    from . import grading
+    text = grading.prompt()
+    return text + (f"\n\nStart with {case_number}." if case_number else "")
+
+
+@_tool
+def get_escalation_record(number: str) -> dict:
+    """Everything needed to grade a resolved incident's escalations (ADR-050): each tier exit with who
+    did it, the stated reason, time in tier vs the tier limit and the measured timing (on_time, late,
+    unattended); the resolve reason and the tier that fixed it; triage decisions; any grades so far.
+    Follow the `grade_escalations` prompt."""
+    from . import grading
+    _user()
+    case = _get(number)
+    return grading.record(case) if case else {"error": f"no case {number!r}"}
+
+
+@_tool
+def record_escalation_grade(number: str, subject: str, subject_id: str, grade: str, justification: str,
+                            assisted_by: str = "") -> dict:
+    """Record a judgment grade the person agreed to. subject=escalation (subject_id = the exit's id;
+    grade warranted | premature | undetermined) or triage (subject_id = the decision's id; grade
+    correct | missed | undetermined). One-line justification citing the record. assisted_by names the
+    AI model in the session. T2 or T3, once resolved. Append-only: a new grade replaces the old in reports."""
+    from . import grading
+    user = _user()
+    case = _get(number)
+    if case is None:
+        return {"error": f"no case {number!r}"}
+    try:
+        grading.record_grade(case, user=user, subject=subject, subject_id=subject_id, grade=grade,
+                             justification=justification, assisted_by=assisted_by)
+    except (PermissionError, ValueError) as exc:
+        return {"error": str(exc)}
+    return grading.record(case)
 
 
 # --- tools: the T2 digest (ADR-051 §6) ---

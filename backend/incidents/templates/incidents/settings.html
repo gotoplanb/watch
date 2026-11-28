@@ -125,6 +125,8 @@
 </div>
 {% endif %}
 
+<h2 class="text-sm font-semibold text-muted mt-6 mb-2">Your escalation grades</h2>
+<div class="{{ ui.card_tight }}">{% for g in my_grades %}<p class="text-sm text-ink">{% pill g.grade %} <a class="{{ ui.link }}" href="{% url 'ui:case_detail' g.case_id %}">{{ g.case.number }}</a> {{ g.transition.from_tier }}→{{ g.transition.to_tier }}: {{ g.justification }}</p>{% empty %}<p class="text-sm text-muted">None of your escalations has been graded yet. Grades come from review sessions after an incident resolves (ADR-050); only you see these.</p>{% endfor %}</div>
 <h2 class="text-sm font-semibold text-muted mt-6 mb-2">Your paging subscription</h2>
 <p class="text-sm text-muted mb-3">
   Subscribe on your phone via the <a class="text-accent hover:text-accent underline" href="https://ntfy.sh/app" target="_blank" rel="noopener">ntfy app</a>
