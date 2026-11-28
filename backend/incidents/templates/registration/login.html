@@ -1,0 +1,33 @@
+{% load static %}<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sign in · Watch</title>
+  <script src="{% static 'incidents/theme.js' %}"></script>
+  <link rel="stylesheet" href="{% static 'incidents/watch.css' %}">
+</head>
+<body class="flex min-h-dvh items-center justify-center bg-surface px-4 py-10 font-sans text-ink antialiased">
+  <main class="w-full max-w-sm">
+    <h1 class="mb-6 flex items-center justify-center gap-2 text-2xl font-semibold tracking-wide text-ink">
+      <svg class="h-7 w-7 text-accent" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m3 8 7 16 6-16 6 16 7-16" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      WATCH
+    </h1>
+    <form method="post" action="{% url 'rest_framework:login' %}" class="space-y-4 rounded-lg border border-line bg-panel p-6">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
+      <h2 class="text-base font-semibold text-ink">Sign in</h2>
+      {% if form.non_field_errors %}<p class="{{ ui.error }}" role="alert">{% for error in form.non_field_errors %}{{ error }}{% endfor %}</p>{% endif %}
+      <div class="{{ ui.field }}">
+        <label for="id_username" class="{{ ui.label }}">Username</label>
+        <input type="text" name="username" id="id_username" maxlength="150" autocapitalize="none" autocorrect="off" autocomplete="username" required autofocus
+               value="{{ form.username.value|default:'' }}" class="{{ ui.input }}">
+      </div>
+      <div class="{{ ui.field }}">
+        <label for="id_password" class="{{ ui.label }}">Password</label>
+        <input type="password" name="password" id="id_password" autocomplete="current-password" required class="{{ ui.input }}">
+      </div>
+      <input type="submit" value="Sign in" class="{{ ui.btn }} w-full cursor-pointer py-2.5">
+    </form>
+    <p class="mt-4 text-center text-xs text-muted">Incident intake and tiered escalation. <a class="{{ ui.link }}" href="/">Status &amp; links</a></p>
+  </main>
+</body>
+</html>

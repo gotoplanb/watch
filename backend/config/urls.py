@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.contrib.auth.views import LoginView
 from django.urls import include, path
 from django.views.generic import TemplateView
 
@@ -11,7 +12,9 @@ urlpatterns = [
     path("api/", include("incidents.urls")),
     # Server-rendered incident-management UI (ADR-011): HTMX + Alpine + Tailwind.
     path("ui/", include("incidents.ui_urls")),
-    # Session login/logout for the DRF browsable API + the UI (@login_required).
+    # Session login/logout for the DRF browsable API + the UI (@login_required). The login page is
+    # Watch's own template (#75) on the same path, so `rest_framework:login` still resolves here.
+    path("api-auth/login/", LoginView.as_view(template_name="registration/login.html"), name="watch_login"),
     path("api-auth/", include("rest_framework.urls")),
     # OAuth 2.0 authorization server for the MCP resource (ADR-038): discovery + authorize + token.
     path(".well-known/oauth-authorization-server",

@@ -26,18 +26,18 @@
           <div class="flex min-w-0 items-center gap-3">
             <button class="desk:hidden rounded-md p-1.5 text-lg text-ink hover:bg-raised" type="button" @click="open = !open" :aria-expanded="open.toString()" aria-controls="mobile-nav" aria-label="Toggle navigation">☰</button>
             <a class="desk:hidden flex items-center gap-1.5 font-semibold text-ink" href="{% url 'ui:assessment_inbox' %}" aria-label="Watch: cases"><svg class="h-5 w-5 text-accent" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="m3 8 7 16 6-16 6 16 7-16" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="hidden inner:inline">WATCH</span></a>
-            {% if assessment and can_participate %}<a href="#composer" class="{{ ui.btn_sm }}" data-focus-composer>Add to history</a>{% endif %}
-            <span class="hidden inner:inline {{ ui.pill }} border-line text-muted">Local workspace</span>
+            {% if assessment and can_participate %}<a href="#composer" class="{{ ui.btn_sm }} whitespace-nowrap" data-focus-composer>Add to history</a>{% endif %}
+            <span class="hidden desk:inline-flex {{ ui.pill }} border-line text-muted">Local workspace</span>
           </div>
           <div class="flex items-center gap-3 text-sm">
             {% if user.is_authenticated %}
-            {% if session_correlation_id %}<button type="button" class="hidden inner:inline font-mono text-xs text-muted hover:text-ink" title="click to copy your session id" data-copy-session data-session-id="{{ session_correlation_id }}">session {{ session_correlation_id|slice:':8' }}…</button>{% endif %}
+            {% if session_correlation_id %}<button type="button" class="hidden desk:inline font-mono text-xs text-muted hover:text-ink" title="click to copy your session id" data-copy-session data-session-id="{{ session_correlation_id }}">session {{ session_correlation_id|slice:':8' }}…</button>{% endif %}
             {% endif %}
             <button type="button" class="rounded-md p-1.5 text-muted hover:bg-raised hover:text-ink" aria-label="Switch light or dark theme" title="Light / dark"
                     x-data @click="const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; document.documentElement.dataset.theme = t; try { localStorage.setItem('watch-theme', t) } catch (e) {}">◐</button>
             {% if user.is_authenticated %}
             <a class="text-ink hover:text-accent" href="{% url 'ui:settings' %}">{{ user.username }}</a>
-            <a class="text-muted hover:text-ink" href="{% url 'rest_framework:logout' %}?next={% url 'ui:assessment_inbox' %}">Log out</a>
+            <a class="whitespace-nowrap text-muted hover:text-ink" href="{% url 'rest_framework:logout' %}?next={% url 'ui:assessment_inbox' %}">Log out</a>
             {% else %}<a class="{{ ui.link }}" href="{% url 'rest_framework:login' %}">Log in</a>{% endif %}
           </div>
           <nav id="mobile-nav" x-show="open" x-cloak @click.outside="open = false" aria-label="Mobile workspace navigation" class="desk:hidden absolute inset-x-0 top-14 max-h-[80dvh] overflow-y-auto border-b border-line bg-panel p-3 shadow-xl">{% include 'incidents/_nav_links.html' %}</nav>
