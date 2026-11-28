@@ -101,6 +101,10 @@ can't reach PyPI, so `make dev` is the working loop.
   (`config.settings_integration`); integration tests are marked and skip cleanly when a
   dependency container is down.
 
+- **iPhone Duo screenshots (watch#75).** `make duo-screens` captures `/ui/` pages on a dedicated
+  "Watch Duo" simulator in all three postures (outer, inner portrait, inner landscape) with AXe;
+  `make duo-open` once to sign in. Measured Safari CSS viewports: outer 382×580, inner landscape
+  867×585, inner portrait 669×867. Foldable-first is the lens for the UI redesign.
 - **AWS Emulator (opt-in, ADR-067).** `make emulator-up` / `emulator-test` / `emulator-probe` /
   `emulator-down` (`local/aws-emulator/`). Used today for the SQS worker path only; it can't run our
   Django Lambdas yet (RustPython, no network). After bumping `EMULATOR_VERSION`, rerun the probe.

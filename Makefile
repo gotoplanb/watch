@@ -10,7 +10,7 @@ PY := python3.12
 VENV := backend/.venv
 PYTEST := $(VENV)/bin/pytest
 
-.PHONY: help venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations operations migrate-dev smoke cli-keys cli-install cli-test \
+.PHONY: help duo-open duo-screens venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations operations migrate-dev smoke cli-keys cli-install cli-test \
         coverage sonar-scan sonar-scan-only install-hooks integration clean \
         tunnel-domain tunnel-up tunnel-down tunnel-status
 
@@ -238,6 +238,12 @@ emulator-test: venv ## Integration tests marked `emulator` (today: the SQS worke
 
 emulator-probe: venv ## Can the AWS Emulator run Watch's escalation Lambdas yet? (prints READY / NOT YET)
 	@. local/aws-emulator/env.sh && $(VENV)/bin/python local/aws-emulator/probe_lambda.py
+
+duo-open: ## Open Watch in the "Watch Duo" iPhone simulator to sign in once (watch#75)
+	@local/duo/capture.sh open
+
+duo-screens: ## Screenshot /ui/ on the iPhone Duo simulator: outer, inner portrait, inner landscape (DUO_PAGES, DUO_OUT)
+	@local/duo/capture.sh
 
 down: ## Stop the stack and remove volumes
 	docker compose --profile integration down -v
