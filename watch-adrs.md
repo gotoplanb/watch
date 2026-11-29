@@ -1079,7 +1079,7 @@ The prototype uses a separate `operations_tick` command, per-communication autom
 **Context.** ADR-040 serves each tier at the moment it's engaged. After that, each tier fails differently: **T1 drifts** (sits on an incident without progress), **T2 fragments** (several incidents, none owned end to end), **T3 gets interrupted** (pulled in without context — already served by the brief). Separately, a large share of an incident's busywork is the **status update**: someone has to tell stakeholders what's happening, on a rhythm, and it's the first thing dropped under pressure. Discussion (2026-11-12) extended the nudge idea: the assistant should *draft* that update and give T1 a short window to edit, send or cancel it — and some updates should go out on their own if nobody acts.
 
 **Decision.**
-1. **One cadence scheduler, per-tier behavior.** A `cadence_tick` job (ADR-025 queue; EventBridge Scheduler → SQS in the cloud, a management-command loop locally) wakes every minute and finds incidents with a nudge or digest due. Each cadence is its own flag: `cadence_t1_nudge`, `cadence_t2_digest`, `update_email_drafts`. T3 gets nothing recurring — the brief is T3's surface.
+1. **One cadence scheduler, per-tier behavior.** A `cadence_tick` job wakes every minute (*amended 2026-11-29, ADR-074:* it runs inside `operations_tick --loop`, locally and as the cloud `operations` service; the EventBridge Scheduler → SQS plan was never built) and finds incidents with a nudge or digest due. Each cadence is its own flag: `cadence_t1_nudge`, `cadence_t2_digest`, `update_email_drafts`. T3 gets nothing recurring — the brief is T3's surface.
 2. **T1 progress nudge (~5 min).** Posts an AI timeline event: what has changed since the last nudge, and the next runbook step. **Unanswered nudges escalate:** after **N consecutive nudges with no T1 activity** (default N=2, i.e. ~10 min) the incident escalates with actor `system:nudge`. Activity = an ACK, a note, an edit/send/cancel of an update draft, or any action. The escalation goes through the **same** path as a human's (`services` → `SendTaskSuccess(outcome=ESCALATE)`, commit Lambda as sole writer, ADR-001/007/010) — a second *reason* to escalate, not a second engine.
 3. **Drafted update email with a countdown.** On its own cadence, the assistant drafts a stakeholder update (what happened, current status, next update time) and posts it as a timeline card with a **countdown** (default **5 min**, **2 min in race mode**, configured per tier and mode alongside the SLAs). T1 can **edit**, **send now**, or **cancel**. When the countdown expires untouched:
    - if the recipient list is marked `auto_send`, the draft is sent as-is, labeled in the timeline as auto-sent;
@@ -1667,4 +1667,26 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 
   Everyone can see hooks and deliveries; secrets are never shown. Adding a hook was open to any signed-in user before, which this fixes.
 - **Not built:** hook actions other than the signed webhook (paging, email and running a check stay where they are).
+
+---
+
+## ADR-074 — The operations loop runs in the cloud as its own service
+**Status:** Accepted 2026-11-29 · *Resolves watch#81 (spec-gap). Amends ADR-051 §1. Builds on ADR-025 (queue), ADR-054/055 (assessment automation), ADR-060 (captures).*
+
+**Context.** Locally, `make operations` runs `operations_tick --loop`. One sweep claims queued assessment automation, diagnostic runs and status-page captures, enforces communication deadlines and auto-send, and runs the ADR-051 cadence (T1 nudges that escalate, the T2 digest). The cloud had no runner for it: the worker service runs `run_sqs_worker`, and ADR-051's "EventBridge Scheduler → SQS" was never built. The first cloud smoke run after ADR-072's static-files fix showed it: a policy-driven assessment stopped at `signal_received`.
+
+**Decision.**
+1. **A third ECS service per environment, `watch-<env>-operations`** (platform `modules/app/operations.tf`). Same image and containers as the app; the command is `operations_tick --loop`, exactly as local. Gated by `enable_operations` (default on).
+2. **A singleton.** One task, and rolling deploys stop the old task before starting the new one (minimum 0%, maximum 100%), so two sweeps never claim the same row.
+3. **The app's task role**, not the worker's: the tick calls what the app calls (Step Functions for a nudge escalation, email, the AI provider, SQS send). The pipeline already holds PassRole for it.
+4. **Deployed by the pipeline** beside the worker (`Deploy<Env>Operations`, run order 2, behind the migration hook), from the worker's imagedefinitions file: same container name, same image.
+5. **`live-verify` checks it** the way it checks the worker: alive on a real image for at least 60 seconds, since a crash loop reports a healthy count between restarts.
+6. **Saved checks in the cloud.** There's no Prometheus in a product environment (Watchtower is platform-only). `seed_demo` seeds "Watch · public status page reachable", an HTTP check of the environment's own status page, when that URL is HTTPS. Fixture rules stay local examples, so the e2e suite uses an HTTP check of `STATUS_URL` in the cloud where it uses a fixture locally.
+7. **Staging runs the local flag set** (platform `staging/config`), including the cadences and `update_email_autosend`, so the smoke suite exercises the same paths. Delivery there is the local outbox. Prod keeps the defaults (off) until each flag is chosen.
+
+**Consequences.**
+- *Gain:* cloud and local run the same loop, so what passes `make e2e` exercises the same code in staging.
+- *Cost:* one more Fargate task per environment (about $9 a month each).
+- *Cost:* a singleton has a gap of a minute or so during a deploy; queued work waits and runs on the next sweep, so nothing is lost.
+- **Not yet done:** status-page captures need Chromium in the image (ADR-060); the cloud image doesn't carry a browser yet, so captures fail there.
 

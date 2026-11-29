@@ -15,6 +15,7 @@ from django.contrib.auth.models import Group, User
 from django.core.management.base import BaseCommand
 
 from incidents.intake import open_incident
+from incidents.models import DiagnosticRule
 
 # Two users per tier so scheduling has someone to rotate between (ADR-012).
 TIER_USERS = {
@@ -22,6 +23,23 @@ TIER_USERS = {
     "t2a": "T2", "t2b": "T2",
     "t3a": "T3", "t3b": "T3",
 }
+
+
+# A saved check every cloud environment can run against itself (ADR-074): its own public status page,
+# over HTTPS, from the operations service. Locally the status page is plain-HTTP localhost, which HTTP
+# checks refuse, so the local loop uses seed_operations' Watchtower Prometheus check instead.
+STATUS_PAGE_CHECK = "Watch · public status page reachable"
+
+
+def seed_status_page_check():
+    url = settings.WATCH_STATUS_PAGE_URL
+    if not url.startswith("https://"):
+        return None
+    rule, _ = DiagnosticRule.objects.update_or_create(
+        name=STATUS_PAGE_CHECK,
+        defaults={"provider": "http", "query": url, "minimum_samples": 3, "comparator": "above", "threshold": 0},
+    )
+    return rule
 
 
 class Command(BaseCommand):
@@ -48,6 +66,9 @@ class Command(BaseCommand):
         admin.set_password(settings.SEED_ADMIN_PASSWORD)
         admin.save()
         self.stdout.write("  superuser admin (password from SEED_ADMIN_PASSWORD)")
+
+        if seed_status_page_check():
+            self.stdout.write(f"  saved check: {STATUS_PAGE_CHECK}")
 
         if not opts["no_incident"]:
             incident, _ = open_incident(

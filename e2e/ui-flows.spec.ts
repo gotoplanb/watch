@@ -190,7 +190,9 @@ test("case page: follows a change made elsewhere (a teammate, wt or MCP) without
 
   // Someone else acknowledges through the API (the same path wt and the MCP tools take).
   const csrf = (await page.context().cookies()).find((c) => c.name === "csrftoken")?.value ?? "";
-  const acked = await page.request.post(`${BASE}/api/cases/${id}/ack/`, { headers: { "X-CSRFToken": csrf }, data: {} });
+  // Over HTTPS (staging) Django's CSRF check also wants a Referer from this origin, which a browser sends
+  // and a bare API request doesn't; plain-HTTP local skips that check.
+  const acked = await page.request.post(`${BASE}/api/cases/${id}/ack/`, { headers: { "X-CSRFToken": csrf, Referer: `${BASE}/ui/` }, data: {} });
   expect(acked.ok(), "ack via the API").toBeTruthy();
 
   // The open page notices the new history and shows it; the test never reloads.

@@ -22,7 +22,8 @@ make e2e E2E_INSTALL=1    # also (re)install browsers via npx — opt-in (see ma
 ```
 `operations.spec.ts` (ADR-054/055) also needs the assessment worker running and the example
 checks seeded. Without them its policy test waits forever for automation, and the investigation
-test can't find the "Watchtower · Prometheus scrape availability" rule:
+test can't find the "Watchtower · Prometheus scrape availability" rule (in the cloud it uses an HTTP check of
+`STATUS_URL` instead, ADR-074):
 ```
 make migrate-dev && make seed-operations   # once per DB
 make operations                            # keep running (tmux window `watch:operations`)

@@ -5,6 +5,8 @@ const BASE = process.env.BASE_URL || "http://localhost:8010";
 const PASSWORD = process.env.SMOKE_PASSWORD || "watch";
 const SECRET = process.env.INTAKE_WEBHOOK_SECRET || "dev-webhook-secret";
 const SHOTS = process.env.OPERATIONS_SCREENSHOT_DIR || "/tmp/watch-operations-screenshots";
+const STATUS = process.env.STATUS_URL || "";
+const SAVED_CHECKS = ["Watchtower · Prometheus scrape availability", "Watch · public status page reachable"];
 
 async function login(page: Page, user = "t2a") {
   await page.goto(`${BASE}/api-auth/login/?next=/ui/assessments/`);
@@ -49,7 +51,12 @@ test("policy-driven healthy assessment auto-delivers locally and closes without 
   const stamp = Date.now();
   const customer = `Example Browser Customer ${stamp}`;
   const ruleName = `Example normal volume ${stamp}`;
-  await configure(page, "rule", { name: ruleName, provider: "fixture", query: "Customer ${customer} checkout volume", minimum_samples: "100", comparator: "deviation", threshold: "20", lookback_minutes: "15", fixture_result: JSON.stringify({ value: 96.0, baseline: 100, samples: 1200 }) });
+  // The app runs fixture rules only as local examples; in the cloud a healthy rule is a real HTTP check of
+  // the environment's own status page (ADR-074), which closes "within configured bounds" the same way.
+  const healthy = STATUS.startsWith("https://")
+    ? { provider: "http", query: STATUS, minimum_samples: "3", comparator: "above", threshold: "0" }
+    : { provider: "fixture", query: "Customer ${customer} checkout volume", minimum_samples: "100", comparator: "deviation", threshold: "20", lookback_minutes: "15", fixture_result: JSON.stringify({ value: 96.0, baseline: 100, samples: 1200 }) };
+  await configure(page, "rule", { name: ruleName, ...healthy });
   await page.goto(`${BASE}/ui/automation/?kind=policy`);
   await page.locator("#config-name").fill(`Example policy ${stamp}`);
   await page.locator("#config-customer").fill(customer);
@@ -105,12 +112,25 @@ test("investigation supports real telemetry, reviewed communications, SME handof
   await page.getByRole("button", { name: "Escalate to T2…", exact: true }).click();
   await page.getByLabel(/why are you escalating/i).fill("Tier 2 investigation needed.");
   await page.getByRole("button", { name: "Confirm escalation", exact: true }).click();
-  await expect(page.getByTestId("case-tier")).toHaveText("T2");
+  // In the cloud the escalation commits asynchronously (Step Functions → the commit Lambda, ADR-001),
+  // and a cold VPC Lambda after an idle spell has taken more than the default 15 s.
+  await expect(page.getByTestId("case-tier")).toHaveText("T2", { timeout: 45_000 });
 
+  // A real executed check, from whichever source the environment has (ADR-074): the local Watchtower's
+  // Prometheus (`make seed-operations`), or a cloud environment's HTTP check of its own status page,
+  // seeded by seed_demo, or made here when this run beat the seed to a fresh deploy.
   await page.goto(url + "?compose=query");
-  await page.locator("#query-rule").selectOption({ label: "Watchtower · Prometheus scrape availability" });
+  const options = await page.locator("#query-rule option").allTextContents();
+  let check = SAVED_CHECKS.find(name => options.includes(name));
+  if (!check && STATUS.startsWith("https://")) {
+    check = `Status page reachable ${stamp}`;
+    await configure(page, "rule", { name: check, provider: "http", query: STATUS, minimum_samples: "3", comparator: "above", threshold: "0" });
+    await page.goto(url + "?compose=query");
+  }
+  expect(check, `one of ${SAVED_CHECKS.join(" / ")} is seeded`).toBeTruthy();
+  await page.locator("#query-rule").selectOption({ label: check! });
   await page.getByRole("button", { name: "Run saved check", exact: true }).click();
-  await expect(page.getByText("Completed check: Watchtower · Prometheus scrape availability", { exact: true })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(`Completed check: ${check}`, { exact: true })).toBeVisible({ timeout: 20000 });
   await page.goto(url + "?compose=attachment");
   await page.locator("#attachment-description").fill("Regional observation attached");
   await page.locator("#attachment-file").setInputFiles({ name: "regional-observation.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic regional evidence; connection pool saturated.") });
