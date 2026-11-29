@@ -11,6 +11,7 @@ mcp>=1.2,<2                    # FastMCP server — the AI-assistant tool surfac
 uvicorn>=0.30                  # serves the MCP ASGI app (manage.py mcp — ADR-038)
 reportlab>=4.2,<5             # RCA PDF export, internal and external (watch#79)
 gunicorn>=21.2                 # served behind ALB on Fargate (§4.3)
+whitenoise>=6.12,<7            # serves /static/ from the app container: the theme, htmx, Alpine (ADR-072)
 # Status-page screenshots as evidence (ADR-060), headless Chromium in the operations worker. Pinned to
 # the e2e suite's minor (1.61) so both share one browser build; see e2e/README.md on seeding it.
 playwright>=1.61,<1.62

@@ -74,6 +74,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",  # /static/ in the cloud image; runserver serves it locally (ADR-072)
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -343,6 +344,12 @@ NUDGE_AI_PROVIDER = _env("NUDGE_AI_PROVIDER", "stub")  # stub | bedrock | conduc
 WATCH_PROMETHEUS_URL = _env("WATCH_PROMETHEUS_URL", "http://localhost:9090")
 WATCH_DIAGNOSTIC_TIMEOUT = int(_env("WATCH_DIAGNOSTIC_TIMEOUT", "10"))
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# ADR-072: the image runs collectstatic at build time and WhiteNoise serves the result, compressed, from the
+# app container. No manifest (hashed names): templates and tests then work without a collectstatic step.
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGGING = {

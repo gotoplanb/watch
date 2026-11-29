@@ -1617,6 +1617,10 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
    - **Unchanged:** the deploy (`~/platform` `deploy-frontend.sh` copies the directory and pins `window.WATCH_API`), and its behavior (SSE with a polling fallback, the three-state honest banner, the anonymous report/check form).
    - **Tests:** they assert `#banner[data-state]`, not colors.
 9. **Light and dark.** The system preference is the default, and the header's ◐ switch saves the viewer's choice in the browser.
+10. **The app serves its own static files** (amended 2026-11-29). The theme, htmx and Alpine are files under `/static/`, not a CDN, so something in the cloud has to serve them.
+    - **WhiteNoise** runs straight after the security middleware, and the image runs `collectstatic` at build time. The ALB and gunicorn need nothing extra.
+    - **No hashed names.** Storage is `CompressedStaticFilesStorage` (gzip copies, no manifest), so tests and the local loop need no `collectstatic` step.
+    - **Why:** `runserver` serves static files under `DEBUG`, so every local gate passed while staging served none. The first cloud run after this ADR loaded every page with no theme and no JavaScript. `test_static_serving.py` now runs the app with `DEBUG` off, the way gunicorn does.
 
 **Consequences.**
 - Every page uses the same vocabulary. A new page uses `{{ ui.* }}` and the tokens, never a palette color (`slate-400`, `emerald-300`…).

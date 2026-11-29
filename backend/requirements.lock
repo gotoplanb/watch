@@ -1,53 +1,53 @@
 annotated-types==0.7.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   pydantic
 anyio==4.14.1
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   httpx
     #   mcp
     #   sse-starlette
     #   starlette
 asgiref==3.11.1
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   django
 attrs==26.1.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   jsonschema
     #   referencing
 boto3==1.43.36
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 botocore==1.43.36
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   boto3
     #   s3transfer
 certifi==2026.6.17
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   httpcore
     #   httpx
     #   requests
 cffi==2.1.0 ; platform_python_implementation != 'PyPy'
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   cryptography
 chardet==7.7.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   reportlab
 charset-normalizer==3.4.7
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   requests
 click==8.4.2
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
     # via
@@ -55,85 +55,85 @@ colorama==0.4.6 ; sys_platform == 'win32'
     #   pytest
 coverage==7.14.3
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   pytest-cov
 cryptography==49.0.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   pyjwt
 django==5.2.19
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
     #   django-redis
     #   djangorestframework
 django-redis==5.4.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 djangorestframework==3.18.3
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 googleapis-common-protos==1.75.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   opentelemetry-exporter-otlp-proto-http
 greenlet==3.5.6
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   playwright
 gunicorn==26.0.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 h11==0.16.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   httpcore
     #   uvicorn
 httpcore==1.0.9
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   httpx
 httpx==0.28.1
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   mcp
 httpx-sse==0.4.3
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   mcp
 idna==3.18
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   anyio
     #   httpx
     #   requests
 iniconfig==2.3.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   pytest
 jmespath==1.1.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   boto3
     #   botocore
 jsonschema==4.26.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   mcp
 jsonschema-specifications==2025.9.1
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   jsonschema
 mcp==1.28.1
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 opentelemetry-api==1.43.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   opentelemetry-exporter-otlp-proto-http
     #   opentelemetry-instrumentation
     #   opentelemetry-instrumentation-dbapi
@@ -145,15 +145,15 @@ opentelemetry-api==1.43.0
     #   opentelemetry-semantic-conventions
 opentelemetry-exporter-otlp-proto-common==1.43.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   opentelemetry-exporter-otlp-proto-http
 opentelemetry-exporter-otlp-proto-http==1.43.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 opentelemetry-instrumentation==0.64b0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   opentelemetry-instrumentation-dbapi
     #   opentelemetry-instrumentation-django
     #   opentelemetry-instrumentation-psycopg
@@ -161,37 +161,37 @@ opentelemetry-instrumentation==0.64b0
     #   opentelemetry-instrumentation-wsgi
 opentelemetry-instrumentation-dbapi==0.64b0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   opentelemetry-instrumentation-psycopg
 opentelemetry-instrumentation-django==0.64b0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 opentelemetry-instrumentation-psycopg==0.64b0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 opentelemetry-instrumentation-requests==0.64b0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 opentelemetry-instrumentation-wsgi==0.64b0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   opentelemetry-instrumentation-django
 opentelemetry-proto==1.43.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   opentelemetry-exporter-otlp-proto-common
     #   opentelemetry-exporter-otlp-proto-http
 opentelemetry-sdk==1.43.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
     #   opentelemetry-exporter-otlp-proto-http
 opentelemetry-semantic-conventions==0.64b0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   opentelemetry-instrumentation
     #   opentelemetry-instrumentation-dbapi
     #   opentelemetry-instrumentation-django
@@ -200,156 +200,156 @@ opentelemetry-semantic-conventions==0.64b0
     #   opentelemetry-sdk
 opentelemetry-util-http==0.64b0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   opentelemetry-instrumentation-django
     #   opentelemetry-instrumentation-requests
     #   opentelemetry-instrumentation-wsgi
 packaging==26.2
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   gunicorn
     #   opentelemetry-instrumentation
     #   pytest
     #   pytest-rerunfailures
 pillow==13.0.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   reportlab
 playwright==1.61.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 pluggy==1.6.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   pytest
     #   pytest-cov
 protobuf==7.35.1
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   googleapis-common-protos
     #   opentelemetry-proto
 psycopg==3.3.4
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 psycopg-binary==3.3.4 ; implementation_name != 'pypy'
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   psycopg
 pycparser==3.0 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   cffi
 pydantic==2.13.4
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   mcp
     #   pydantic-settings
 pydantic-core==2.46.4
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   pydantic
 pydantic-settings==2.14.2
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   mcp
 pyee==13.0.1
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   playwright
 pygments==2.20.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   pytest
 pyjwt==2.13.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   mcp
 pytest==9.1.1
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
     #   pytest-cov
     #   pytest-django
     #   pytest-rerunfailures
 pytest-cov==7.1.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 pytest-django==4.12.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 pytest-rerunfailures==16.4
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 python-dateutil==2.9.0.post0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   botocore
 python-dotenv==1.2.2
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   pydantic-settings
 python-multipart==0.0.32
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   mcp
 pywin32==312 ; sys_platform == 'win32'
     # via mcp
 pyyaml==6.0.3
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 redis==8.0.1
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   django-redis
 referencing==0.37.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   jsonschema
     #   jsonschema-specifications
 reportlab==4.2.5
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
 requests==2.34.2
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
     #   opentelemetry-exporter-otlp-proto-http
 rpds-py==2026.6.3
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   jsonschema
     #   referencing
 s3transfer==0.19.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   boto3
 six==1.17.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   python-dateutil
 sqlparse==0.5.5
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   django
 sse-starlette==3.4.5
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   mcp
 starlette==1.3.1
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   mcp
     #   sse-starlette
 typing-extensions==4.15.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   anyio
     #   mcp
     #   opentelemetry-api
@@ -365,7 +365,7 @@ typing-extensions==4.15.0
     #   typing-inspection
 typing-inspection==0.4.2
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   mcp
     #   pydantic
     #   pydantic-settings
@@ -375,16 +375,20 @@ tzdata==2026.6 ; sys_platform == 'win32'
     #   psycopg
 urllib3==2.7.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   botocore
     #   requests
 uvicorn==0.51.0
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   -r requirements.txt
     #   mcp
+whitenoise==6.12.0
+    # via
+    #   -c ../.bin/installed.txt
+    #   -r requirements.txt
 wrapt==2.2.2
     # via
-    #   -c /private/tmp/claude-501/-Users-dave-watch/caab1c02-3201-44d6-bac3-772932aa2757/scratchpad/installed.txt
+    #   -c ../.bin/installed.txt
     #   opentelemetry-instrumentation
     #   opentelemetry-instrumentation-dbapi

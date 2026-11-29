@@ -35,6 +35,11 @@ WORKDIR /app
 COPY --from=builder --chown=watch:watch /app/.venv /app/.venv
 COPY --chown=watch:watch . .
 
+# /static/ ships in the image: WhiteNoise serves it from the container (ADR-072). Settings need no env to
+# import, so this runs at build time with nothing secret.
+RUN DJANGO_SECRET_KEY=collectstatic-only python manage.py collectstatic --noinput \
+ && chown -R watch:watch /app/staticfiles
+
 USER watch
 
 EXPOSE 8000
