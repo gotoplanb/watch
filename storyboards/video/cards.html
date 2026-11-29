@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Watch 1.0 video cards</title>
+<!-- Zero Mission interim dark kit (~/zeromission static/css/theme.css, docs/design.md): ink and coal
+     grounds, paper text, ONE pink accent used sparingly, Inter throughout. Texture only behind titles.
+     Rendered at 1920x1080 by build.sh, one card per #hash. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root { --ink:#0B0B0D; --coal:#111216; --paper:#F2EEE7; --muted:#B7B1AA; --pink:#FF3CAC; --logo:#FF0F96; --line:#2A2B31; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1920px; height: 1080px; background: var(--ink); color: var(--paper); font-family: Inter, system-ui, sans-serif; overflow: hidden; }
+  .card { display: none; position: absolute; inset: 0; }
+  .card.on { display: block; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; letter-spacing: .18em; text-transform: uppercase; }
+  .mark { width: 64px; height: 68px; fill: var(--logo); }
+  .brand { position: absolute; left: 120px; bottom: 80px; display: flex; align-items: center; gap: 22px; color: var(--muted); font-size: 26px; font-weight: 500; }
+
+  /* Title band: the only place texture appears. */
+  .band { position: absolute; left: 0; right: 0; top: 0; height: 600px; background-size: cover; background-position: center; }
+  .band::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(11,11,13,.5) 0%, rgba(11,11,13,.78) 55%, var(--ink) 100%); }
+  .band.hero { background-image: url(brand/hero-texture-dark.webp); }
+  .band.ribbon { height: 300px; background-image: url(brand/section-ribbon-dark.webp); }
+  .band > * { position: relative; z-index: 1; }
+
+  .t-title { position: absolute; left: 120px; top: 230px; z-index: 2; }
+  .t-title .eyebrow { color: var(--pink); font-size: 26px; }
+  .t-title h1 { margin-top: 26px; font-size: 200px; font-weight: 800; letter-spacing: -.045em; line-height: .9; }
+  .t-sub { position: absolute; left: 120px; top: 680px; max-width: 1400px; font-size: 46px; line-height: 1.35; color: var(--paper); font-weight: 500; }
+  .t-sub em { font-style: normal; color: var(--muted); }
+
+  .s-head { position: absolute; left: 120px; top: 150px; z-index: 2; }
+  .s-head .eyebrow { color: var(--pink); font-size: 24px; }
+  .s-head h2 { margin-top: 18px; font-size: 96px; font-weight: 750; letter-spacing: -.035em; line-height: 1; }
+  .s-body { position: absolute; left: 120px; right: 120px; top: 400px; bottom: 170px; }
+  .lede { font-size: 40px; line-height: 1.45; color: var(--muted); max-width: 1500px; }
+  .lede b { color: var(--paper); font-weight: 600; }
+
+  /* Illustrations: calm panels on the coal ground, hairline borders, one pink element each. */
+  .panels { display: grid; gap: 28px; height: 100%; }
+  .panel { background: var(--coal); border: 1px solid var(--line); border-radius: 18px; padding: 34px 36px; }
+  .panel .k { font-size: 20px; color: var(--muted); }
+  .panel h3 { margin-top: 14px; font-size: 40px; font-weight: 700; letter-spacing: -.02em; }
+  .panel p { margin-top: 14px; font-size: 27px; line-height: 1.45; color: var(--muted); }
+  .panel.accent { border-color: var(--pink); }
+  .panel.accent .k { color: var(--pink); }
+
+  .flow { display: flex; align-items: stretch; gap: 0; height: 100%; }
+  .flow .panel { flex: 1; }
+  .arrow { width: 70px; display: grid; place-items: center; color: var(--muted); font-size: 44px; }
+  .split { display: grid; grid-template-columns: 1fr 1.6fr; gap: 28px; height: 100%; }
+  .chips { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 10px 20px; font-size: 26px; color: var(--paper); }
+  .accent .chip { border-color: rgba(255,60,172,.5); }
+
+  .dead { position: absolute; left: 0; right: 0; bottom: -96px; display: flex; justify-content: center; color: var(--muted); font-size: 26px; }
+  .dead span { border-top: 2px dashed var(--muted); padding-top: 14px; width: 74%; text-align: center; }
+
+  .c-next { position: absolute; left: 120px; top: 600px; max-width: 1500px; font-size: 46px; line-height: 1.4; color: var(--muted); }
+  .close h1 { font-size: 150px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs><symbol id="zm" viewBox="0 0 950.2 1000">MARK_PATHS</symbol></defs></svg>
+
+<!-- 1 · Title -->
+<section class="card" id="title">
+  <div class="band hero"></div>
+  <div class="t-title"><div class="eyebrow mono">Zero Mission · release</div><h1>Watch 1.0</h1></div>
+  <p class="t-sub">Sumo tells you something's wrong. Watch makes sure the right person owns it, on time, <em>and that you learn from it.</em></p>
+  <div class="brand"><svg class="mark"><use href="#zm"/></svg>Zero Mission</div>
+</section>
+
+<!-- 2 · Why: the auto shop -->
+<section class="card" id="why">
+  <div class="band ribbon"></div>
+  <div class="s-head"><div class="eyebrow mono">Why Watch exists</div><h2>We run an auto shop.</h2></div>
+  <div class="s-body">
+    <div class="panels" style="grid-template-columns:repeat(4,1fr)">
+      <div class="panel"><div class="k mono">Tier 1 · NOC</div><h3>The overnight mechanic</h3><p>Is this car safe to drive, or does it pull over now?</p></div>
+      <div class="panel accent"><div class="k mono">Tier 2 · SRE</div><h3>The diagnostic technician</h3><p>Owns the job end to end: the bridge, the customer, the RCA.</p></div>
+      <div class="panel"><div class="k mono">Tier 3 · Ops</div><h3>The shop foreman</h3><p>Called when it's beyond the tech, not because someone is nervous.</p></div>
+      <div class="panel"><div class="k mono">Specialists</div><h3>On the wall</h3><p>Database, network, infrastructure. Called deliberately, never paged by a monitor.</p></div>
+    </div>
+  </div>
+  <div class="brand"><svg class="mark"><use href="#zm"/></svg>Highway mode by default · race mode when it counts</div>
+</section>
+
+<!-- 3 · Where Sumo stops and Watch starts -->
+<section class="card" id="sumo">
+  <div class="band ribbon"></div>
+  <div class="s-head"><div class="eyebrow mono">Watch and Sumo Logic</div><h2>Sumo sees. Watch carries it.</h2></div>
+  <div class="s-body">
+    <div class="split">
+      <div class="panel"><div class="k mono">Sumo Logic</div><h3>Seeing</h3>
+        <div class="chips"><span class="chip">Logs</span><span class="chip">Metrics</span><span class="chip">Monitors</span><span class="chip">Queries</span><span class="chip">Traces</span></div>
+        <p>Knows something changed, and can prove it.</p></div>
+      <div class="panel accent"><div class="k mono">Watch</div><h3>What happens next is human</h3>
+        <div class="chips"><span class="chip">Is it real?</span><span class="chip">Who owns it?</span><span class="chip">Escalated for the right reason?</span><span class="chip">Customer told in time?</span><span class="chip">What did we learn?</span></div>
+        <p>One case, one number, one history, from the first signal to the last lesson.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 · The pattern (ADR-073) -->
+<section class="card" id="pattern">
+  <div class="band ribbon"></div>
+  <div class="s-head"><div class="eyebrow mono">The Sumo pattern</div><h2>Monitor → playbook → Watch → IRM</h2></div>
+  <div class="s-body" style="bottom:260px">
+    <div class="flow" style="position:relative">
+      <div class="panel"><div class="k mono">Sumo</div><h3>Monitor fires</h3><p>An automation playbook runs.</p></div>
+      <div class="arrow">→</div>
+      <div class="panel"><div class="k mono">Playbook</div><h3>Calls Watch</h3><p>Its first step. Nothing else to maintain there.</p></div>
+      <div class="arrow">→</div>
+      <div class="panel accent"><div class="k mono">Watch</div><h3>Answers in under a second</h3><p>With the case it opened, then assesses inside.</p></div>
+      <div class="arrow">→</div>
+      <div class="panel"><div class="k mono">Grafana IRM</div><h3>Pages the tier</h3><p>One grouping key, so nobody is paged twice.</p></div>
+      <div class="dead"><span>If Watch doesn't answer, the playbook pages IRM itself: a dead man's switch.</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- Section cards before each clip -->
+<section class="card" id="c-assessment"><div class="band ribbon"></div>
+  <div class="s-head"><div class="eyebrow mono">01 · Assessment first</div><h2>Is the car safe to drive?</h2></div>
+  <p class="c-next">A Sumo signal opens an assessment. Tier two records a conclusion with its evidence, then promotes it to an incident: same case, same history.</p></section>
+<section class="card" id="c-incident"><div class="band ribbon"></div>
+  <div class="s-head"><div class="eyebrow mono">02 · The incident</div><h2>One case, first signal to last lesson</h2></div>
+  <p class="c-next">Acknowledge (the clock keeps running), escalate with a reason, and the handoff brief that tells the next tier why it's theirs.</p></section>
+<section class="card" id="c-folded"><div class="band ribbon"></div>
+  <div class="s-head"><div class="eyebrow mono">03 · Folded</div><h2>Built for the phone in your hand</h2></div>
+  <p class="c-next">The same case on a folded phone: the clock first, then why you, then two thumbs.</p></section>
+<section class="card" id="c-race"><div class="band ribbon"></div>
+  <div class="s-head"><div class="eyebrow mono">04 · Race mode</div><h2>Healthy must be proven</h2></div>
+  <p class="c-next">Tier two starts race mode with a reason. The band follows every page, deadlines tighten, and the all-clear switches back.</p></section>
+<section class="card" id="c-rca"><div class="band ribbon"></div>
+  <div class="s-head"><div class="eyebrow mono">05 · The review</div><h2>Closing the loop on your own work</h2></div>
+  <p class="c-next">Tier two drafts the RCA with AI help, section by section. Tier three approves what's ready and finalizes, which closes the case.</p></section>
+<section class="card" id="c-status"><div class="band ribbon"></div>
+  <div class="s-head"><div class="eyebrow mono">06 · The status page</div><h2>A status page that stays up</h2></div>
+  <p class="c-next">Plain and self-contained. Anyone can report a problem without signing in, and it opens a case in Watch.</p></section>
+
+<!-- Closing -->
+<section class="card close" id="close">
+  <div class="band hero"></div>
+  <div class="t-title"><div class="eyebrow mono">Watch 1.0</div><h1>Learn from every job.</h1></div>
+  <p class="t-sub">Highway mode by default, race mode when it counts, <em>and a shop that learns from every job.</em></p>
+  <div class="brand"><svg class="mark"><use href="#zm"/></svg>Zero Mission</div>
+</section>
+
+<!-- Call to action -->
+<section class="card" id="cta">
+  <div class="band ribbon"></div>
+  <div class="s-head"><div class="eyebrow mono">Get Watch</div><h2>Run it yourself, or with us.</h2></div>
+  <div class="s-body">
+    <div class="panels" style="grid-template-columns:1fr 1fr;height:auto">
+      <div class="panel"><div class="k mono">Open source · MIT No Attribution</div><h3>github.com/gotoplanb/watch</h3>
+        <p>Inspect the code, run it locally with <code style="font-family:'IBM Plex Mono',monospace;color:var(--paper)">make dev</code>, or stand it up in your own AWS account.</p></div>
+      <div class="panel accent"><div class="k mono">Zero Mission</div><h3>zeromissionllc.com</h3>
+        <p>A Sumo Logic value-added reseller. We'll set up Watch, or work with your other tools to get the most out of Sumo Logic.</p></div>
+    </div>
+  </div>
+  <div class="brand"><svg class="mark"><use href="#zm"/></svg>Zero Mission</div>
+</section>
+
+<script>
+  const id = (location.hash || "#title").slice(1);
+  document.getElementById(id)?.classList.add("on");
+</script>
+</body>
+</html>

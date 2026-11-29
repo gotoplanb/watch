@@ -15,7 +15,7 @@ scenes:
 - name: Start race mode, saying why
   do:
   - type:
-      into: "input[name=reason]"
+      into: "form:has(input[name=op][value=switch]) input[name=reason]"
       text: "Release 2026.48: checkout pricing"
       delay_ms: 25
   - click: 'button:has-text("Start race mode")'
@@ -30,7 +30,7 @@ scenes:
   do:
   - open: "http://localhost:8010/ui/mode/"
   - type:
-      into: "input[name=reason]"
+      into: "form:has(input[name=op][value=switch]) input[name=reason]"
       text: "Release verified; healthy for 30 minutes"
       delay_ms: 20
   - click: 'button:has-text("Switch to highway")'

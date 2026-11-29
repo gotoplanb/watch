@@ -15,6 +15,14 @@ wt --as t2a resolve "$rca" --reason "rolled back release 2026.48" >/dev/null
 wt --as t2a rca "$rca" draft >/dev/null
 wt --as t2a rca "$rca" apply >/dev/null
 wt --as t2a rca "$rca" send >/dev/null
+# assessment-first: a Sumo signal opens an assessment; the regional evidence is already on it.
+asm=$(wt --json signal "Demo: checkout errors in one region" --source sumo \
+  --signal "Checkout 5xx at 3.7% in one region; baseline 0.2%" --customer "Example Retail" \
+  --service Checkout --event-id "demo-assess-$stamp" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["cases"][0]["number"])')
+wt --as t2a do "$asm" evidence summary="Regional errors confirmed" source=sumo \
+  result="3.7% of checkout requests failing in one region over 15 minutes (640 requests); other regions healthy." \
+  query="_sourceCategory=checkout status>=500 | count by region" >/dev/null
 cd backend
 DJANGO_SECRET_KEY=dev POSTGRES_HOST=localhost POSTGRES_PORT=5433 VALKEY_URL=redis://localhost:6380/0 \
   .venv/bin/python manage.py shell -c "from incidents.demo_sessions import write; write(['t2a', 't3a'], '../.bin')"

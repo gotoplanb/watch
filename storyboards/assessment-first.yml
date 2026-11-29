@@ -1,0 +1,48 @@
+# as: t2a
+# Demo (ADR-054/055): assessment first. A Sumo signal opened an assessment, with the regional
+# evidence already gathered; T2 records a conclusion and promotes it to an incident, keeping the
+# evidence. Stage it with storyboards/prepare.sh (the "Demo: checkout errors" signal).
+output: assessment-first.webm
+url: http://localhost:8010/ui/assessments/?q=Demo:+checkout+errors
+viewport:
+  width: 1280
+  height: 800
+cursor: true
+wait_for: 'a:has-text("Demo: checkout errors") >> visible=true >> nth=0'
+scenes:
+- name: The assessments list
+  do:
+  - pause: 1.5
+  - click: 'a:has-text("Demo: checkout errors") >> visible=true >> nth=0'
+  - wait_for: 'text=Regional errors confirmed'
+  - pause: 3
+- name: Record a conclusion, with its evidence
+  do:
+  - click: 'text=Record conclusion'
+  - wait_for: '#conclusion-verdict'
+  # shot-scraper has no select action: set the two dropdowns the way a change event would.
+  - javascript: |
+      for (const [id, v] of [["conclusion-verdict", "degraded"], ["conclusion-confidence", "high"]]) {
+        const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+  - pause: 0.8
+  - type:
+      into: '#conclusion-reason'
+      text: "Checkout failures in one region, 18x baseline, confirmed in Sumo."
+      delay_ms: 20
+  - pause: 0.8
+  - click: 'button:has-text("Save conclusion")'
+  - wait_for: 'text=Promote to incident'
+  - pause: 2
+- name: Promote to an incident
+  do:
+  - click: 'text=Promote to incident'
+  - wait_for: '#promote-reason'
+  - type:
+      into: '#promote-reason'
+      text: "Customer-visible checkout errors; T1 owns it from here."
+      delay_ms: 20
+  - pause: 0.8
+  - click: 'button:has-text("Create incident")'
+  - wait_for: 'button:has-text("Acknowledge incident")'
+  - pause: 3.5
