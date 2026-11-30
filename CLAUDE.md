@@ -31,7 +31,11 @@ This is the current normal, not an exception:
   otherwise stands up; only `staging/frontend`/`prod/frontend` fail. Needs AWS Support / time.
 
 ## How decisions get made and recorded
-1. Surface gaps/questions as **GitHub issues** under the `spec-gap` label (`gh issue create`).
+1. Open every new piece of work as a row in **Zero Mission's backlog sheet** (Google Drive → Product
+   Backlog; read its AGENTS doc first) with its brief there. A **GitHub issue** under the `spec-gap`
+   label is optional, for the engineering ask only, and names the backlog ID. Documentation (research,
+   spike write-ups, findings, pricing, competitive analysis) goes in Drive, never in an issue body or
+   comment (Dave, 2026-11-30).
 2. Discuss and resolve them with the user — one coupled cluster at a time. The user
    reliably picks the option marked **(Recommended)**, so lead with a clear recommendation.
 3. Fold the resolution into an **ADR** in `watch-adrs.md` (one ADR per coupled decision;
