@@ -141,6 +141,15 @@ def test_intake_uses_webhook_secret_not_a_user(server, monkeypatch, capsys):
     assert "(existing, deduped)" in capsys.readouterr().out
 
 
+def test_webhook_secret_from_cli_keys_beats_the_local_default(server, monkeypatch):
+    monkeypatch.delenv("WT_WEBHOOK_SECRET", raising=False)
+    config.keys_path().parent.mkdir(parents=True, exist_ok=True)
+    config.keys_path().write_text(json.dumps({"webhook_secrets": {"http://localhost:8010": "stored"}}))
+    assert config.webhook_secret("http://localhost:8010") == "stored"
+    monkeypatch.setenv("WT_WEBHOOK_SECRET", "env-wins")
+    assert config.webhook_secret("http://localhost:8010") == "env-wins"
+
+
 def test_webhook_secret_needed_off_local(server):
     with pytest.raises(SystemExit, match="WT_WEBHOOK_SECRET"):
         cli.main(["intake", "x"])

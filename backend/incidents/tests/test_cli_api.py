@@ -140,6 +140,19 @@ def test_cli_keys_writes_private_file_and_keeps_other_servers(tmp_path):
 
 
 @pytest.mark.django_db
+def test_cli_keys_hands_wt_the_intake_secret_only_when_set(tmp_path, settings):
+    path = tmp_path / "keys.json"
+    _user("t1a", "T1")
+    settings.INTAKE_WEBHOOK_SECRET = "from-dotenv"
+    call_command("cli_keys", write=str(path), server="http://localhost:8010")
+    assert json.loads(path.read_text())["webhook_secrets"] == {"http://localhost:8010": "from-dotenv"}
+    settings.INTAKE_WEBHOOK_SECRET = ""
+    other = tmp_path / "other.json"
+    call_command("cli_keys", write=str(other), server="http://localhost:8010")
+    assert "webhook_secrets" not in json.loads(other.read_text())
+
+
+@pytest.mark.django_db
 def test_cli_keys_refuses_without_secret(tmp_path, settings):
     _user("t1a")
     settings.API_KEY_SECRET = ""

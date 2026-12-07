@@ -1,14 +1,15 @@
 """Where wt keeps what it knows: servers by name, and each server's per-user keys.
 
-Keys live in ~/.config/wt/keys.json (mode 600) as {"servers": {url: {username: key}}}.
-`make cli-keys` writes the local server's; `wt key set` adds one for any other server.
+Keys live in ~/.config/wt/keys.json (mode 600) as {"servers": {url: {username: key}}}, with each
+server's intake secret under "webhook_secrets": {url: secret}. `make cli-keys` writes the local
+server's; `wt key set` adds one for any other server.
 """
 import json
 import os
 from pathlib import Path
 
 SERVERS = {"local": "http://localhost:8010"}
-# The `make dev` intake secret (Makefile HOSTENV). Only ever used against the local server.
+# The `make dev` default intake secret when .env sets none (Makefile HOSTENV). Local server only.
 LOCAL_WEBHOOK_SECRET = "dev-webhook-secret"
 
 
@@ -67,6 +68,9 @@ def webhook_secret(server: str) -> str:
     secret = os.environ.get("WT_WEBHOOK_SECRET")
     if secret:
         return secret
+    stored = load().get("webhook_secrets", {}).get(server)
+    if stored:
+        return stored
     if server == SERVERS["local"]:
         return LOCAL_WEBHOOK_SECRET
     raise SystemExit("wt: set WT_WEBHOOK_SECRET for a non-local server")

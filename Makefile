@@ -27,6 +27,11 @@ NTFY_TOPIC_SECRET := $(shell test -f .env && sed -n 's/^NTFY_TOPIC_SECRET=//p' .
 # Seeded tier-user password from .env (ADR-008) — the e2e smoke logs in as a tier user, so it must
 # match whatever seed_demo applied. Empty here → the e2e recipe falls back to the dev default 'watch'.
 SEED_USER_PASSWORD := $(shell test -f .env && sed -n 's/^SEED_USER_PASSWORD=//p' .env | tr -d '"' | head -1)
+# Webhook secrets from .env, if set. A tunnel exposes the dev server, so .env's values win over the
+# guessable defaults; the checks secret falls back to the intake secret (as the e2e smoke does),
+# `make cli-keys` hands the intake secret to wt, and the e2e smoke uses it too.
+INTAKE_WEBHOOK_SECRET := $(shell test -f .env && sed -n 's/^INTAKE_WEBHOOK_SECRET=//p' .env | tr -d '"' | head -1)
+CHECKS_WEBHOOK_SECRET := $(shell test -f .env && sed -n 's/^CHECKS_WEBHOOK_SECRET=//p' .env | tr -d '"' | head -1)
 
 HOSTENV := DJANGO_SECRET_KEY=dev DJANGO_DEBUG=1 \
   $(if $(NTFY_TOPIC_SECRET),NTFY_TOPIC_SECRET=$(NTFY_TOPIC_SECRET)) \
@@ -36,7 +41,8 @@ HOSTENV := DJANGO_SECRET_KEY=dev DJANGO_DEBUG=1 \
   VALKEY_URL=redis://localhost:6380/0 \
   APPCONFIG_AGENT_URL=http://localhost:2772 FLAGS_PROVIDER=appconfig \
   CONDUCT_BASE_URL=http://localhost:8000 \
-  INTAKE_WEBHOOK_SECRET=dev-webhook-secret CHECKS_WEBHOOK_SECRET=dev-webhook-secret \
+  INTAKE_WEBHOOK_SECRET=$(or $(INTAKE_WEBHOOK_SECRET),dev-webhook-secret) \
+  CHECKS_WEBHOOK_SECRET=$(or $(CHECKS_WEBHOOK_SECRET),$(INTAKE_WEBHOOK_SECRET),dev-webhook-secret) \
   WEBHOOK_ECHO_SECRET=dev-echo-secret SESSION_USER_HMAC_KEY=dev-hmac-key API_KEY_SECRET=dev-api-key-secret \
   OTEL_ENABLED=1 OTEL_SERVICE_NAME=watch-backend OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 
@@ -105,7 +111,7 @@ test: venv ## Run hermetic unit tests (no Docker)
 # E2E_BASE / E2E_STATUS / E2E_SECRET to run against staging (the pipeline Smoke stage does).
 E2E_BASE ?= http://localhost:8010
 E2E_STATUS ?= http://localhost:5173
-E2E_SECRET ?= dev-webhook-secret
+E2E_SECRET ?= $(or $(INTAKE_WEBHOOK_SECRET),dev-webhook-secret)
 # Login the smoke uses (must match the seeded DB). Password from .env's SEED_USER_PASSWORD, else 'watch'.
 E2E_USER ?= t1a
 E2E_PASSWORD ?= $(or $(SEED_USER_PASSWORD),watch)
