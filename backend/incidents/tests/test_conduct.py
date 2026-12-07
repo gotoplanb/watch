@@ -16,6 +16,8 @@ def _cfg(settings):
     settings.CONDUCT_API_KEY = "cdt_test"
     settings.CONDUCT_TASK_TYPE = "tier_2"
     settings.CONDUCT_TIMEOUT = 5
+    settings.CONDUCT_MODEL = ""
+    settings.CONDUCT_SENSITIVITY = ""
 
 
 def _resp(status_code=200, json_body=None, text=""):
@@ -83,3 +85,13 @@ def test_draft_empty_response_raises(settings):
     with mock.patch.object(conduct.requests, "post", return_value=_resp(json_body=body)):
         with pytest.raises(DraftError):
             conduct.draft(PROMPT, "src")
+
+
+def test_draft_asks_for_a_model_and_sensitivity_only_when_set(settings):
+    _cfg(settings)
+    settings.CONDUCT_MODEL, settings.CONDUCT_SENSITIVITY = "claude-haiku-5-5", "public"
+    body = {"status": "complete", "model_used": "claude-haiku-5-5", "response": "ok"}
+    with mock.patch.object(conduct.requests, "post", return_value=_resp(json_body=body)) as post:
+        conduct.draft(PROMPT, "# eval")
+    sent = post.call_args.kwargs["json"]
+    assert (sent["model"], sent["sensitivity"]) == ("claude-haiku-5-5", "public")

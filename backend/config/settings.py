@@ -231,6 +231,11 @@ CONDUCT_BASE_URL = _env("CONDUCT_BASE_URL", "http://localhost:8000")
 CONDUCT_API_KEY = _env("CONDUCT_API_KEY", "")
 CONDUCT_TASK_TYPE = _env("CONDUCT_TASK_TYPE", "tier_2")  # routing rule → model tier in Conduct
 CONDUCT_TIMEOUT = int(_env("CONDUCT_TIMEOUT", "60"))
+# Optional: ask Conduct for a specific model, and declare the data's sensitivity (Conduct sends only
+# `public` data to cloud models). Empty = Conduct's routing rule decides. The triage eval sets both
+# for its comparison runs (synthetic cases are public); see ADR-075.
+CONDUCT_MODEL = _env("CONDUCT_MODEL", "")
+CONDUCT_SENSITIVITY = _env("CONDUCT_SENSITIVITY", "")
 
 # --- Escalation paging (ADR-013): page the on-call via ntfy on a real tier entry ---
 # The `paging_enabled` control itself is a rollout mode read via the flags seam (ADR-014), not here.

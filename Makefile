@@ -303,8 +303,8 @@ operations: ## Process diagnostic jobs, communication deadlines and local escala
 seed-operations: ## Add fictional end-to-end operations scenarios and a live Watchtower check
 	$(subst seed_demo,seed_operations,$(SEED_CMD))
 
-eval-triage: ## Gate the triage AI fallback on its eval set vs the baseline (needs Conduct; UPDATE_BASELINE=1 records one) (ADR-075)
-	@$(subst .venv/bin/python,OTEL_ENABLED=0 .venv/bin/python,$(subst seed_demo,eval_triage$(if $(UPDATE_BASELINE), --update-baseline),$(SEED_CMD)))
+eval-triage: ## Gate the triage AI fallback on its eval set vs the baseline (needs Conduct; UPDATE_BASELINE=1 records one; MODEL=x compares a model) (ADR-075)
+	@$(subst .venv/bin/python,OTEL_ENABLED=0 .venv/bin/python,$(subst seed_demo,eval_triage$(if $(UPDATE_BASELINE), --update-baseline)$(if $(MODEL), --model $(MODEL)),$(SEED_CMD)))
 
 # The wt development CLI (ADR-056): cli/ is its own stdlib-only package.
 cli-keys: ## Write every local user's wm_ key to ~/.config/wt/keys.json (wt --as <user>)

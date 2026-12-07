@@ -22,6 +22,16 @@ from .rca_ai import DraftError, DraftResult
 logger = logging.getLogger(__name__)
 
 
+def _job(system_prompt: str, source_markdown: str) -> dict:
+    """The job body: the model and sensitivity go only when set (else Conduct's routing decides)."""
+    job = {"task_type": settings.CONDUCT_TASK_TYPE, "system_prompt": system_prompt, "prompt": source_markdown}
+    if settings.CONDUCT_MODEL:
+        job["model"] = settings.CONDUCT_MODEL
+    if settings.CONDUCT_SENSITIVITY:
+        job["sensitivity"] = settings.CONDUCT_SENSITIVITY
+    return job
+
+
 def draft(system_prompt: str, source_markdown: str) -> DraftResult:
     """Draft via Conduct. `model` in the result is Conduct's reported `model_used` (the model that
     actually ran). Raises DraftError on any transport/HTTP/status failure."""
@@ -33,11 +43,7 @@ def draft(system_prompt: str, source_markdown: str) -> DraftResult:
         resp = requests.post(
             url,
             headers={"Authorization": f"Bearer {settings.CONDUCT_API_KEY}"},
-            json={
-                "task_type": settings.CONDUCT_TASK_TYPE,
-                "system_prompt": system_prompt,
-                "prompt": source_markdown,
-            },
+            json=_job(system_prompt, source_markdown),
             timeout=settings.CONDUCT_TIMEOUT,
         )
     except requests.RequestException as exc:

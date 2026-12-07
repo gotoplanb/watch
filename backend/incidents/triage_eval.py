@@ -79,9 +79,10 @@ def score(case: dict, result) -> bool:
 def summarize(outcomes: list[dict]) -> dict:
     """Aggregate per-run outcomes ({case, ok, broke, got}) into the report the gate compares."""
     total = len(outcomes)
-    field_hits, field_totals, verdicts = Counter(), Counter(), {}
+    field_hits, field_totals, verdicts, confusion = Counter(), Counter(), {}, Counter()
     for o in outcomes:
         expect = o["case"]["expect"]
+        confusion[f"{expect['verdict']} -> {o['got']['verdict'] if o['got'] else 'broken'}"] += 1
         bucket = verdicts.setdefault(expect["verdict"], Counter())
         bucket["runs"] += 1
         bucket["matches"] += o["ok"]
@@ -97,6 +98,8 @@ def summarize(outcomes: list[dict]) -> dict:
         "per_field": {f: round(field_hits[f] / field_totals[f], 4) for f in FIELDS if field_totals[f]},
         "per_verdict": {v: round(c["matches"] / c["runs"], 4) for v, c in sorted(verdicts.items())},
         "misses": sorted({o["case"]["id"] for o in outcomes if not o["ok"]}),
+        # expected -> answered verdicts; "real -> false_positive" is the costly one: it auto-resolves
+        "verdict_confusion": dict(sorted(confusion.items())),
     }
 
 
@@ -123,6 +126,20 @@ def fingerprint() -> dict:
     return {"prompt_sha256": sha256(triage_ai.SYSTEM_PROMPT), "cases_sha256": sha256(cases_path().read_text())}
 
 
+def _one(case: dict, text: str, models: Counter) -> dict:
+    """One run of a case. ProviderUnavailable (no answer at all) propagates: the run stops rather
+    than scoring non-answers as contract breaks."""
+    try:
+        result = triage_ai.classify(text)
+    except triage_ai.ProviderUnavailable:
+        raise
+    except triage_ai.TriageError:
+        return {"case": case, "ok": False, "broke": True, "got": None}
+    models[result.model] += 1
+    got = {f: getattr(result, f) for f in FIELDS}
+    return {"case": case, "ok": score(case, result), "broke": False, "got": got}
+
+
 def run(runs: int = RUNS, cases: list[dict] | None = None, progress=None) -> dict:
     """Run every case `runs` times through the configured triage provider and summarize."""
     cases = cases or load_cases()
@@ -130,14 +147,7 @@ def run(runs: int = RUNS, cases: list[dict] | None = None, progress=None) -> dic
     for case in cases:
         text = evidence(case)
         for _ in range(runs):
-            try:
-                result = triage_ai.classify(text)
-            except triage_ai.TriageError:
-                outcomes.append({"case": case, "ok": False, "broke": True, "got": None})
-            else:
-                models[result.model] += 1
-                got = {f: getattr(result, f) for f in FIELDS}
-                outcomes.append({"case": case, "ok": score(case, result), "broke": False, "got": got})
+            outcomes.append(_one(case, text, models))
             if progress:
                 progress(outcomes[-1])
     report = summarize(outcomes)

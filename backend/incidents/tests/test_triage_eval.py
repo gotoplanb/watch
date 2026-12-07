@@ -77,6 +77,8 @@ def test_summarize_counts_matches_breaks_and_per_field():
     assert report["per_field"] == {"responsibility": 1.0, "fault_domain": 0.5, "verdict": 0.75}
     assert report["per_verdict"] == {"real": 0.5, "undetermined": 0.5}
     assert report["misses"] == ["a", "b"]
+    assert report["verdict_confusion"] == {"real -> real": 2, "undetermined -> broken": 1,
+                                           "undetermined -> undetermined": 1}
     assert triage_eval.summarize([])["full_match"] == 0.0
 
 
@@ -117,3 +119,11 @@ def test_baseline_round_trips(tmp_path, monkeypatch):
     assert triage_eval.load_baseline() is None
     triage_eval.save_baseline(BASE)
     assert triage_eval.load_baseline() == BASE
+
+
+def test_run_stops_when_the_provider_never_answers(settings, monkeypatch):
+    def refuse(text):
+        raise triage_ai.ProviderUnavailable("Conduct HTTP 400: model disallowed")
+    monkeypatch.setattr(triage_ai, "classify", refuse)
+    with pytest.raises(triage_ai.ProviderUnavailable):
+        triage_eval.run(runs=1, cases=CASES[:2])

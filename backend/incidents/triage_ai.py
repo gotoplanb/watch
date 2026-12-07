@@ -29,6 +29,11 @@ class TriageError(RuntimeError):
     the incident stays open and untriaged; the SLA clock keeps running (ADR-036)."""
 
 
+class ProviderUnavailable(TriageError):
+    """The provider never answered (unreachable, refused, misconfigured), as distinct from an
+    answer that broke the contract. The eval stops on it rather than scoring it (ADR-075)."""
+
+
 @dataclass(frozen=True)
 class TriageResult:
     """A classification plus provenance — the provider that ran and the model it actually used."""
@@ -148,13 +153,13 @@ def _classify(provider: str, evidence_markdown: str) -> TriageResult:
         try:
             result = bedrock.draft(SYSTEM_PROMPT, evidence_markdown)
         except rca_ai.DraftError as exc:
-            raise TriageError(str(exc)) from exc
+            raise ProviderUnavailable(str(exc)) from exc
         return _with_usage(_parse(result.text, provider="bedrock", model=result.model), result)
     if provider == "conduct":
         from . import conduct, rca_ai
         try:
             result = conduct.draft(SYSTEM_PROMPT, evidence_markdown)
         except rca_ai.DraftError as exc:
-            raise TriageError(str(exc)) from exc
+            raise ProviderUnavailable(str(exc)) from exc
         return _with_usage(_parse(result.text, provider="conduct", model=result.model), result)
     raise TriageError(f"unknown TRIAGE_AI_PROVIDER {provider!r} (expected stub|bedrock|conduct)")
