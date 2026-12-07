@@ -47,10 +47,13 @@ def _thread_run(kind: str, obj_id) -> None:
     """Local-dev async (ADR-042): run the job off the request thread so `make dev` exercises the
     same enqueue → placeholder → poll UX as cloud, without SQS. **Not durable** — a crash loses the
     job — which is exactly why prod uses `sqs`."""
+    from .tracing import current_context
+    parent = current_context()  # so the job's span nests under the request that queued it
+
     def work():
         from django.db import connection
         try:
-            run_job(kind, obj_id)
+            run_job(kind, obj_id, parent=parent)
         except Exception:
             logger.warning("thread worker: job failed %s:%s", kind, obj_id, exc_info=True)
         finally:
@@ -76,10 +79,17 @@ def enqueue(kind: str, obj_id) -> None:
         logger.warning("queue.enqueue failed for %s:%s", kind, obj_id, exc_info=True)
 
 
-def run_job(kind: str, obj_id) -> None:
-    """Worker-side dispatch (ADR-025): route a `{kind, id}` job to the one services implementation.
-    Imports are lazy to avoid a module-load cycle (checks/events import this module). Raising
-    propagates to the worker loop, which leaves the SQS message for redrive → DLB."""
+def run_job(kind: str, obj_id, parent=None) -> None:
+    """Worker-side dispatch (ADR-025): route a `{kind, id}` job to the one services implementation,
+    inside a job span (`parent` nests it under the enqueuing request, thread queue only). Imports are
+    lazy to avoid a module-load cycle (checks/events import this module). Raising propagates to the
+    worker loop, which leaves the SQS message for redrive → DLB."""
+    from .tracing import job
+    with job(kind, obj_id, parent=parent):
+        _dispatch(kind, obj_id)
+
+
+def _dispatch(kind: str, obj_id) -> None:
     from . import checks, events, services
     from .models import SessionCheck, WebhookDelivery
 

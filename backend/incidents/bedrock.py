@@ -41,10 +41,12 @@ def draft(system_prompt: str, source_markdown: str) -> DraftResult:
             inferenceConfig={"maxTokens": settings.BEDROCK_MAX_TOKENS, "temperature": 0.2},
         )
         text = resp["output"]["message"]["content"][0]["text"].strip()
+        usage = resp.get("usage") or {}
     except Exception as exc:  # boto ClientError, KeyError on a malformed body, etc.
         logger.exception("bedrock.draft failed model=%s", settings.BEDROCK_MODEL_ID)
         raise DraftError(str(exc)) from exc
 
     if not text:
         raise DraftError("Bedrock returned an empty draft")
-    return DraftResult(text=text, provider="bedrock", model=settings.BEDROCK_MODEL_ID)
+    return DraftResult(text=text, provider="bedrock", model=settings.BEDROCK_MODEL_ID,
+                       input_tokens=usage.get("inputTokens"), output_tokens=usage.get("outputTokens"))

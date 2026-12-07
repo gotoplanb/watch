@@ -97,7 +97,7 @@ def test_thread_provider_runs_the_job_off_the_caller(settings, monkeypatch):
     done = threading.Event()
     ran = {}
 
-    def fake_run_job(kind, obj_id):
+    def fake_run_job(kind, obj_id, parent=None):
         ran["thread"] = threading.current_thread().name
         ran["job"] = (kind, obj_id)
         done.set()

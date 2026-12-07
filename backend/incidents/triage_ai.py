@@ -39,6 +39,8 @@ class TriageResult:
     rationale: str
     provider: str
     model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 SYSTEM_PROMPT = (
@@ -121,7 +123,24 @@ def _parse(text: str, provider: str, model: str) -> TriageResult:
 
 def classify(evidence_markdown: str) -> TriageResult:
     """Classify triage evidence via the configured provider. Raises TriageError on any failure."""
+    from . import genai
     provider = (settings.TRIAGE_AI_PROVIDER or "stub").strip().lower()
+    with genai.call("triage", provider) as call:
+        result = _classify(provider, evidence_markdown)
+        call.record(result)
+    return result
+
+
+def _with_usage(parsed: TriageResult, draft) -> TriageResult:
+    """Carry the provider's token counts onto the parsed classification (GenAI telemetry, #87)."""
+    return TriageResult(
+        responsibility=parsed.responsibility, fault_domain=parsed.fault_domain, verdict=parsed.verdict,
+        confidence=parsed.confidence, rationale=parsed.rationale, provider=parsed.provider,
+        model=parsed.model, input_tokens=draft.input_tokens, output_tokens=draft.output_tokens,
+    )
+
+
+def _classify(provider: str, evidence_markdown: str) -> TriageResult:
     if provider == "stub":
         return _stub(evidence_markdown)
     if provider == "bedrock":
@@ -130,12 +149,12 @@ def classify(evidence_markdown: str) -> TriageResult:
             result = bedrock.draft(SYSTEM_PROMPT, evidence_markdown)
         except rca_ai.DraftError as exc:
             raise TriageError(str(exc)) from exc
-        return _parse(result.text, provider="bedrock", model=result.model)
+        return _with_usage(_parse(result.text, provider="bedrock", model=result.model), result)
     if provider == "conduct":
         from . import conduct, rca_ai
         try:
             result = conduct.draft(SYSTEM_PROMPT, evidence_markdown)
         except rca_ai.DraftError as exc:
             raise TriageError(str(exc)) from exc
-        return _parse(result.text, provider="conduct", model=result.model)
+        return _with_usage(_parse(result.text, provider="conduct", model=result.model), result)
     raise TriageError(f"unknown TRIAGE_AI_PROVIDER {provider!r} (expected stub|bedrock|conduct)")

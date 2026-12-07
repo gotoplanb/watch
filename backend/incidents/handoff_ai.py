@@ -27,6 +27,8 @@ class BriefResult:
     text: str
     provider: str
     model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 # The operations manual's tier definitions ("Highway Mode, Race Mode") — they frame the
@@ -103,7 +105,15 @@ def _plain(text: str) -> str:
 
 def brief(ctx: dict, history_markdown: str) -> BriefResult:
     """Write the handoff brief via the configured provider. Raises HandoffError on failure."""
+    from . import genai
     provider = (settings.HANDOFF_AI_PROVIDER or "stub").strip().lower()
+    with genai.call("handoff", provider) as call:
+        result = _brief(provider, ctx, history_markdown)
+        call.record(result)
+    return result
+
+
+def _brief(provider: str, ctx: dict, history_markdown: str) -> BriefResult:
     if provider == "stub":
         return _stub(ctx)
     prompt = SYSTEM_PROMPT.replace("{tier}", ctx["to_tier"]).replace(
@@ -117,5 +127,6 @@ def brief(ctx: dict, history_markdown: str) -> BriefResult:
             result = backend.draft(prompt, source)
         except rca_ai.DraftError as exc:
             raise HandoffError(str(exc)) from exc
-        return BriefResult(text=_plain(result.text), provider=provider, model=result.model)
+        return BriefResult(text=_plain(result.text), provider=provider, model=result.model,
+                           input_tokens=result.input_tokens, output_tokens=result.output_tokens)
     raise HandoffError(f"unknown HANDOFF_AI_PROVIDER {provider!r} (expected stub|bedrock|conduct)")

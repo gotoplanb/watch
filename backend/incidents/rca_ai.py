@@ -38,6 +38,8 @@ class DraftResult:
     text: str
     provider: str
     model: str
+    input_tokens: int | None = None  # as the provider reports them (GenAI telemetry, #87)
+    output_tokens: int | None = None
 
 
 # The RCA's sections (#79), in order: (key, heading). The model writes exactly these headings so
@@ -91,7 +93,15 @@ def _stub(source_markdown: str) -> DraftResult:
 def draft(source_markdown: str) -> DraftResult:
     """Draft an RCA from the assembled timeline via the configured provider. Raises DraftError on
     any failure so callers can degrade to the existing document."""
+    from . import genai
     provider = (settings.RCA_AI_PROVIDER or "stub").strip().lower()
+    with genai.call("rca", provider) as call:
+        result = _draft(provider, source_markdown)
+        call.record(result)
+    return result
+
+
+def _draft(provider: str, source_markdown: str) -> DraftResult:
     if provider == "stub":
         return _stub(source_markdown)
     if provider == "bedrock":

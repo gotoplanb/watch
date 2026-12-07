@@ -20,6 +20,19 @@ rebuild.
 2. Open Grafana → **Explore** → **Tempo** → search service `watch-backend`. HTTP
    request spans (and nested psycopg spans) appear there.
 
+## Model calls (GenAI spans, #87)
+Every AI seam (RCA draft, T1 triage, handoff brief, T1 nudge) opens one span per call
+under the OpenTelemetry GenAI conventions (`backend/incidents/genai.py`), on every
+provider including `stub`: `gen_ai.provider.name`, `gen_ai.request.model` (when Watch
+names one), `gen_ai.response.model` (the model that ran), `gen_ai.usage.input_tokens` /
+`output_tokens` (when the provider reports them), plus `watch.ai.seam` and
+`watch.ai.outcome` (`ok` / `soft_fail`). Prompt and completion text are never recorded.
+Background work (queued jobs, operations jobs, nudges) gets a `job {kind}` span
+(`incidents/tracing.py`), so a model call nests under its request or job; the thread
+queue carries the enqueuing request's context, so locally a handoff brief shows as
+`POST …/escalate → job handoff → chat → Conduct`. In Tempo:
+`{ span.watch.ai.seam != nil }`.
+
 ## `otel-collector-config.yaml`
 Reference only — a standalone Collector pipeline (masking/redaction processors, LGTM
 exporters) for environments **without** Watchtower. Not used by the local stack,

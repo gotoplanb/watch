@@ -18,7 +18,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import transaction
 
-from . import communications, flags, modes, notify_email, services, timers
+from . import communications, flags, genai, modes, notify_email, services, timers, tracing
 from .assessments import append
 from .models import Case, CaseStage, TierDigest
 
@@ -50,9 +50,14 @@ def _nudge_text(case, since) -> tuple[str, str]:
             backend = __import__(f"incidents.{provider}", fromlist=["draft"])
             source = f"Incident {case.number}: {case.title}\nTier {case.current_tier}\n\nSince the last nudge:\n" + \
                 "\n".join(f"- {line}" for line in recent)
-            return backend.draft(NUDGE_PROMPT, source).text.strip(), provider
+            with genai.call("nudge", provider) as call:
+                result = backend.draft(NUDGE_PROMPT, source)
+                call.record(result)
+            return result.text.strip(), provider
         except Exception:
             logger.warning("nudge model failed for %s; using the stub", case.number, exc_info=True)
+    with genai.call("nudge", "stub"):
+        pass  # the stub nudge below is assembled in code; the span shows which path ran
     entries = "1 new entry" if len(recent) == 1 else f"{len(recent)} new entries"
     changed = f"{entries} since the last nudge" if recent else "Nothing new since the last nudge"
     step = "Acknowledge the incident." if not case.acknowledged_at else \
@@ -87,7 +92,8 @@ def nudge(pk, now):
             logger.warning("nudge escalation of %s refused", case.number, exc_info=True)
             return None
         return "escalated"
-    text, provider = _nudge_text(case, case.last_nudge_at or case.promoted_at)
+    with tracing.job("nudge", case.pk):
+        text, provider = _nudge_text(case, case.last_nudge_at or case.promoted_at)
     append(case, "ai_event", text, ASSISTANT, {"kind": "nudge", "provider": provider,
                                                "unanswered": case.unanswered_nudges})
     case.last_nudge_at = now

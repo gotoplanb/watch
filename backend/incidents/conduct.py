@@ -59,4 +59,5 @@ def draft(system_prompt: str, source_markdown: str) -> DraftResult:
     text = (body.get("response") or "").strip()
     if not text:
         raise DraftError("Conduct returned an empty draft")
-    return DraftResult(text=text, provider="conduct", model=body.get("model_used") or "conduct")
+    return DraftResult(text=text, provider="conduct", model=body.get("model_used") or "conduct",
+                       input_tokens=body.get("tokens_in"), output_tokens=body.get("tokens_out"))
