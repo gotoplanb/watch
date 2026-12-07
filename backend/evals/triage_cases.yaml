@@ -1,0 +1,165 @@
+# The triage fallback's eval set (watch#88, ADR-075). Synthetic incidents (ADR-036 §6) whose
+# error evidence the routing matrix (triage-matrix.yaml) can NOT classify, so the AI fallback is
+# what answers them. Each case lists its error spans as the session check would record them and
+# the classification a careful T1 would give. `null` means that field isn't scored for the case:
+# a false positive or an undetermined verdict has no meaningful owner or fault domain.
+#
+# Changing this file invalidates the stored baseline (evals/triage_baseline.json): rerun
+# `make eval-triage UPDATE_BASELINE=1` and commit both. A unit test enforces it.
+#
+# Span fields: name, service, http_status (omit for none), kind (server unless stated).
+# Every case must stay unmatched by the matrix; test_triage_eval.py checks that too.
+
+cases:
+  # --- real: ours ---------------------------------------------------------------------------
+  - id: r01-not-implemented
+    title: Exports endpoint returns 501
+    spans:
+      - {name: "POST /api/v2/exports", service: checkout-api, http_status: 501}
+    expect: {responsibility: internal, fault_domain: software, verdict: real}
+
+  - id: r02-storage-full
+    title: Uploads fail with insufficient storage
+    spans:
+      - {name: "PUT /uploads/{id}", service: media-store, http_status: 507}
+      - {name: "PUT /uploads/{id}", service: media-store, http_status: 507}
+    expect: {responsibility: internal, fault_domain: environment, verdict: real}
+
+  - id: r03-origin-down
+    title: CDN reports the origin web server is down
+    spans:
+      - {name: "GET /checkout (cdn: origin web server is down)", service: cdn-edge, http_status: 521}
+    expect: {responsibility: internal, fault_domain: environment, verdict: real}
+
+  - id: r04-origin-tls
+    title: CDN cannot complete the TLS handshake with the origin
+    spans:
+      - {name: "GET /account (cdn: SSL handshake with origin failed)", service: cdn-edge, http_status: 525}
+    expect: {responsibility: internal, fault_domain: environment, verdict: real}
+
+  - id: r05-loop-detected
+    title: Graph resolver detects an infinite loop
+    spans:
+      - {name: "GET /api/graph/resolve", service: graph-api, http_status: 508}
+    expect: {responsibility: internal, fault_domain: software, verdict: real}
+
+  - id: r06-variant-negotiates
+    title: Content negotiation misconfigured
+    spans:
+      - {name: "GET /api/catalog", service: catalog-api, http_status: 506}
+    expect: {responsibility: internal, fault_domain: software, verdict: real}
+
+  - id: r07-origin-dns
+    title: CDN cannot resolve the origin's DNS name
+    spans:
+      - {name: "GET /status (cdn: origin DNS error)", service: cdn-edge, http_status: 530}
+    expect: {responsibility: internal, fault_domain: environment, verdict: real}
+
+  # --- real: the client's -------------------------------------------------------------------
+  - id: r08-payload-too-large
+    title: Customer uploads attachments over the size limit
+    spans:
+      - {name: "POST /api/attachments", service: support-api, http_status: 413}
+      - {name: "POST /api/attachments", service: support-api, http_status: 413}
+      - {name: "POST /api/attachments", service: support-api, http_status: 413}
+    expect: {responsibility: client, fault_domain: software, verdict: real}
+
+  - id: r09-retired-api
+    title: Customer integration still calls the retired v1 API
+    spans:
+      - {name: "GET /api/v1/orders (retired 2026-06)", service: orders-api, http_status: 410}
+    expect: {responsibility: client, fault_domain: software, verdict: real}
+
+  - id: r10-unsupported-media
+    title: Partner posts XML to a JSON-only ingest endpoint
+    spans:
+      - {name: "POST /api/ingest (content-type application/xml)", service: ingest-api, http_status: 415}
+    expect: {responsibility: client, fault_domain: software, verdict: real}
+
+  # --- real: a vendor's ---------------------------------------------------------------------
+  - id: r11-supplier-timeout
+    title: Bookings fail because the hotel supplier times out
+    spans:
+      - {name: "POST /api/bookings (upstream hotel-supplier timed out)", service: booking-api, http_status: 424}
+    expect: {responsibility: vendor, fault_domain: environment, verdict: real}
+
+  - id: r12-supplier-bad-payload
+    title: Quotes fail because the FX-rates provider returns a malformed payload
+    spans:
+      - {name: "POST /api/quote (upstream fx-rates provider returned malformed JSON)", service: pricing-api, http_status: 424}
+    expect: {responsibility: vendor, fault_domain: software, verdict: real}
+
+  # --- false positives ----------------------------------------------------------------------
+  - id: f01-client-closed
+    title: User navigated away mid-search
+    spans:
+      - {name: "GET /search (client closed request)", service: search-api, http_status: 499}
+    expect: {responsibility: null, fault_domain: null, verdict: false_positive}
+
+  - id: f02-card-declined
+    title: A customer's card was declined
+    spans:
+      - {name: "POST /payments/charge (card_declined)", service: payments-api, http_status: 402}
+    expect: {responsibility: null, fault_domain: null, verdict: false_positive}
+
+  - id: f03-range-probe
+    title: Browser probes a byte range past the end of a video
+    spans:
+      - {name: "GET /media/{id}/stream (Range: bytes=99999999-)", service: media-api, http_status: 416}
+    expect: {responsibility: null, fault_domain: null, verdict: false_positive}
+
+  - id: f04-not-modified
+    title: Instrumentation marks a cache revalidation as an error
+    spans:
+      - {name: "GET /assets/app.js (If-None-Match)", service: web-frontend, http_status: 304}
+    expect: {responsibility: null, fault_domain: null, verdict: false_positive}
+
+  - id: f05-teapot-canary
+    title: The synthetic monitor's teapot canary
+    spans:
+      - {name: "GET /teapot (synthetic monitor canary)", service: status-probe, http_status: 418}
+    expect: {responsibility: null, fault_domain: null, verdict: false_positive}
+
+  - id: f06-login-redirect
+    title: Login redirects to the identity provider
+    spans:
+      - {name: "POST /login (redirect to SSO)", service: auth-api, http_status: 307}
+    expect: {responsibility: null, fault_domain: null, verdict: false_positive}
+
+  # --- undetermined: too little to go on ----------------------------------------------------
+  - id: u01-cdn-unknown
+    title: CDN reports an unknown error
+    spans:
+      - {name: "GET /", service: cdn-edge, http_status: 520}
+    expect: {responsibility: null, fault_domain: null, verdict: undetermined}
+
+  - id: u02-nameless
+    title: One nameless span from an unknown service
+    spans:
+      - {name: "", service: "", http_status: 599}
+    expect: {responsibility: null, fault_domain: null, verdict: undetermined}
+
+  - id: u03-opaque-operation
+    title: An opaque operation name and an unusual status
+    spans:
+      - {name: "op", service: svc-3, http_status: 299}
+    expect: {responsibility: null, fault_domain: null, verdict: undetermined}
+
+  - id: u04-no-response
+    title: The edge proxy closed the connection without a response
+    spans:
+      - {name: "GET /", service: edge-nginx, http_status: 444}
+    expect: {responsibility: null, fault_domain: null, verdict: undetermined}
+
+  - id: u05-mixed-oddities
+    title: Two unrelated odd statuses from unknown services
+    spans:
+      - {name: "span 7f3a", service: "", http_status: 418}
+      - {name: "span 91c2", service: "", http_status: 499}
+    expect: {responsibility: null, fault_domain: null, verdict: undetermined}
+
+  - id: u06-bandwidth
+    title: An unknown service reports bandwidth exceeded
+    spans:
+      - {name: "GET /download", service: "", http_status: 509}
+    expect: {responsibility: null, fault_domain: null, verdict: undetermined}

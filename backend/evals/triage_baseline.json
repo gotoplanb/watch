@@ -1,0 +1,40 @@
+{
+  "cases": 24,
+  "cases_sha256": "0ba07a25f4fbc6ef28ca5d730799d6d32c01cf572d6cc83eb28a465aa7037d66",
+  "contract_breaks": 1,
+  "full_match": 0.3889,
+  "measured": "2026-12-07",
+  "misses": [
+    "f01-client-closed",
+    "f02-card-declined",
+    "f03-range-probe",
+    "f05-teapot-canary",
+    "f06-login-redirect",
+    "r02-storage-full",
+    "r03-origin-down",
+    "r04-origin-tls",
+    "r07-origin-dns",
+    "r11-supplier-timeout",
+    "u01-cdn-unknown",
+    "u02-nameless",
+    "u03-opaque-operation",
+    "u04-no-response",
+    "u05-mixed-oddities",
+    "u06-bandwidth"
+  ],
+  "model": "gemma4:e4b",
+  "per_field": {
+    "fault_domain": 0.9444,
+    "responsibility": 0.75,
+    "verdict": 0.5417
+  },
+  "per_verdict": {
+    "false_positive": 0.1667,
+    "real": 0.6944,
+    "undetermined": 0.0
+  },
+  "prompt_sha256": "213e59fd966315f9e2451d945c68f2a67e7fba55be840edff54bbc6fc71699c4",
+  "provider": "conduct",
+  "runs": 72,
+  "runs_per_case": 3
+}

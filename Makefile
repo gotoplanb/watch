@@ -10,7 +10,7 @@ PY := python3.12
 VENV := backend/.venv
 PYTEST := $(VENV)/bin/pytest
 
-.PHONY: help manual-page lock css css-watch css-check duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations operations migrate-dev smoke cli-keys cli-install cli-test \
+.PHONY: help manual-page lock css css-watch css-check duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations eval-triage operations migrate-dev smoke cli-keys cli-install cli-test \
         coverage sonar-scan sonar-scan-only install-hooks integration clean \
         tunnel-domain tunnel-up tunnel-down tunnel-status
 
@@ -302,6 +302,9 @@ operations: ## Process diagnostic jobs, communication deadlines and local escala
 
 seed-operations: ## Add fictional end-to-end operations scenarios and a live Watchtower check
 	$(subst seed_demo,seed_operations,$(SEED_CMD))
+
+eval-triage: ## Gate the triage AI fallback on its eval set vs the baseline (needs Conduct; UPDATE_BASELINE=1 records one) (ADR-075)
+	@$(subst .venv/bin/python,OTEL_ENABLED=0 .venv/bin/python,$(subst seed_demo,eval_triage$(if $(UPDATE_BASELINE), --update-baseline),$(SEED_CMD)))
 
 # The wt development CLI (ADR-056): cli/ is its own stdlib-only package.
 cli-keys: ## Write every local user's wm_ key to ~/.config/wt/keys.json (wt --as <user>)

@@ -1690,3 +1690,22 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - *Cost:* a singleton has a gap of a minute or so during a deploy; queued work waits and runs on the next sweep, so nothing is lost.
 - **Not yet done:** status-page captures need Chromium in the image (ADR-060); the cloud image doesn't carry a browser yet, so captures fail there.
 
+
+---
+
+## ADR-075 — An eval gate for the triage AI fallback
+**Status:** Accepted 2026-12-07 · *Resolves watch#88 (F-068), first half. Builds on ADR-036 (T1 triage, §6 synthetic data), ADR-037 (routing matrix), ADR-034 (provider seam).*
+
+**Context.** The routing matrix is deterministic and unit-tested. The AI fallback, which classifies evidence the matrix can't, is what drifts when its prompt or model changes, and nothing measured it. A wrong `false_positive` auto-resolves a real incident in highway mode (ADR-036 §4), so drift there has a cost.
+
+**Decision.**
+1. **A checked-in eval set,** `backend/evals/triage_cases.yaml`: 24 synthetic incidents, each with its error spans and the expected `(responsibility, fault_domain, verdict)`. 12 real (7 ours, 3 the client's, 2 a vendor's), 6 false positives, 6 undetermined. A field that isn't meaningful for a case (an owner for a false positive) is `null` and isn't scored. Every case must stay unmatched by the matrix, or it never reaches the model; a unit test enforces that.
+2. **Scored as triage sees it.** Evidence is rendered by triage's own renderer and sent through `triage_ai.classify` with the configured provider (Conduct locally). Each case runs 3 times. A run is a full match when every non-null expected field matches; a reply that breaks the JSON contract counts as a contract break, never a match. Per-field and per-verdict accuracy are reported but don't gate.
+3. **The gate,** against `backend/evals/triage_baseline.json`: fail when full-match accuracy falls more than 5 points below the baseline, or when contract breaks exceed the baseline's by more than 2 (breaks are a handful per run: the first two measurements had 2 and 1). A different provider or model has no baseline and fails until one is recorded on purpose (`UPDATE_BASELINE=1`).
+4. **When it runs:** `make eval-triage` (needs Conduct, so not in pre-commit). It runs when the triage prompt, the model or the case set changes, and before a release. The baseline stores the prompt's and the case set's hashes, and a hermetic unit test fails when either changes without a new baseline, so a prompt edit can't be committed unevaluated.
+
+**Consequences.**
+- *Gain:* prompt and model changes to triage are measured before they ship, with no AWS account.
+- *First baseline (gemma4:e4b via Conduct):* 38.9% full match (a second run: 37.5%, the same 16 misses). Real 69%, false positive 17%, undetermined 0%: the model never answers undetermined and calls most false positives real (the safe direction, since only a false positive auto-resolves). Responsibility 75%, fault domain 94%: our own CDN-origin faults read as a vendor's. That is the first target for prompt work.
+- *Cost:* about 8 minutes of Conduct per run; the labels are one person's judgment, so the baseline is a reference point, not ground truth. Cases the model reliably misses are kept: they show what it can't do.
+- **Not yet done:** the second half of #88, faithfulness of drafts (RCA, handoffs, updates) against the case's evidence; and the same set through AgentCore on-demand evaluation on a Bedrock deployment.
