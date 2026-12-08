@@ -1711,3 +1711,25 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - *Claude comparison (2026-12-07, same prompt, through Conduct by model name, `make eval-triage MODEL=…`, two runs each):* Claude Sonnet 5.5 82% / 82% full match, Claude Haiku 5.5 72% / 71%, against gemma4:e4b's 39%. Both answer undetermined correctly every time and broke no replies. The costly error, a real incident called a false positive (it auto-resolves), happened 0 times in 72 real-incident runs for Sonnet and once for Haiku; gemma calls most false positives real instead. Haiku's other real-incident misses go to undetermined, which is harmless but leaves the incident to the SLA clock. Recommendation: Sonnet 5.5 for the triage fallback in production (`BEDROCK_MODEL_ID`), Haiku 5.5 where cost matters more than catching every real one.
 - *Cost:* about 8 minutes of Conduct per run; the labels are one person's judgment, so the baseline is a reference point, not ground truth. Cases the model reliably misses are kept: they show what it can't do.
 - **Not yet done:** the second half of #88, faithfulness of drafts (RCA, handoffs, updates) against the case's evidence; and the same set through AgentCore on-demand evaluation on a Bedrock deployment.
+
+---
+
+## ADR-076 — The triage assistant earns autonomy from its grades, and loses it faster
+**Status:** Accepted 2026-12-07, not built · *Resolves watch#89 (F-068). Refines ADR-037 (the matrix disposes) and ADR-050 (grades; its guardrail asks for this ADR before grades feed routing). Uses ADR-075 (the eval gate's fingerprint).*
+
+**Context.** The matrix decides what the triage assistant may act on: today only `auto_resolve` of a false positive in highway mode, and `auto_escalate` of internal real cells in race mode. Every other cell is `no_action`. ADR-050 grades the assistant's decisions on the same scale as a T1's, but nothing reads those grades back into what it may do. The AgentCore talk behind F-068 called this "earn": sustained scores move an agent toward autonomy, regressions move it back.
+
+**Decision.**
+1. **The unit is one disposition:** a verdict × cell × mode entry in `triage-matrix.yaml`. A proposal moves exactly one of them, and only to an action the matrix already has. A new action (parking a vendor cell, notifying a client) needs its own ADR first.
+2. **Only the AI's record counts.** Graded `TriageDecision`s whose provider is an AI (not `matrix`), in that cell, with the latest grade of each decision (ADR-050 §2).
+3. **The record belongs to a model and a prompt.** Decisions count only under the provider, model and prompt hash that made them, the ADR-075 fingerprint (`TriageDecision` gains the prompt hash). A model switch or a prompt edit starts the count again.
+4. **Widening is proposed, never applied.** A disposition is proposed for widening when, in a rolling 30 days: at least 20 graded AI decisions in that cell, at least 95% graded `correct`, no costly miss, and the ADR-075 eval gate passes on the same fingerprint. A person enacts it as a PR to the matrix (ADR-037 §1).
+5. **Narrowing applies at once.** On a costly miss (an action the assistant took that was graded `missed`, e.g. an auto-resolve that was real), or when a cell with an action falls below the step-4 bar, that cell is narrowed to `no_action` immediately. **Deviation from the discussed mechanism:** this is not an ADR-003 flag, because flags come from AppConfig and only a deployment changes them. It is an append-only `AutonomyOverride` row (cell, verdict, mode, reason, the grade that triggered it, created_at), which `dispose()` checks before the matrix. A person clears it (T3, with a reason, over API/MCP/wt), and a narrowing proposal asks for the matching matrix PR. It can only hand work to humans, never take it away.
+6. **Surfaced where rates already live:** a proposals section on the reports page beside the per-tier rates, computed on demand; `GET /api/triage/autonomy/`, an MCP tool and `wt autonomy` (ADR-068). An automatic narrowing also writes a history entry on the case whose grade triggered it. No new notifications.
+
+**Consequences.**
+- *Gain:* the assistant's autonomy follows evidence from both production (graded decisions) and the lab (the eval gate), and the matrix stays the one reviewed policy.
+- *Gain:* the ratchet is asymmetric on purpose: earning takes a month of graded work and a person's PR; losing takes one costly miss.
+- *Cost:* at today's volume most cells will not reach 20 graded decisions in 30 days, so widening is rare. That is acceptable: nothing widens on thin evidence.
+- *Cost:* proposals depend on people grading; an ungraded month proposes nothing.
+- **Not built yet:** `AutonomyOverride`, the prompt hash on `TriageDecision`, the proposal computation and its four surfaces.
