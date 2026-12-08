@@ -461,6 +461,9 @@ class TriageDecision(models.Model):
     mode = models.CharField(max_length=8, choices=OperatingMode.choices, default=OperatingMode.HIGHWAY)
     provider = models.CharField(max_length=16, blank=True, default="")  # stub | bedrock | conduct
     model = models.CharField(max_length=128, blank=True, default="")   # the model that actually ran
+    # sha256 of the triage prompt an AI decision ran under: with provider and model, the fingerprint
+    # its grades count toward (ADR-076 §3). Blank for matrix decisions.
+    prompt_sha256 = models.CharField(max_length=64, blank=True, default="")
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -469,6 +472,33 @@ class TriageDecision(models.Model):
 
     def __str__(self):
         return f"triage {self.verdict} ({self.responsibility}/{self.fault_domain}) by {self.actor}"
+
+
+class AutonomyOverride(models.Model):
+    """ADR-076 §5: the triage assistant lost its action in one matrix entry (verdict × cell × mode).
+    While active, an AI decision there is disposed as no_action whatever the matrix says. Written
+    automatically on a costly miss or a slip below the bar; never deleted. A T3 clears it once, with a
+    reason; the matrix PR that makes it permanent is a person's call."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    verdict = models.CharField(max_length=16, choices=TriageVerdict.choices)
+    cell = models.CharField(max_length=40)  # the matrix entry's key: "internal/software" or "*"
+    mode = models.CharField(max_length=8, choices=OperatingMode.choices)
+    matrix_action = models.CharField(max_length=16)  # what the matrix said when it was narrowed
+    reason = models.TextField()
+    case = models.ForeignKey("Case", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    grade = models.ForeignKey("EscalationGrade", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    cleared_at = models.DateTimeField(null=True, blank=True)
+    cleared_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+    clear_reason = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"autonomy override {self.verdict} {self.cell} {self.mode}"
 
 
 class OAuthClient(models.Model):

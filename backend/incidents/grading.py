@@ -135,6 +135,9 @@ def record_grade(case: Case, *, user, subject: str, subject_id, grade: str, just
                                          **_target(case, subject, subject_id))
     append(case, "escalation_graded", f"{subject.capitalize()} graded {grade}: {row.justification}", user.username,
            {"grade_id": str(row.id), "subject": subject, "grade": grade, "assisted_by": row.assisted_by})
+    if subject == "triage":
+        from . import autonomy  # lazy: autonomy reaches triage, which reaches services
+        autonomy.on_grade(row)  # ADR-076: a costly miss or a slip narrows the entry at once
     return row
 
 

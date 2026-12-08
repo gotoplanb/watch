@@ -105,6 +105,12 @@ def _evidence(incident, check: SessionCheck, spans) -> tuple[str, dict]:
     return "\n".join(lines), snapshot
 
 
+def triage_eval_prompt_sha() -> str:
+    """The fingerprint's prompt part (ADR-075/076): the triage prompt's sha256."""
+    import hashlib
+    return hashlib.sha256(triage_ai.SYSTEM_PROMPT.encode()).hexdigest()
+
+
 def run_triage(incident, check: SessionCheck) -> TriageDecision | None:
     """T1 triage pass (ADR-037): the routing matrix classifies deterministically; the AI
     assistant is the fallback for unmatched evidence. Records the append-only TriageDecision,
@@ -143,6 +149,14 @@ def run_triage(incident, check: SessionCheck) -> TriageDecision | None:
     disposition = routing_matrix.dispose(
         result.responsibility, result.fault_domain, result.verdict, mode
     )
+    narrowed = None
+    if result.provider != "matrix":  # ADR-076: only the assistant's own calls can lose their action
+        from . import autonomy
+        narrowed = autonomy.active_override(
+            result.verdict, routing_matrix.entry_key(result.responsibility, result.fault_domain, result.verdict), mode
+        )
+        if narrowed:
+            disposition = TriageDisposition.NO_ACTION
     decision = TriageDecision.objects.create(
         case=incident,
         actor=TriageDecision.ASSISTANT_ACTOR,
@@ -156,6 +170,7 @@ def run_triage(incident, check: SessionCheck) -> TriageDecision | None:
         mode=mode,
         provider=result.provider,
         model=result.model,
+        prompt_sha256="" if result.provider == "matrix" else triage_eval_prompt_sha(),
     )
     incident.triage_responsibility = result.responsibility
     incident.triage_fault_domain = result.fault_domain
@@ -170,7 +185,9 @@ def run_triage(incident, check: SessionCheck) -> TriageDecision | None:
         body=(
             f"T1 triage: {result.verdict} ({result.responsibility}/{result.fault_domain}, "
             f"confidence {result.confidence:.2f}) via {result.provider} ({result.model}) — "
-            f"{disposition} [{mode} mode]. {result.rationale}"
+            f"{disposition} [{mode} mode]"
+            + (" (narrowed by an autonomy override, ADR-076)" if narrowed else "")
+            + f". {result.rationale}"
         ),
         actor=TriageDecision.ASSISTANT_ACTOR,
         data={"decision_id": str(decision.id), "disposition": disposition, "mode": mode},

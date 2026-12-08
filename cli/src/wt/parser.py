@@ -67,6 +67,7 @@ def build() -> argparse.ArgumentParser:
     _workspace(sub)
     _mode(sub)
     _digest(sub)
+    _autonomy(sub)
     _grade(sub)
     _hooks(sub)
     _timers(sub)
@@ -446,6 +447,20 @@ def _digest(sub):
              "which incidents moved in the last hour and which stalled. It's emailed to them when they have an "
              "address, and shown here and on the incident list. None in race mode (ADR-051, ADR-053).",
              ["wt --as t2a digest"])
+
+
+def _autonomy(sub):
+    auto = _command(sub, "autonomy", "What the triage assistant may act on, earned from its grades.",
+                    "Per matrix entry (verdict, cell, mode): the assistant's graded record over 30 days, "
+                    "whether it may act there, and any proposals. Widening is only ever proposed: 20+ graded "
+                    "decisions at 95%+ correct, no costly miss, and an eval baseline on the same model and "
+                    "prompt; a person enacts it as a PR to triage-matrix.yaml. A costly miss (it acted, and "
+                    "the decision was graded missed) narrows the entry at once; T3 clears that with a reason "
+                    "(ADR-076). Grades come from `wt grade`.",
+                    ["wt --as t2a autonomy", "wt --as t3a autonomy clear <override-id> --reason \"prompt fixed in #91\""])
+    auto.add_argument("verb", nargs="?", default="show", choices=["show", "clear"])
+    auto.add_argument("id", nargs="?", help="the override id, for clear")
+    auto.add_argument("--reason", default="")
 
 
 def _mode(sub):

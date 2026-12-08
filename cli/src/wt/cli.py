@@ -177,6 +177,8 @@ def run(args, client: Api):
             _hooks(args, client)
         case "grade":
             _grade(args, client)
+        case "autonomy":
+            _autonomy(args, client)
         case "digest":
             reply = client.get("digest/")
             _out(args, reply, lambda r: print(_digest_text(r["digest"])))
@@ -421,6 +423,32 @@ def _mode_line(status) -> str:
         return line + ("\n  still racing? (wt mode keep)" if race["still_racing_due"] else "")
     suggestion = status.get("suggestion")
     return "highway" + (f"\n  suggested race mode ({suggestion['id']}): {suggestion['reason']}" if suggestion else "")
+
+
+def _autonomy_text(status) -> str:
+    lines = [f"Triage autonomy (last {status['window_days']} days; widen at {status['min_graded']}+ graded, "
+             f"{status['bar']:.0%}+ correct, no costly miss)"]
+    for p in status["proposals"]:
+        lines.append(f"  PROPOSAL {p['kind']} {p['verdict']} · {p['cell']} · {p['mode']} -> {', '.join(p['to'])}: {p['why']}")
+    for o in status["overrides"]:
+        lines.append(f"  override {o['id']}: {o['verdict']} · {o['cell']} · {o['mode']} {o['matrix_action']} -> no_action")
+    for c in status["cells"]:
+        costly = f" · {c['costly_misses']} costly" if c["costly_misses"] else ""
+        lines.append(f"  {c['verdict']} · {c['cell']} · {c['mode']}: {c['correct']}/{c['graded']} correct{costly}"
+                     f" · acts: {c['effective_action']} · {c['model']}")
+    if not status["cells"]:
+        lines.append("  no graded AI triage decisions yet")
+    return "\n".join(lines)
+
+
+def _autonomy(args, client):
+    if args.verb == "show":
+        reply = client.get("triage/autonomy/")
+    else:
+        if not (args.id and args.reason):
+            raise SystemExit("wt: autonomy clear needs the override id and --reason")
+        reply = client.send("POST", f"triage/autonomy/overrides/{args.id}/clear/", {"reason": args.reason})
+    _out(args, reply, lambda s: print(_autonomy_text(s)))
 
 
 def _mode(args, client):

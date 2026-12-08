@@ -472,11 +472,11 @@ def reports(request):
         days = 30
     filters = {key: request.GET.get(key, "")[:128] for key in ("customer", "service", "supplier", "severity")}
     report = reporting.summarize(days=days, include_examples=request.GET.get("examples") == "1", **filters)
-    from . import grading
+    from . import autonomy, grading
     resolved = Case.objects.filter(resolved_at__gte=timezone.now() - timedelta(days=days)).prefetch_related(
         "escalation_grades", "transitions", "triage_decisions")
     return render(request, "operations/reports.html", {"report": report, "filters": filters,
-        "escalation_rates": grading.rates(resolved),
+        "escalation_rates": grading.rates(resolved), "autonomy": autonomy.status(),
         "customers": Case.objects.exclude(customer="").order_by("customer").values_list("customer", flat=True).distinct(),
         "suppliers": Case.objects.exclude(supplier="").order_by("supplier").values_list("supplier", flat=True).distinct(),
         "services": Case.objects.exclude(service="").order_by("service").values_list("service", flat=True).distinct(),

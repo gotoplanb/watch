@@ -1715,7 +1715,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 ---
 
 ## ADR-076 — The triage assistant earns autonomy from its grades, and loses it faster
-**Status:** Accepted 2026-12-07, not built · *Resolves watch#89 (F-068). Refines ADR-037 (the matrix disposes) and ADR-050 (grades; its guardrail asks for this ADR before grades feed routing). Uses ADR-075 (the eval gate's fingerprint).*
+**Status:** Accepted and built 2026-12-07 · *Resolves watch#89 (F-068). Refines ADR-037 (the matrix disposes) and ADR-050 (grades; its guardrail asks for this ADR before grades feed routing). Uses ADR-075 (the eval gate's fingerprint).*
 
 **Context.** The matrix decides what the triage assistant may act on: today only `auto_resolve` of a false positive in highway mode, and `auto_escalate` of internal real cells in race mode. Every other cell is `no_action`. ADR-050 grades the assistant's decisions on the same scale as a T1's, but nothing reads those grades back into what it may do. The AgentCore talk behind F-068 called this "earn": sustained scores move an agent toward autonomy, regressions move it back.
 
@@ -1732,4 +1732,5 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - *Gain:* the ratchet is asymmetric on purpose: earning takes a month of graded work and a person's PR; losing takes one costly miss.
 - *Cost:* at today's volume most cells will not reach 20 graded decisions in 30 days, so widening is rare. That is acceptable: nothing widens on thin evidence.
 - *Cost:* proposals depend on people grading; an ungraded month proposes nothing.
-- **Not built yet:** `AutonomyOverride`, the prompt hash on `TriageDecision`, the proposal computation and its four surfaces.
+
+**As built.** `incidents/autonomy.py` (`status`, `on_grade`, `clear`, `active_override`); `AutonomyOverride` and `TriageDecision.prompt_sha256` (migration 0009); `routing_matrix.entry_key` / `actions_for`; `grading.record_grade` calls `autonomy.on_grade` for triage grades; `triage.run_triage` disposes `no_action` under an active override for AI decisions (matrix decisions are untouched) and says so in the history. Surfaces: `GET /api/triage/autonomy/`, `POST /api/triage/autonomy/overrides/<id>/clear/` (T3), MCP `get_triage_autonomy` / `clear_autonomy_override` (in the ADR-068 contract map), `wt autonomy [clear <id> --reason]`, a "Triage autonomy" section on the reports page, and the `wt guide grading` topic. Details settled while building: an `undetermined` grade counts neither way; a costly miss is a `missed` grade on a decision whose disposition was an action; a slip needs at least 20 graded decisions on the same fingerprint; widening targets are the actions the matrix already uses for that verdict, so `undetermined` never widens. Tests: `test_autonomy.py`.

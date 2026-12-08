@@ -24,5 +24,13 @@
     <div><h3 class="{{ ui.eyebrow }}">Triage decisions</h3>{% if escalation_rates.triage %}<p class="mt-1 text-sm text-ink">{% for grade, n in escalation_rates.triage.items %}{{ grade }} {{ n }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% else %}<p class="mt-1 text-sm text-muted">Nothing graded yet.</p>{% endif %}</div>
   </div>
 </section>
+<section class="{{ ui.card }} mt-6" aria-labelledby="autonomy-heading">
+  <h2 id="autonomy-heading" class="{{ ui.h2 }}">Triage autonomy</h2>
+  <p class="mt-1 text-sm text-muted">The triage assistant's graded record per matrix entry over the last {{ autonomy.window_days }} days (ADR-076). A widening needs {{ autonomy.min_graded }}+ graded at {% widthratio autonomy.bar 1 100 %}%+, no costly miss and a matching eval baseline, and a person's PR to the matrix. A costly miss narrows the entry at once; a T3 clears it.</p>
+  <h3 class="{{ ui.eyebrow }} mt-3">Proposals</h3>
+  {% for p in autonomy.proposals %}<p class="mt-1 text-sm text-ink">{{ p.kind|capfirst }} {{ p.verdict }} · {{ p.cell }} · {{ p.mode }} → {{ p.to|join:", " }}. <span class="text-muted">{{ p.why }}</span></p>{% empty %}<p class="mt-1 text-sm text-muted">No proposals.</p>{% endfor %}
+  <h3 class="{{ ui.eyebrow }} mt-3">Record</h3>
+  {% for c in autonomy.cells %}<p class="mt-1 text-sm text-ink">{{ c.verdict }} · {{ c.cell }} · {{ c.mode }}: {{ c.correct }}/{{ c.graded }} correct{% if c.costly_misses %} · {{ c.costly_misses }} costly miss{{ c.costly_misses|pluralize:"es" }}{% endif %} · acts: {{ c.effective_action }}{% if c.override %} (narrowed){% endif %} <span class="text-muted">· {{ c.model }}</span></p>{% empty %}<p class="mt-1 text-sm text-muted">No graded AI triage decisions yet.</p>{% endfor %}
+</section>
 <p class="text-sm text-muted mt-5">Assessment cohort: received in the selected window. Incident cohort: promoted in the selected window. Legacy incidents without an assessment root are not included. {% if report.invalid_clock_records %}{{ report.invalid_clock_records }} invalid clock records were excluded.{% endif %}</p>
 {% endblock %}

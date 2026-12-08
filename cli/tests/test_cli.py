@@ -215,8 +215,10 @@ def test_key_set_and_users(server, capsys):
     assert stat.S_IMODE(config.keys_path().stat().st_mode) == 0o600
 
 
-def test_server_names(monkeypatch):
+def test_server_names(monkeypatch, tmp_path):
     monkeypatch.delenv("WT_SERVER", raising=False)
+    monkeypatch.delenv("WT_WEBHOOK_SECRET", raising=False)
+    monkeypatch.setenv("WT_CONFIG_DIR", str(tmp_path))  # never the real ~/.config/wt, which holds secrets
     assert config.server_url(None) == "http://localhost:8010"
     assert config.server_url("https://x/") == "https://x"
     with pytest.raises(SystemExit):
@@ -475,3 +477,17 @@ def test_hooks_list_events_add_remove(server, capsys):
         cli.main(["--as", "t1a", "hooks", "add"])
     with pytest.raises(SystemExit, match="hook id"):
         cli.main(["--as", "t1a", "hooks", "remove"])
+
+
+def test_autonomy_text_shows_proposals_overrides_and_the_record():
+    status = {"window_days": 30, "min_graded": 20, "bar": 0.95,
+              "proposals": [{"kind": "widen", "verdict": "false_positive", "cell": "*", "mode": "race",
+                             "to": ["auto_resolve"], "why": "20/20"}],
+              "overrides": [{"id": "o-1", "verdict": "false_positive", "cell": "*", "mode": "highway",
+                             "matrix_action": "auto_resolve"}],
+              "cells": [{"verdict": "false_positive", "cell": "*", "mode": "race", "correct": 20, "graded": 20,
+                         "costly_misses": 1, "effective_action": "no_action", "model": "m"}]}
+    text = cli._autonomy_text(status)
+    assert "PROPOSAL widen false_positive · * · race -> auto_resolve" in text
+    assert "override o-1" in text and "20/20 correct · 1 costly" in text
+    assert "no graded AI" in cli._autonomy_text({**status, "cells": []})

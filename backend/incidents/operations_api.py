@@ -413,6 +413,26 @@ def mode_dismiss(request, pk):
 
 
 @api_view(["GET"])
+def triage_autonomy(request):
+    """ADR-076: each graded matrix entry's record for the triage assistant, widening proposals, and
+    active overrides (automatic narrowings, each proposing its matrix PR)."""
+    from . import autonomy
+    return Response(autonomy.status())
+
+
+@api_view(["POST"])
+def triage_autonomy_clear(request, pk):
+    """T3 clears an override with `{"reason": "…"}`: the assistant gets the matrix's action back."""
+    from . import autonomy
+    try:
+        autonomy.clear(request.user, pk, str(request.data.get("reason", "")))
+    except (PermissionError, ValueError) as exc:
+        code, message = _classify(exc)
+        return _error(message, code)
+    return Response(autonomy.status())
+
+
+@api_view(["GET"])
 def t2_digest(request):
     """The latest T2 digest (ADR-051 §6): open T2 incidents, what moved and what stalled."""
     from .models import TierDigest

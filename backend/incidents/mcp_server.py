@@ -737,6 +737,7 @@ LIFECYCLE_TOOLS = {
               "link": "link_cases"},
     "mode": {"status": "get_operating_mode", "switch": "switch_mode", "still_racing": "keep_racing",
              "dismiss": "dismiss_race_suggestion"},
+    "autonomy": {"status": "get_triage_autonomy", "clear": "clear_autonomy_override"},
 }
 
 
@@ -779,6 +780,31 @@ def record_escalation_grade(number: str, subject: str, subject_id: str, grade: s
     except (PermissionError, ValueError) as exc:
         return {"error": str(exc)}
     return grading.record(case)
+
+
+# --- triage autonomy (ADR-076): earned from grades, narrowed at once on a costly miss ---
+
+@_tool
+def get_triage_autonomy() -> dict:
+    """The triage assistant's record per matrix entry (verdict, cell, mode) over the last 30 days:
+    graded decisions, accuracy, costly misses, whether the eval baseline matches its model and prompt.
+    Also widening proposals (a person enacts them as a matrix PR) and active overrides (automatic
+    narrowings, which a T3 may clear)."""
+    from . import autonomy
+    _user()
+    return autonomy.status()
+
+
+@_tool
+def clear_autonomy_override(override_id: str, reason: str) -> dict:
+    """T3 only: hand the assistant its matrix action back in one entry, with a reason."""
+    from . import autonomy
+    user = _user()
+    try:
+        autonomy.clear(user, override_id, reason)
+    except (PermissionError, ValueError) as exc:
+        return {"error": str(exc)}
+    return autonomy.status()
 
 
 # --- hooks (ADR-073): signed webhooks on case life-cycle events; admins manage them ---

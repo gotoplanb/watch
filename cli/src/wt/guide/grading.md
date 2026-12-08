@@ -18,4 +18,13 @@ records what you agree on.
 
 Grades are append-only; a later grade of the same thing replaces the earlier one in reports. T2 or
 T3 records them. Reports show per-tier rates only; you see your own grades on your settings page.
-Grades never change paging, routing or permissions.
+Grades never change paging or permissions.
+
+**One exception: triage grades steer the assistant's autonomy** (ADR-076). For each matrix entry
+(verdict, cell, mode), `wt autonomy` shows the assistant's graded record over 30 days.
+- A costly miss (the assistant acted and its decision is graded `missed`) narrows that entry at
+  once: the assistant stops acting there until a T3 clears it (`wt autonomy clear <id> --reason …`).
+- A strong record (20+ graded, 95%+ correct, no costly miss, an eval baseline on the same model and
+  prompt) only *proposes* a widening; a person enacts it as a PR to `triage-matrix.yaml`.
+
+    wt --as t2a autonomy

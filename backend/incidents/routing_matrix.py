@@ -124,9 +124,19 @@ def classify(spans) -> tuple[str, str] | None:
     return None
 
 
+def entry_key(responsibility: str, fault_domain: str, verdict: str) -> str:
+    """The disposition entry that governs this classification: its own cell, or the verdict's "*"."""
+    cells = matrix()["disposition"][verdict]
+    cell = f"{responsibility}/{fault_domain}"
+    return cell if cell in cells else "*"
+
+
 def dispose(responsibility: str, fault_domain: str, verdict: str, mode: str) -> str:
     """The deterministic disposition — AI classifies, THIS decides (ADR-036/037). A pure table
     lookup: every action is reproducible from the TriageDecision row and the matrix version."""
-    cells = matrix()["disposition"][verdict]
-    by_mode = cells.get(f"{responsibility}/{fault_domain}") or cells["*"]
-    return by_mode[mode]
+    return matrix()["disposition"][verdict][entry_key(responsibility, fault_domain, verdict)][mode]
+
+
+def actions_for(verdict: str) -> set[str]:
+    """Every action the matrix already uses for this verdict, anywhere (ADR-076 §1's widening targets)."""
+    return {action for by_mode in matrix()["disposition"][verdict].values() for action in by_mode.values()}
