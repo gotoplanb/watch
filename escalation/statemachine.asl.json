@@ -47,7 +47,8 @@
           "caseId.$": "$.caseId",
           "action": "ESCALATE",
           "actor.$": "$.decision.actor",
-          "reason.$": "$.decision.reason"
+          "reason.$": "$.decision.reason",
+          "fromTier": "T1"
         }
       },
       "ResultPath": "$.commit",
@@ -61,7 +62,8 @@
         "Payload": {
           "caseId.$": "$.caseId",
           "action": "ESCALATE",
-          "actor": "system:auto-escalation"
+          "actor": "system:auto-escalation",
+          "fromTier": "T1"
         }
       },
       "ResultPath": "$.commit",
@@ -112,7 +114,8 @@
           "caseId.$": "$.caseId",
           "action": "ESCALATE",
           "actor.$": "$.decision.actor",
-          "reason.$": "$.decision.reason"
+          "reason.$": "$.decision.reason",
+          "fromTier": "T2"
         }
       },
       "ResultPath": "$.commit",
@@ -126,7 +129,8 @@
         "Payload": {
           "caseId.$": "$.caseId",
           "action": "ESCALATE",
-          "actor": "system:auto-escalation"
+          "actor": "system:auto-escalation",
+          "fromTier": "T2"
         }
       },
       "ResultPath": "$.commit",

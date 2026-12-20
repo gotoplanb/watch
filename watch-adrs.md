@@ -1734,3 +1734,34 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - *Cost:* proposals depend on people grading; an ungraded month proposes nothing.
 
 **As built.** `incidents/autonomy.py` (`status`, `on_grade`, `clear`, `active_override`); `AutonomyOverride` and `TriageDecision.prompt_sha256` (migration 0009); `routing_matrix.entry_key` / `actions_for`; `grading.record_grade` calls `autonomy.on_grade` for triage grades; `triage.run_triage` disposes `no_action` under an active override for AI decisions (matrix decisions are untouched) and says so in the history. Surfaces: `GET /api/triage/autonomy/`, `POST /api/triage/autonomy/overrides/<id>/clear/` (T3), MCP `get_triage_autonomy` / `clear_autonomy_override` (in the ADR-068 contract map), `wt autonomy [clear <id> --reason]`, a "Triage autonomy" section on the reports page, and the `wt guide grading` topic. Details settled while building: an `undetermined` grade counts neither way; a costly miss is a `missed` grade on a decision whose disposition was an action; a slip needs at least 20 graded decisions on the same fingerprint; widening targets are the actions the matrix already uses for that verdict, so `undetermined` never widens. Tests: `test_autonomy.py`.
+
+## ADR-077 — Act on what you saw; the engine is checked by properties and a model
+**Status:** Accepted and built 2026-12-20 · *F-084. Refines ADR-001 ("act if still applicable") and ADR-007 (one token per tier; the commit Lambda as single writer). Adds verification beside ADR-075's eval gate.*
+
+**Context.** Every check Watch had tested examples someone wrote. The engine's risk is orderings: people acting on views that went stale, SLA timeouts, Lambdas that run late or twice. F-084 added property-based tests (Hypothesis) and a TLA+ model checked by TLC. On their first runs they found four defects that example tests had missed:
+1. A stale Escalate skipped a tier. `services.escalate` checked only the stage, so someone looking at T1 after the SLA had moved the case to T2 escalated it to T3. A redelivered escalate commit did the same.
+2. A stale Resolve closed a case another tier now owned locally, where the cloud's stale token would have refused it, so local and cloud disagreed.
+3. A late `record_token` moved a case back a tier. `record_tier_token` set `current_tier` to whatever tier it was given, so a T1 record that finished after the T1 timeout had escalated the case put it back at T1 with a dead token.
+4. A case whose execution ended unresolved could never be resolved in the cloud. A T3 timeout, or Escalate at T3, ends in `EscalationExhausted`. The token is dead, the commit Lambda never runs again, and `SendTaskSuccess` raised an unhandled `TaskTimedOut` (a 500). The same handling silently dropped any action sent while no token was stored (between a commit and the next `record_token`).
+
+**Decision.**
+1. **Act on what you saw.** `services.escalate` and `resolve` take `from_tier` and leave a case that has left it alone. `act()` passes the tier of the view it was given. The ASL's escalate commits pass `fromTier` (their state's tier), and the commit Lambda forwards it. A redelivered commit is a no-op, so an ASL `Retry` on the commit tasks is now safe.
+2. **Refused, not dropped.** `send_outcome` returns False when Step Functions refuses the token (`TaskDoesNotExist`, `TaskTimedOut`, `InvalidToken`) or no token is stored. `act()` then answers 409 ("moved on before your resolve landed; reload"). Locally it checks the committed result the same way. An Escalate that finds the case already at the tier it asked for (a double-click, or the SLA got there first) is not an error.
+3. **A tier is never re-entered.** `record_tier_token` ignores a record for a tier below the case's.
+4. **The API resolves an orphan.** When a resolve's token is refused and `DescribeExecution` says the execution is no longer RUNNING, `act()` calls `services.resolve` itself (with `from_tier`) and writes a history entry saying so. The commit Lambda stays the single writer while an execution runs; an ended execution has no writer, so the API takes over for that one action. If Step Functions can't be asked (no permission, throttled), it refuses rather than guesses. Escalate at T3 still ends the execution and raises the ADR-001 alarm.
+5. **Verification lives with the code.** `test_engine_properties.py` (the lifecycle against a reference model, with stale views, timeouts, redelivered commits and late records), `test_intake_properties.py` (ADR-009: volatile fields, key order and source ids; one open case per key across deliveries and resolves) and `test_autonomy_properties.py` (ADR-076 over random grade histories) run in `make test`. `escalation/spec/EscalationEngine.tla` models the cloud engine: the ASL states, both Lambdas, stale views and timeouts. `make verify-engine` runs TLC (in a Java container, jar pinned by sha256) against these properties:
+   - **Invariants:** tiers in order, resolved once, no zombie timer, the row follows the engine and is never ahead of it.
+   - **Action property:** the tier never goes back.
+   - **Liveness:** every incident closes.
+
+   Each defence is a constant in the model. Turning one off makes TLC print the shortest trace it prevents.
+6. **Not Lean.** Watch's pure logic is finite tables that tests already check exhaustively. Proofs would duplicate the code for little gain.
+
+**Consequences.**
+- *Gain:* the engine's concurrency claims are checked over every interleaving (in the model) and over many random ones (in the code), not argued.
+- *Gain:* a person acting on an old page gets a clear 409 instead of a skipped tier or a silent no-op, and an exhausted case can be closed.
+- *Cost:* the model and the code can drift. The model is reviewed whenever the ASL or `services`' lifecycle functions change, and a property test that needs a new rule is a hint that the model does too.
+- *No IAM change:* the app role already allows `states:DescribeExecution` on the escalation executions (`~/platform` `modules/app/iam.tf`). Not yet exercised in the cloud.
+
+**As built.** `services.escalate/resolve(from_tier=)`, `services._check_landed` / `_resolve_orphan`, `services._rank` (record guard), `escalation.send_outcome` → bool, `escalation.execution_ended`; `fromTier` in the four escalate-commit payloads of `statemachine.asl.json` and in `escalation/lambdas/commit.py`; callers in `cadence`, `triage`. Tests: the three property suites, `test_statemachine_structure.py::test_escalate_commits_name_the_tier_they_commit_from`, and unit tests for the refusal and orphan paths. Model: `escalation/spec/EscalationEngine.{tla,cfg}`, 1,746 distinct states, complete. TLC with each guard off: FromTierGuard → a retried commit puts the row at T3 while the engine enters T2; MonotonicRecord → a late T1 record moves the row back; OrphanResolve → an exhausted case never closes.
+

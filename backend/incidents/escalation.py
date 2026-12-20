@@ -53,27 +53,52 @@ def start_escalation(case) -> str:
     return resp["executionArn"]
 
 
-def send_outcome(case, outcome: str, actor: str = "", reason: str = "") -> None:
+def send_outcome(case, outcome: str, actor: str = "", reason: str = "") -> bool:
     """
     Advance the case's current tier via SendTaskSuccess, carrying the outcome
     (ESCALATE / RESOLVE), the acting user, and their stated reason. The commit Lambda then
     writes the Transition with that actor + reason (ADR-001/007) — the API itself writes no
     state here. (The Lambda already consumed `reason`; only this hop used to drop it — ADR-041.)
 
-    Idempotent: a SendTaskSuccess on an already-consumed token raises TaskDoesNotExist,
-    which we treat as a no-op (ADR-007).
+    Idempotent: a token that is no longer the waiting one (already consumed: TaskDoesNotExist; the
+    tier timed out first: TaskTimedOut; malformed or from an old execution: InvalidToken) means the
+    case moved on before this action landed, which we treat as a no-op (ADR-007, F-084).
+    Returns False then, or when no token is stored (the engine is between tiers); True otherwise
+    (locally, always True: services checks the tier itself).
     """
     token = case.current_task_token
-    if settings.ESCALATION_LOCAL_MODE or not token:
+    if settings.ESCALATION_LOCAL_MODE:
         logger.info(
             "escalation.send_outcome (local) case=%s outcome=%s", case.id, outcome
         )
-        return
+        return True
+    if not token:
+        # Between tiers: the commit cleared the last token and record_token hasn't stored the next.
+        # Nothing holds the case to send to, so the action can't land; say so (F-084).
+        logger.warning("escalation.send_outcome no waiting token case=%s", case.id)
+        return False
     client = _client()
     try:
         client.send_task_success(
             taskToken=token,
             output=json.dumps({"outcome": outcome, "actor": actor, "reason": reason}),
         )
-    except client.exceptions.TaskDoesNotExist:
-        logger.warning("escalation.send_outcome token already consumed case=%s", case.id)
+    except (client.exceptions.TaskDoesNotExist, client.exceptions.TaskTimedOut, client.exceptions.InvalidToken):
+        logger.warning("escalation.send_outcome token no longer waiting case=%s", case.id)
+        return False
+    return True
+
+
+def execution_ended(case) -> bool:
+    """True when the case's execution exists and is no longer RUNNING: it failed (EscalationExhausted),
+    timed out or was aborted without resolving the case, so no task will ever take its token again
+    (F-084). Locally, or if Step Functions can't be asked, False: the caller refuses rather than guesses."""
+    arn = case.escalation_execution_arn
+    if settings.ESCALATION_LOCAL_MODE or not arn or arn.startswith("local:"):
+        return False
+    try:
+        status = _client().describe_execution(executionArn=arn)["status"]
+    except Exception as exc:  # AccessDenied, throttling, a deleted execution: don't act on a guess
+        logger.warning("escalation.execution_ended unknown case=%s error=%s", case.id, type(exc).__name__)
+        return False
+    return status != "RUNNING"

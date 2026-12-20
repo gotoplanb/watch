@@ -89,7 +89,7 @@ def _route_to_t2(pk):
         return
     escalation.send_outcome(row, escalation.OUTCOME_ESCALATE, actor=automation.AUTOMATION_ACTOR, reason=T2_ROUTE_REASON)
     if settings.ESCALATION_LOCAL_MODE:
-        services.escalate(row.pk, actor=automation.AUTOMATION_ACTOR, reason=T2_ROUTE_REASON)
+        services.escalate(row.pk, actor=automation.AUTOMATION_ACTOR, reason=T2_ROUTE_REASON, from_tier="T1")
     assessments.append(row, "automatic_t2_route", "Confirmed impact routed to Tier 2 through the incident engine.", automation.AUTOMATION_ACTOR)
 
 
@@ -102,7 +102,8 @@ def _expire_local_tier(pk, now):
         case.save(update_fields=["sla_deadline_at"])
         assessments.append(case, "escalation_exhausted", "Tier 3 SLA expired. No higher tier is available; operator action is required.", DEADLINE_ACTOR)
     else:
-        services.escalate(pk, actor="system:auto-escalation", reason="Tier SLA deadline expired.")
+        services.escalate(pk, actor="system:auto-escalation", reason="Tier SLA deadline expired.",
+                          from_tier=case.current_tier)
     return True
 
 

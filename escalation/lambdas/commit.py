@@ -20,9 +20,10 @@ def handler(event, context=None):
     actor = event.get("actor") or SYSTEM_ACTOR
     case_id = event["caseId"]
     reason = event.get("reason", "")
+    from_tier = event.get("fromTier")  # the ASL state committing; a redelivered commit is a no-op (F-084)
 
     if action == "ESCALATE":
-        case = services.escalate(case_id, actor=actor, reason=reason)
+        case = services.escalate(case_id, actor=actor, reason=reason, from_tier=from_tier)
     elif action == "RESOLVE":
         case = services.resolve(case_id, actor=actor, reason=reason)
     else:

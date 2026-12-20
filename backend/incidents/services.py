@@ -181,11 +181,14 @@ def acknowledge(case_id, actor: str, reason: str = "") -> Case:
 
 
 @transaction.atomic
-def escalate(case_id, actor: str, reason: str = "") -> Case:
+def escalate(case_id, actor: str, reason: str = "", from_tier: str | None = None) -> Case:
     """Advance one tier. Manual (actor=user) and auto (actor=system) share this path. Idempotent via
-    select_for_update + applicability check. Reaching T3 marks the case for review (ADR-069 §4)."""
+    select_for_update + applicability check: `from_tier` is the tier the caller acted from (the view a
+    person saw, the ASL state that committed), and a case that has moved on is left alone, so a stale
+    click or a redelivered commit never skips a tier (F-084). Reaching T3 marks the case for review
+    (ADR-069 §4)."""
     case = Case.objects.select_for_update().get(pk=case_id)
-    if case.stage != CaseStage.INCIDENT:
+    if case.stage != CaseStage.INCIDENT or (from_tier and case.current_tier != from_tier):
         return case
     target = next_tier(case.current_tier)
     if target is None:
@@ -233,6 +236,10 @@ def escalate(case_id, actor: str, reason: str = "") -> Case:
     return case
 
 
+def _rank(tier) -> int:
+    return [t.value for t in Tier].index(str(tier))
+
+
 @transaction.atomic
 def record_tier_token(case_id, tier: str, token: str, sla_seconds: int | None = None) -> Case:
     """Called by the record_token Lambda when Step Functions enters a tier's waitForTaskToken state
@@ -244,6 +251,8 @@ def record_tier_token(case_id, tier: str, token: str, sla_seconds: int | None = 
         return case  # resolved between dispatch and entry: leave it
     if case.current_tier == tier and case.current_task_token == token and case.sla_deadline_at:
         return case
+    if _rank(tier) < _rank(case.current_tier):
+        return case  # a slow or retried record for a tier the case has left: never move it back (F-084)
     if sla_seconds is None:
         sla_seconds = timers.seconds(f"tier_sla_{str(tier).lower()}")  # the catalog, this mode (#77)
     case.current_tier = tier
@@ -257,12 +266,13 @@ def record_tier_token(case_id, tier: str, token: str, sla_seconds: int | None = 
 
 
 @transaction.atomic
-def resolve(case_id, actor: str, reason: str = "") -> Case:
+def resolve(case_id, actor: str, reason: str = "", from_tier: str | None = None) -> Case:
     """RESOLVE: ends the incident stage. Consuming the token (via the caller / send_outcome) ends the
     execution in Succeed, so no zombie timer can later auto-escalate (ADR-007). A case marked for
-    review moves to review; otherwise it closes (ADR-069 §4)."""
+    review moves to review; otherwise it closes (ADR-069 §4). `from_tier` as for escalate: a resolve
+    from a tier the case has left is a no-op, as the stale task token makes it in the cloud (F-084)."""
     case = Case.objects.select_for_update().get(pk=case_id)
-    if case.stage != CaseStage.INCIDENT:
+    if case.stage != CaseStage.INCIDENT or (from_tier and case.current_tier != from_tier):
         return case
     now = timezone.now()
     case.stage = CaseStage.REVIEW if case.needs_review else CaseStage.CLOSED
@@ -331,11 +341,46 @@ def act(case, action: str, *, actor: str, reason: str = "", expected_tier: str |
     if action not in ("escalate", "resolve"):
         raise ActionError("Choose ack, escalate, or resolve.", status=400)
     outcome = escalation.OUTCOME_ESCALATE if action == "escalate" else escalation.OUTCOME_RESOLVE
-    escalation.send_outcome(case, outcome, actor=actor, reason=reason)
+    # Act on what the caller saw: `case` was read before this call, and its token is that tier's, so
+    # in the cloud a stale view's token is rejected; locally from_tier does the same (F-084).
+    seen = case.current_tier
+    sent = escalation.send_outcome(case, outcome, actor=actor, reason=reason)
     if settings.ESCALATION_LOCAL_MODE:
-        return (escalate if action == "escalate" else resolve)(case.id, actor=actor, reason=reason)
-    case.refresh_from_db()
-    return case
+        commit = escalate if action == "escalate" else resolve
+        after = commit(case.id, actor=actor, reason=reason, from_tier=seen)
+    elif not sent and action == "resolve" and escalation.execution_ended(case):
+        return _resolve_orphan(case, actor, reason, seen)
+    else:
+        case.refresh_from_db()
+        after = case
+    # Locally the commit is done, so check it. In the cloud it lands later, through the commit Lambda;
+    # only a token the engine refused tells us now that the case had moved on.
+    if settings.ESCALATION_LOCAL_MODE or not sent:
+        _check_landed(action, seen, after)
+    return after
+
+
+def _resolve_orphan(case, actor, reason, seen) -> Case:
+    """The execution ended without resolving (EscalationExhausted after T3, or aborted), so no commit
+    Lambda will ever write this case again: the API resolves it itself (F-084, ADR-077)."""
+    after = resolve(case.id, actor=actor, reason=reason, from_tier=seen)
+    _check_landed("resolve", seen, after)
+    post_system_event(after, body="Resolved directly: the escalation execution had already ended.",
+                      data={"actor": actor, "execution": case.escalation_execution_arn})
+    return after
+
+
+def _check_landed(action, seen, after) -> None:
+    """A stale view's action is refused, not silently dropped (F-084). An escalate that finds the case
+    already at the next tier (a double-click, the SLA beat them to it) got what it asked for."""
+    if action == "escalate":
+        target = next_tier(seen)
+        if target is None or after.current_tier == target.value:
+            return
+    elif after.stage != CaseStage.INCIDENT:
+        return
+    where = f"at {after.current_tier}" if after.stage == CaseStage.INCIDENT else f"now {after.stage}"
+    raise ActionError(f"{after.number} moved on before your {action} landed ({where}); reload and decide again.")
 
 
 # --- Timeline events, annotations, and RCA assembly (ADR-021) ---

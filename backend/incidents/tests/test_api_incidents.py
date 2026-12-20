@@ -95,7 +95,7 @@ def test_escalate_real_mode_branch_does_not_call_services(client, settings, monk
     # the commit Lambda — so the tier is unchanged in the response here.
     settings.ESCALATION_LOCAL_MODE = False
     from incidents import escalation
-    monkeypatch.setattr(escalation, "send_outcome", lambda *a, **k: None)
+    monkeypatch.setattr(escalation, "send_outcome", lambda *a, **k: True)
     inc = _incident(Tier.T1)
     client.force_authenticate(_user("t1e", "T1"))
     res = client.post(f"/api/cases/{inc.id}/escalate/", {"expected_tier": "T1"}, format="json")

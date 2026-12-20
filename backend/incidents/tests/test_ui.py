@@ -335,7 +335,7 @@ def test_escalate_real_mode_waits_for_the_commit(client, settings, monkeypatch):
     reloads when the commit Lambda moves it (ADR-007, platform#64)."""
     settings.ESCALATION_LOCAL_MODE = False
     from incidents import escalation
-    monkeypatch.setattr(escalation, "send_outcome", lambda *a, **k: None)
+    monkeypatch.setattr(escalation, "send_outcome", lambda *a, **k: True)
     inc = _incident(Tier.T1)
     client.force_login(_user("t1b", "T1"))
     assert _act(client, inc, "escalate").status_code == 409  # no execution yet: nothing to signal

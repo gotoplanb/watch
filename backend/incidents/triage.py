@@ -212,6 +212,7 @@ def run_triage(incident, check: SessionCheck) -> TriageDecision | None:
                 incident.id,
                 actor=TriageDecision.ASSISTANT_ACTOR,
                 reason="false_positive (T1 triage)",
+                from_tier=incident.current_tier,
             )
     elif disposition == TriageDisposition.AUTO_ESCALATE:
         escalation.send_outcome(
@@ -222,6 +223,7 @@ def run_triage(incident, check: SessionCheck) -> TriageDecision | None:
                 incident.id,
                 actor=TriageDecision.ASSISTANT_ACTOR,
                 reason="race-mode policy: internal fault during release window (ADR-037)",
+                from_tier=incident.current_tier,
             )
     return decision
 

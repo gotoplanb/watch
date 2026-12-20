@@ -6,7 +6,7 @@ from django.test import Client
 from rest_framework.test import APIClient
 
 from incidents import assessments, services
-from incidents.models import CaseStage, Status, Tier
+from incidents.models import Case, CaseStage, Status, Tier
 from incidents.tests.factories import make_incident
 
 pytestmark = pytest.mark.django_db
@@ -70,7 +70,9 @@ def test_act_refuses_anything_but_an_open_incident_at_the_expected_tier(settings
     assert bad.value.status == 400
     assert services.act(case, "ack", actor="1").acknowledged_at is not None
     assert services.act(case, "escalate", actor="1").current_tier == "T2"
-    closed = services.act(case, "resolve", actor="1")
+    with pytest.raises(services.ActionError, match="moved on before your resolve landed"):
+        services.act(case, "resolve", actor="1")  # a view from T1; the case is at T2 (F-084)
+    closed = services.act(Case.objects.get(pk=case.pk), "resolve", actor="1")
     with pytest.raises(services.ActionError, match="not an open incident"):
         services.act(closed, "ack", actor="1")
 
@@ -79,10 +81,39 @@ def test_act_in_the_real_engine_only_sends_the_outcome(settings, monkeypatch):
     from incidents import escalation
     settings.ESCALATION_LOCAL_MODE = False
     sent = []
-    monkeypatch.setattr(escalation, "send_outcome", lambda case, outcome, **kw: sent.append(outcome))
+    monkeypatch.setattr(escalation, "send_outcome", lambda case, outcome, **kw: sent.append(outcome) or True)
     case = make_incident()
     assert services.act(case, "escalate", actor="1").current_tier == "T1"  # the commit Lambda moves it
     assert sent == [escalation.OUTCOME_ESCALATE]
+
+
+def test_a_refused_token_is_a_409_in_the_real_engine(settings, monkeypatch):
+    """The case moved on before the action landed (consumed, timed out, between tiers): say so (F-084)."""
+    from incidents import escalation
+    settings.ESCALATION_LOCAL_MODE = False
+    monkeypatch.setattr(escalation, "send_outcome", lambda *a, **k: False)
+    monkeypatch.setattr(escalation, "execution_ended", lambda case: False)
+    case = make_incident(current_tier="T2")
+    with pytest.raises(services.ActionError, match="moved on before your resolve landed"):
+        services.act(case, "resolve", actor="1")
+    with pytest.raises(services.ActionError, match="moved on before your escalate landed"):
+        services.act(case, "escalate", actor="1")
+
+
+def test_the_api_resolves_a_case_whose_execution_ended(settings, monkeypatch):
+    """EscalationExhausted after T3: no task will take the token, so the API resolves it (ADR-077)."""
+    from incidents import escalation
+    settings.ESCALATION_LOCAL_MODE = False
+    monkeypatch.setattr(escalation, "send_outcome", lambda *a, **k: False)
+    monkeypatch.setattr(escalation, "execution_ended", lambda case: True)
+    case = make_incident(current_tier="T3", current_task_token="dead", escalation_execution_arn="arn:x")
+    done = services.act(case, "resolve", actor="1", reason="fixed")
+    assert done.stage in (CaseStage.CLOSED, CaseStage.REVIEW)
+    assert done.current_task_token == ""
+    assert done.history.filter(body__contains="execution had already ended").exists()
+    # only a resolve takes this path: an escalate at T3 on an ended execution changes nothing
+    other = make_incident(current_tier="T3", escalation_execution_arn="arn:y")
+    assert services.act(other, "escalate", actor="1").stage == CaseStage.INCIDENT
 
 
 def test_case_api_actions_and_review(settings):

@@ -80,3 +80,11 @@ def test_manual_commits_forward_the_human_reason():
         payload = STATES[name]["Parameters"]["Payload"]
         assert payload.get("reason.$") == "$.decision.reason", f"{name} must forward the reason"
         assert payload.get("actor.$") == "$.decision.actor", f"{name} must forward the actor"
+
+
+def test_escalate_commits_name_the_tier_they_commit_from():
+    # A redelivered or retried escalate commit must be a no-op, not a second escalation that skips
+    # a tier: services.escalate leaves a case that has already left `fromTier` alone (F-084).
+    for tier in ("T1", "T2"):
+        for kind in ("EscalateCommit", "AutoCommit"):
+            assert STATES[f"{tier}_{kind}"]["Parameters"]["Payload"]["fromTier"] == tier

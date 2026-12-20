@@ -12,6 +12,9 @@ SLA. **ASL orchestrates, Python decides** (ADR-001/007/010).
   (no transition). `lambdas/commit.py` — the **single writer**: calls the shared
   `incidents.services.escalate/resolve`. `lambdas/_bootstrap.py` — `django.setup()`.
 - `test/MockConfigFile.json` — mocked Lambda integrations for the routing tests.
+- `spec/EscalationEngine.tla` + `.cfg` — a TLA+ model of this engine (ASL states, both Lambdas,
+  stale views, timeouts). `make verify-engine` model-checks every interleaving with TLC (ADR-077).
+  Change the ASL or `services`' lifecycle functions → update the model in the same change.
 
 ## Contract (ADR-007/010)
 | Event | Path | Effect |
@@ -21,6 +24,10 @@ SLA. **ASL orchestrates, Python decides** (ADR-001/007/010).
 | Human ACK | **no token call** — Postgres-only, clock keeps running | — |
 | SLA timeout (T1/T2) | `States.Timeout` → `Tn_AutoCommit` | `services.escalate(actor=system:auto-escalation)` |
 | SLA timeout (T3) | `States.Timeout` → `Fail` | failed execution → CloudWatch alarm |
+| Resolve after the execution ended | token refused + `DescribeExecution` not RUNNING | the API calls `services.resolve` itself (ADR-077) |
+
+Escalate commits carry `fromTier` (their state's tier): `services.escalate(from_tier=…)` leaves a
+case that already left it alone, so a retried or redelivered commit never skips a tier (ADR-077).
 
 The API writes no state in real mode — only the commit Lambda does, so manual and
 automatic transitions share one idempotent path (ADR-001). Each `Tn_Wait` sets

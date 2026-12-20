@@ -59,3 +59,6 @@ coverage.xml
 docs/design/duo-latest/
 .backups/
 /.bin/
+
+# Hypothesis example database (F-084)
+.hypothesis/

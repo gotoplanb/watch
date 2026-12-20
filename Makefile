@@ -10,7 +10,7 @@ PY := python3.12
 VENV := backend/.venv
 PYTEST := $(VENV)/bin/pytest
 
-.PHONY: help manual-page lock css css-watch css-check duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations eval-triage operations migrate-dev smoke cli-keys cli-install cli-test \
+.PHONY: help manual-page lock verify-engine csscss-watch css-check duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations eval-triage operations migrate-dev smoke cli-keys cli-install cli-test \
         coverage sonar-scan sonar-scan-only install-hooks integration clean \
         tunnel-domain tunnel-up tunnel-down tunnel-status
 
@@ -76,6 +76,26 @@ status-page: ## Serve the status page (plain HTML/JS, no CDN) on :5173 (API on :
 # One-command working loop (no image build): infra in Docker, app on the host.
 manual-page: ## Build the operating manual's reading page (with Listen) from docs/operating-manual.md -> .bin/
 	python3 docs/manual-page/build.py docs/operating-manual.md .bin/watch-operating-manual.html docs/manual-page/template.html
+
+# TLA+ model of the cloud escalation engine (F-084): TLC checks every interleaving of the ASL,
+# the Lambdas, stale views and timeouts against the invariants in escalation/spec. Runs in a
+# Java container so nothing is installed on the host; the jar is pinned by sha256.
+TLA_VERSION ?= 1.8.0
+TLA_SHA256 ?= b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7
+TLA_JAR := .bin/tla/tla2tools-$(TLA_VERSION).jar
+TLA_IMAGE ?= eclipse-temurin:21-jre
+TLA_SPEC ?= EscalationEngine
+TLA_CFG ?= $(TLA_SPEC).cfg
+
+$(TLA_JAR):
+	mkdir -p .bin/tla
+	curl -sSL -o $@.tmp https://github.com/tlaplus/tlaplus/releases/download/v$(TLA_VERSION)/tla2tools.jar
+	echo "$(TLA_SHA256)  $@.tmp" | shasum -a 256 -c - && mv $@.tmp $@
+
+verify-engine: $(TLA_JAR) ## Model-check the escalation engine with TLC (TLA+, F-084); TLA_CFG=other.cfg to vary it
+	docker run --rm -v "$(CURDIR):/w" -w /w/escalation/spec $(TLA_IMAGE) \
+	  java -XX:+UseParallelGC -cp /w/$(TLA_JAR) tlc2.TLC -workers auto -metadir /tmp/tlc -noGenerateSpecTE \
+	  -config $(TLA_CFG) $(TLA_SPEC).tla
 
 lock: ## Re-pin backend/requirements.lock to what the venv runs (after changing requirements.txt and testing)
 	uv pip freeze --python $(VENV)/bin/python > .bin/installed.txt

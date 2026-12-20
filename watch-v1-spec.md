@@ -92,10 +92,11 @@ status page (S3 + CloudFront) ────────────────�
   - **ACK** ("I've got this, still working") → **Postgres event + audit record only; does *not* consume the token.** An acked-but-unresolved incident still auto-escalates at its SLA deadline — acking is not progress.
   - **Timeout fires** → caught as auto-escalation → advance to next tier (`actor=system:auto-escalation`).
   - This unifies **manual and automatic escalation on one path**.
-  - The API never trusts a client-supplied token: it looks up `current_task_token`, rejects if `current_tier` moved from the client's expected tier (optimistic concurrency), and treats `SendTaskSuccess` on an already-consumed token (`TaskDoesNotExist`) as an idempotent no-op.
+  - The API never trusts a client-supplied token: it looks up `current_task_token`, rejects if `current_tier` moved from the client's expected tier (optimistic concurrency), and treats a token Step Functions refuses (`TaskDoesNotExist`, `TaskTimedOut`, `InvalidToken`, or none stored between tiers) as "the case moved on": a 409, never a silent drop. Every action carries the tier the actor saw (`from_tier`), and the commit Lambda the tier its ASL state commits from (`fromTier`), so a stale click or a retried commit never skips a tier. A resolve on a case whose execution has ended (EscalationExhausted) is committed by the API itself (ADR-077).
 - Python Lambda tasks make every decision ("is it still unacked? who's next? what's the new SLA?") and **write the transition back to Postgres** with an audit record.
 - **Idempotent transitions:** every escalation is "escalate *if still applicable*," never "escalate." Step Functions retries must be safe.
 - **A missed escalation is a failed execution → CloudWatch alarm.** Absence of escalation is itself detectable and alarmable — escalation reliability is provable, not best-effort. (ADR-001)
+- **Verified two ways (ADR-077):** Hypothesis stateful tests drive `services` with random interleavings of actions, stale views, timeouts and redelivered commits (`test_engine_properties.py`); a TLA+ model of the cloud engine (`escalation/spec/`) is model-checked by TLC over every interleaving with `make verify-engine`.
 
 ### 4.3 API
 - Django + DRF on **ECS Fargate** behind an ALB.

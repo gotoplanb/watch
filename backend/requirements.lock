@@ -104,6 +104,10 @@ httpx-sse==0.4.3
     # via
     #   -c ../.bin/installed.txt
     #   mcp
+hypothesis==6.177.1
+    # via
+    #   -c ../.bin/installed.txt
+    #   -r requirements.txt
 idna==3.18
     # via
     #   -c ../.bin/installed.txt
@@ -334,6 +338,10 @@ six==1.17.0
     # via
     #   -c ../.bin/installed.txt
     #   python-dateutil
+sortedcontainers==2.4.0
+    # via
+    #   -c ../.bin/installed.txt
+    #   hypothesis
 sqlparse==0.5.5
     # via
     #   -c ../.bin/installed.txt
