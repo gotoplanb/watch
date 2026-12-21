@@ -10,6 +10,7 @@ from .models import (
     ErrorSpan,
     Case,
     FeedDelivery,
+    FeedReply,
     FeedSubscriber,
     Timer,
     TimerChange,
@@ -58,6 +59,17 @@ class FeedDeliveryAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False  # written only by sending a communication
+
+
+@admin.register(FeedReply)
+class FeedReplyAdmin(admin.ModelAdmin):
+    """What subscribers told us (ADR-079). Written only through the feed's API and MCP tools."""
+    list_display = ["subscriber", "case", "kind", "verify", "verdict", "created_at"]
+    list_filter = ["subscriber", "kind", "verdict"]
+    readonly_fields = [f.name for f in FeedReply._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
 
 
 @admin.register(Transition)

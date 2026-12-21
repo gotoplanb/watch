@@ -6,12 +6,20 @@ subscriber. Subscribers read their entries in delivery order over `GET /api/feed
 case number and service so the customer can refer to it.
 """
 import re
+from datetime import timedelta
 
-from .models import OPEN_STAGES, FeedDelivery, FeedSubscriber
+from django.db import transaction
+from django.utils import timezone
+
+from . import events
+from .assessments import append
+from .models import OPEN_STAGES, Case, FeedDelivery, FeedReply, FeedSubscriber
 
 PREFIX = "feed:"
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 MAX_LIMIT = 100
+MAX_BODY = 4000          # characters in one reply
+MAX_REPLIES_PER_HOUR = 60  # per subscriber, across its cases (ADR-079: bounded, like ADR-027)
 
 
 def is_feed(recipient: str) -> bool:
@@ -61,7 +69,9 @@ def deliver(case, communication, revision, now) -> list[str]:
 
 def entry(delivery) -> dict:
     case = delivery.communication.case
-    return {
+    request = ({"request": {"verify": delivery.revision.verify, "request_id": str(delivery.communication_id)}}
+               if delivery.revision.verify else {})
+    return {**request,
         "cursor": delivery.pk,
         "case": case.number,
         "service": case.service,
@@ -102,3 +112,115 @@ def latest_cursor(subscriber) -> int:
     """The cursor that means "from now": the subscriber's newest delivery, or 0."""
     last = FeedDelivery.objects.filter(subscriber=subscriber).order_by("-pk").values_list("pk", flat=True).first()
     return last or 0
+
+
+# --- the customer writes back (ADR-079) ---
+
+def _bounded(subscriber, body) -> str:
+    body = (body or "").strip()
+    if len(body) > MAX_BODY:
+        raise ValueError(f"Keep it to {MAX_BODY} characters.")
+    recent = FeedReply.objects.filter(subscriber=subscriber,
+                                      created_at__gte=timezone.now() - timedelta(hours=1)).count()
+    if recent >= MAX_REPLIES_PER_HOUR:
+        raise ValueError(f"That's {MAX_REPLIES_PER_HOUR} replies in the last hour; wait a little, "
+                         "or tell the Watch team through your usual contact.")
+    return body
+
+
+def case_on_feed(subscriber, number: str) -> Case:
+    """A case that was sent to this subscriber's feed; LookupError for any other (no hint it exists)."""
+    delivery = (FeedDelivery.objects.filter(subscriber=subscriber,
+                                            communication__case__number=(number or "").strip().upper())
+                .select_related("communication__case").first())
+    if delivery is None:
+        raise LookupError(f"No case {number!r} on your feed.")
+    return delivery.communication.case
+
+
+def _record(subscriber, case, kind, body, *, request=None, verify="", verdict=""):
+    reply = FeedReply.objects.create(subscriber=subscriber, case=case, request=request, kind=kind,
+                                     verify=verify, verdict=verdict, body=body)
+    who = f"{PREFIX}{subscriber.slug}"
+    if kind == FeedReply.ANSWER:
+        summary = f"{subscriber.name} answered the {verify} check: {verdict.replace('_', ' ')}."
+    else:
+        summary = f"{subscriber.name} sent a message."
+    append(case, "customer_" + kind, summary + (f"\n\n{body}" if body else ""), who,
+           {"subscriber": subscriber.slug, "reply_id": reply.pk, "request_id": str(request.pk) if request else "",
+            "verify": verify, "verdict": verdict, "customer_reported": True})
+    payload = {"case": case.number, "subscriber": subscriber.slug, "kind": kind, "verify": verify,
+               "verdict": verdict, "reply_id": reply.pk}
+    transaction.on_commit(lambda: events.emit("case.customer_reported", payload))
+    return reply
+
+
+@transaction.atomic
+def answer(subscriber, request_id: str, verdict: str, details: str = ""):
+    """Answer a verification request that was sent to this feed: impact (affected | not_affected) or
+    recovery (recovered | still_affected). A later answer to the same request supersedes the earlier."""
+    delivery = (FeedDelivery.objects.filter(subscriber=subscriber, communication_id=_uuid(request_id))
+                .select_related("communication__case", "revision").first())
+    if delivery is None or not delivery.revision.verify:
+        raise LookupError(f"No verification request {request_id!r} on your feed.")
+    verify = delivery.revision.verify
+    allowed = FeedReply.VERDICTS[verify]
+    verdict = (verdict or "").strip().lower()
+    if verdict not in allowed:
+        raise ValueError(f"For a {verify} check, answer {' or '.join(allowed)}.")
+    case = Case.objects.select_for_update().get(pk=delivery.communication.case_id)
+    reply = _record(subscriber, case, FeedReply.ANSWER, _bounded(subscriber, details),
+                    request=delivery.communication, verify=verify, verdict=verdict)
+    if verdict == "still_affected" and case.stage not in OPEN_STAGES:
+        _reopen_as_signal(subscriber, case, reply)
+    return reply
+
+
+@transaction.atomic
+def message(subscriber, number: str, body: str):
+    """A message on a case sent to this feed: information, or a question for the Watch team."""
+    case = case_on_feed(subscriber, number)
+    body = _bounded(subscriber, body)
+    if not body:
+        raise ValueError("Say something: the message is empty.")
+    return _record(subscriber, case, FeedReply.MESSAGE, body)
+
+
+def _reopen_as_signal(subscriber, case, reply):
+    """The customer says it isn't over after we resolved: a related signal opens a new assessment for
+    the same customer and service, linked to this case (ADR-079 §4, ADR-060), never a silent reopen."""
+    from . import assessments, services
+    new, _ = assessments.receive(
+        title=f"{subscriber.name} still affected after {case.number}", source="customer",
+        signal=f"{subscriber.name} reports they are still affected after {case.number} was resolved.",
+        customer=case.customer, service=case.service, supplier=case.supplier,
+        source_event_id=f"feed-reply-{reply.pk}", actor=f"{PREFIX}{subscriber.slug}")
+    services.link_records(new, case, kind="relates_to", actor=f"{PREFIX}{subscriber.slug}")
+    append(case, "related_signal", f"{subscriber.name} is still affected; opened {new.number}.",
+           f"{PREFIX}{subscriber.slug}", {"case": new.number, "reply_id": reply.pk})
+
+
+def _uuid(value):
+    import uuid
+    try:
+        return uuid.UUID(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def verification(case) -> list[dict]:
+    """Per subscriber, the latest answer to each kind of check on this case: what each customer says
+    about impact and recovery, or nothing yet (ADR-079 §4: recorded, not blocking)."""
+    latest = {}
+    for reply in case.feed_replies.filter(kind=FeedReply.ANSWER).select_related("subscriber"):
+        latest[(reply.subscriber.slug, reply.verify)] = reply
+    asked = (FeedDelivery.objects.filter(communication__case=case).exclude(revision__verify="")
+             .select_related("subscriber", "revision"))
+    out = {}
+    for delivery in asked:
+        row = out.setdefault(delivery.subscriber.slug, {"feed": delivery.subscriber.slug, "impact": None,
+                                                        "recovery": None})
+        reply = latest.get((delivery.subscriber.slug, delivery.revision.verify))
+        row[delivery.revision.verify] = ({"verdict": reply.verdict, "details": reply.body,
+                                          "at": reply.created_at.isoformat()} if reply else "asked, no answer yet")
+    return list(out.values())

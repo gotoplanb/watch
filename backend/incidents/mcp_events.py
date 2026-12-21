@@ -59,6 +59,12 @@ DESCRIPTOR = {
             "subject": {"type": "string"},
             "body": {"type": "string"},
             "sent_at": {"type": "string", "format": "date-time"},
+            "request": {
+                "type": "object",
+                "description": "Present when Watch asks you to check your own systems and answer (ADR-079).",
+                "properties": {"verify": {"type": "string", "enum": ["impact", "recovery"]},
+                               "request_id": {"type": "string"}},
+            },
         },
         "required": ["case", "kind", "subject", "body", "sent_at"],
     },

@@ -59,7 +59,7 @@ def communication_json(c: Communication, revisions=False) -> dict:
     current = c.current
     out = {"id": str(c.id), "case": c.case.number, "purpose": c.purpose,
            "state": c.state, "revision": c.revision, "auto_send": c.auto_send,
-           "subject": current.subject, "recipients": current.recipients,
+           "subject": current.subject, "recipients": current.recipients, "verify": current.verify,
            "review_deadline": _iso(c.review_deadline), "sla_deadline": _iso(c.sla_deadline),
            "sent_at": _iso(c.sent_at), "sent_by": c.sent_by, "is_automatic": c.is_automatic,
            "suppression_reason": c.suppression_reason}
@@ -67,7 +67,7 @@ def communication_json(c: Communication, revisions=False) -> dict:
         out["body"] = current.body
         out["revisions"] = [{"version": r.version, "subject": r.subject, "body": r.body,
                              "recipients": r.recipients, "actor": r.actor,
-                             "auto_send_approved": r.auto_send_approved,
+                             "auto_send_approved": r.auto_send_approved, "verify": r.verify,
                              "created_at": _iso(r.created_at)} for r in c.revisions.all()]
     return out
 
@@ -219,7 +219,10 @@ def _apply_communication(user, row, name, data):
     form = RevisionForm(prefixed("draft", data)[0], prefix="draft")
     if not form.is_valid():
         return status.HTTP_400_BAD_REQUEST, {"detail": "Check the draft fields.", "errors": form.errors.get_json_data()}
-    communications.edit(row.pk, actor=actor, **form.cleaned_data)
+    fields = dict(form.cleaned_data)
+    if "verify" not in data:  # an edit that doesn't mention the request keeps it
+        fields.pop("verify")
+    communications.edit(row.pk, actor=actor, **fields)
     return None
 
 

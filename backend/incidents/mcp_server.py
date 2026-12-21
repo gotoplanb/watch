@@ -78,7 +78,7 @@ class PrincipalToolList(MethodMiddleware):
 mcp = MCPServer("Watch", extensions=mcp_events.extensions(_feed_subscriber.get), middleware=[PrincipalToolList()])
 
 
-FEED_TOOLS = {"list_status_updates"}  # the only tools a feed subscriber may call
+FEED_TOOLS = {"list_status_updates", "answer_request", "send_message"}  # the only tools a feed subscriber may call
 
 
 def _tool(fn):
@@ -216,6 +216,7 @@ def get_case(number: str) -> dict:
     detail["communications"] = [operations_api.communication_json(c) for c in case.communications.all()]
     detail["engagements"] = [operations_api.engagement_json(e) for e in case.engagements.all()]
     detail["corrective_actions"] = [operations_api.remediation_json(t) for t in case.remediations.all()]
+    detail["customer_verification"] = feed.verification(case)  # ADR-079: what each customer's feed says
     detail["next"] = _next_steps(case)
     return detail
 
@@ -483,10 +484,11 @@ def list_communications(number: str) -> list[dict] | dict:
 
 @_tool
 def draft_communication(number: str, recipients: str, subject: str = "", body: str = "",
-                        purpose: str = "update", auto_send: bool = False) -> dict:
+                        purpose: str = "update", auto_send: bool = False, verify: str = "") -> dict:
     """Draft a communication. Subject and body default to Watch's drafted text. It enters a human
-    review window; auto_send authorizes delivery when the window expires."""
-    payload = {"recipients": recipients, "purpose": purpose, "auto_send": auto_send}
+    review window; auto_send authorizes delivery when the window expires. verify=impact or recovery
+    asks the customer's feed (a feed:<name> recipient) to check their own systems and answer."""
+    payload = {"recipients": recipients, "purpose": purpose, "auto_send": auto_send, "verify": verify}
     payload.update({k: v for k, v in (("subject", subject), ("body", body)) if v})
     return _workspace(number, "email", payload)
 
@@ -506,9 +508,13 @@ def _communication(id: str, name: str, data: dict) -> dict:
 
 
 @_tool
-def edit_communication(id: str, subject: str, body: str, recipients: str) -> dict:
-    """Save a new revision of a communication; its deadlines don't move."""
-    return _communication(id, "edit", {"subject": subject, "body": body, "recipients": recipients})
+def edit_communication(id: str, subject: str, body: str, recipients: str, verify: str | None = None) -> dict:
+    """Save a new revision of a communication; its deadlines don't move. verify (impact, recovery or
+    empty) changes the request to the customer's feed; leave it out to keep the current one."""
+    data = {"subject": subject, "body": body, "recipients": recipients}
+    if verify is not None:
+        data["verify"] = verify
+    return _communication(id, "edit", data)
 
 
 @_tool
@@ -756,15 +762,49 @@ def get_timers() -> dict:
 def list_status_updates(after: int = 0, limit: int = 50) -> dict:
     """For status-feed subscribers (a `wf_` key): the updates sent to your feed, oldest first, after
     the cursor `after` (0 = from the start). Each has the case number, service, kind (initial,
-    update, resolved), subject, body and sent time. Pass back `next` to get only newer ones."""
-    subscriber_id = _feed_subscriber.get()
-    subscriber = FeedSubscriber.objects.filter(pk=subscriber_id, active=True).first() if subscriber_id else None
+    update, resolved), subject, body and sent time. Pass back `next` to get only newer ones. An
+    update with a `request` asks you to check your own systems and answer with answer_request."""
+    subscriber = _feed_principal()
     if subscriber is None:
         return {"error": "list_status_updates is for status-feed subscribers; connect with your feed's wf_ key."}
     try:
         return feed.updates_for(subscriber, after, limit)
     except ValueError as exc:
         return {"error": str(exc)}
+
+
+def _feed_principal() -> FeedSubscriber | None:
+    subscriber_id = _feed_subscriber.get()
+    return FeedSubscriber.objects.filter(pk=subscriber_id, active=True).first() if subscriber_id else None
+
+
+def _feed_reply(act) -> dict:
+    subscriber = _feed_principal()
+    if subscriber is None:
+        return {"error": "This tool is for status-feed subscribers; connect with your feed's wf_ key."}
+    try:
+        reply = act(subscriber)
+    except (LookupError, ValueError) as exc:
+        return {"error": str(exc)}
+    return {"recorded": True, "case": reply.case.number, "kind": reply.kind, "verify": reply.verify,
+            "verdict": reply.verdict, "at": reply.created_at.isoformat()}
+
+
+@_tool
+def answer_request(request_id: str, verdict: str, details: str = "") -> dict:
+    """For status-feed subscribers: answer a verification request from an update on your feed (its
+    `request.request_id`). Check your own systems first. For an impact check answer affected or
+    not_affected; for a recovery check answer recovered or still_affected. In details, say what you
+    saw (error rates, affected users, what still isn't working). A later answer supersedes yours."""
+    return _feed_reply(lambda sub: feed.answer(sub, request_id, verdict, details))
+
+
+@_tool
+def send_message(case: str, body: str) -> dict:
+    """For status-feed subscribers: send the Watch team a message on a case from your feed (e.g.
+    CASE-0000-0042): something you've noticed, more detail, or a question. A person on the Watch
+    team reviews any reply before it reaches your feed."""
+    return _feed_reply(lambda sub: feed.message(sub, case, body))
 
 
 # Every case life-cycle action and the tool that does it (ADR-068). The contract test fails when an

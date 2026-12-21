@@ -20,6 +20,9 @@ class CommunicationForm(StyledForm):
     sla_seconds = forms.IntegerField(min_value=1, max_value=604800, initial=900, label="Communication SLA (seconds)")
     purpose = forms.ChoiceField(choices=[("update", "Status update"), ("initial", "Initial response")])
     auto_send = forms.BooleanField(required=False, label="Authorize automatic local delivery when review expires")
+    verify = forms.ChoiceField(required=False, label="Ask the customer's feed to verify",
+                               choices=[("", "No request"), ("impact", "Verify impact"), ("recovery", "Verify recovery")],
+                               help_text="Needs a feed:<name> recipient. Their answer lands on the case (ADR-079).")
 
     def clean_recipients(self):
         try:

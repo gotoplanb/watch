@@ -503,7 +503,7 @@ def test_feed_reads_with_the_feed_key_not_a_user_key(server, capsys, tmp_path):
     server.reply("GET", "/api/feed/?after=3&limit=50", body={"feed": "acme", "updates": [], "next": 3,
                                                              "has_more": False})
     cli.main(["feed", "--key-file", str(key_file)])
-    cli.main(["feed", "--key-file", str(key_file), "--after", "3"])
+    cli.main(["feed", "--key-file", str(key_file), "read", "--after", "3"])
     out = capsys.readouterr().out
     assert "[3] 2026-12-21T13:00 CASE-0000-0042 checkout (update)\n  Update: checkout" in out
     assert "next: --after 3" in out
@@ -514,3 +514,29 @@ def test_feed_reads_with_the_feed_key_not_a_user_key(server, capsys, tmp_path):
 def test_feed_explains_a_missing_key_file(server, tmp_path):
     with pytest.raises(SystemExit, match="can't read the feed key file"):
         cli.main(["feed", "--key-file", str(tmp_path / "missing.key")])
+
+
+def test_feed_shows_requests_and_writes_back_with_the_feed_key(server, capsys, tmp_path):
+    key_file = tmp_path / "feed.key"
+    key_file.write_text("wf_1_abc\n")
+    update = {"cursor": 4, "case": "CASE-0000-0042", "service": "checkout", "kind": "initial",
+              "subject": "Supplier degraded", "body": "Please check.", "sent_at": "2026-12-21T14:00:00Z",
+              "request": {"verify": "impact", "request_id": "c0ffee"}}
+    server.reply("GET", "/api/feed/?after=0&limit=50", body={"feed": "acme", "updates": [update], "next": 4,
+                                                             "has_more": False})
+    reply = {"id": 1, "case": "CASE-0000-0042", "kind": "answer", "verify": "impact", "verdict": "affected",
+             "body": "4% errors", "at": "2026-12-21T14:01:00Z"}
+    server.reply("POST", "/api/feed/answers/", status=201, body=reply)
+    server.reply("POST", "/api/feed/messages/", status=201, body={**reply, "kind": "message", "verify": "",
+                                                                  "verdict": ""})
+    cli.main(["feed", "--key-file", str(key_file)])
+    cli.main(["feed", "--key-file", str(key_file), "answer", "c0ffee", "affected", "4% errors"])
+    cli.main(["feed", "--key-file", str(key_file), "message", "case-42", "is search affected too?"])
+    out = capsys.readouterr().out
+    assert "please verify impact" in out and "answer c0ffee" in out
+    assert "Recorded on CASE-0000-0042: impact check: affected." in out
+    assert "Recorded on CASE-0000-0042: message." in out
+    posts = [c for c in server.calls if c[0] == "POST"]
+    assert posts[0][3] == {"request_id": "c0ffee", "verdict": "affected", "details": "4% errors"}
+    assert posts[1][3] == {"case": "CASE-0000-0042", "body": "is search affected too?"}
+    assert all(c[2]["Authorization"] == "Bearer wf_1_abc" for c in posts)

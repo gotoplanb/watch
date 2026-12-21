@@ -100,14 +100,29 @@ def main(argv=None) -> int:
         return 130
 
 
-def _read_feed(client: Api, args):
-    """A customer's feed, read with their wf_ key from a file (ADR-078), not a user's key."""
+def _feed(args, client: Api):
+    """A customer's feed, with their wf_ key from a file (ADR-078/079), never a user's key."""
     try:
         key = Path(args.key_file).expanduser().read_text().strip()
     except OSError as exc:
         raise SystemExit(f"wt: can't read the feed key file: {exc.strerror}") from None
-    return request("GET", client.url(f"feed/?after={args.after}&limit={args.limit}"),
-                   headers={"Authorization": f"Bearer {key}"})
+    auth = {"Authorization": f"Bearer {key}"}
+    match args.feed_action:
+        case "answer":
+            body = {"request_id": args.request_id, "verdict": args.verdict, "details": args.details}
+            _out(args, request("POST", client.url("feed/answers/"), body=body, headers=auth), _print_reply)
+        case "message":
+            body = {"case": canonical_number(args.case), "body": args.body}
+            _out(args, request("POST", client.url("feed/messages/"), body=body, headers=auth), _print_reply)
+        case _:
+            after, limit = getattr(args, "after", 0), getattr(args, "limit", 50)
+            _out(args, request("GET", client.url(f"feed/?after={after}&limit={limit}"), headers=auth), _print_feed)
+
+
+def _print_reply(reply):
+    what = (f"{reply['verify']} check: {reply['verdict'].replace('_', ' ')}" if reply["kind"] == "answer"
+            else "message")
+    print(f"Recorded on {reply['case']}: {what}.")
 
 
 def _print_feed(reply):
@@ -116,6 +131,9 @@ def _print_feed(reply):
     for update in reply["updates"]:
         print(f"[{update['cursor']}] {update['sent_at'][:16]} {update['case']} {update['service']} "
               f"({update['kind']})\n  {update['subject']}\n  {update['body']}")
+        if update.get("request"):
+            print(f"  → please verify {update['request']['verify']}: "
+                  f"wt feed --key-file … answer {update['request']['request_id']} <verdict> \"what you saw\"")
     print(f"next: --after {reply['next']}" + (" (more waiting)" if reply["has_more"] else ""))
 
 
@@ -202,7 +220,7 @@ def run(args, client: Api):
             reply = client.get("digest/")
             _out(args, reply, lambda r: print(_digest_text(r["digest"])))
         case "feed":
-            _out(args, _read_feed(client, args), _print_feed)
+            _feed(args, client)
         case "timers":
             _out(args, client.get("timers/"), _print_timers)
         case "timer":

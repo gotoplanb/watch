@@ -456,12 +456,27 @@ def _feed(sub):
                     "recipients include feed:<name>, once it is sent (ADR-078). The customer reads it with "
                     "their own wf_ key, never a user's: the key file comes from `manage.py feed_key <name> "
                     "--write <file>`. Pass back the printed cursor with --after to see only newer updates. "
-                    "The same feed is the list_status_updates tool over MCP.",
+                    "The same feed is the list_status_updates tool over MCP.\n\n"
+                    "The customer also writes back (ADR-079): an update may carry a request to verify impact "
+                    "or recovery, which they answer after checking their own systems, and they can send a "
+                    "message on any case from their feed. Both land in the case history as customer-reported "
+                    "evidence; Watch's replies are reviewed communications.",
                     ["wt feed --key-file ~/.config/watch/feed-acme.key",
-                     "wt feed --key-file ~/.config/watch/feed-acme.key --after 12"])
+                     "wt feed --key-file ~/.config/watch/feed-acme.key read --after 12",
+                     "wt feed --key-file ~/.config/watch/feed-acme.key answer <request_id> affected \"checkout errors at 4%\"",
+                     "wt feed --key-file ~/.config/watch/feed-acme.key message CASE-0000-0042 \"is search affected too?\""])
     feed.add_argument("--key-file", required=True, help="File holding the feed's wf_ key.")
-    feed.add_argument("--after", type=int, default=0, help="Only updates after this cursor.")
-    feed.add_argument("--limit", type=int, default=50, help="At most this many (1-100).")
+    actions = feed.add_subparsers(dest="feed_action", metavar="ACTION")
+    read = actions.add_parser("read", help="The updates sent to this feed (the default).")
+    read.add_argument("--after", type=int, default=0, help="Only updates after this cursor.")
+    read.add_argument("--limit", type=int, default=50, help="At most this many (1-100).")
+    answer = actions.add_parser("answer", help="Answer a verification request from an update.")
+    answer.add_argument("request_id", help="The update's request_id.")
+    answer.add_argument("verdict", help="impact: affected | not_affected; recovery: recovered | still_affected.")
+    answer.add_argument("details", nargs="?", default="", help="What you saw.")
+    message = actions.add_parser("message", help="Send the Watch team a message on a case from this feed.")
+    message.add_argument("case", help="CASE-… number from an update.")
+    message.add_argument("body")
 
 
 def _autonomy(sub):

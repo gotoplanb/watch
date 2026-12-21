@@ -54,6 +54,19 @@ def _version(communication, expected):
         raise AssessmentConflict("This draft changed. Refresh before acting on it.")
 
 
+VERIFY = {"", "impact", "recovery"}
+
+
+def _verify(verify, recipients) -> str:
+    """A verification request (ADR-079) needs a feed to ask; returns the checked value."""
+    verify = (verify or "").strip().lower()
+    if verify not in VERIFY:
+        raise ValueError("verify must be impact, recovery, or empty.")
+    if verify and not feed.split(recipients)[1]:
+        raise ValueError("A verification request asks a customer's feed: add a feed:<name> recipient.")
+    return verify
+
+
 def _content(subject, body, recipients):
     if not subject.strip() or len(subject) > 512 or "\n" in subject or "\r" in subject:
         raise ValueError("Provide a single-line subject of at most 512 characters.")
@@ -64,7 +77,7 @@ def _content(subject, body, recipients):
 
 @transaction.atomic
 def draft(pk, *, actor, subject, body, recipients, review_seconds=None, sla_seconds=None,
-          auto_send=False, purpose="update", sla_deadline=None):
+          auto_send=False, purpose="update", sla_deadline=None, verify=""):
     assessment = Case.objects.select_for_update().get(pk=pk)
     # Unset windows come from the timer catalog, for the case's policy and the current mode (#77).
     if review_seconds is None:
@@ -73,6 +86,7 @@ def draft(pk, *, actor, subject, body, recipients, review_seconds=None, sla_seco
         sla_seconds = timers.seconds("communication_sla", policy=assessment.automation_policy)
     subject, body, recipients = _content(subject, body, recipients)
     feed.check_scope(assessment, recipients)
+    verify = _verify(verify, recipients)
     if not 1 <= review_seconds <= 86400 or not 1 <= sla_seconds <= 604800:
         raise ValueError("Choose a positive review window and SLA within the supported range.")
     if purpose not in {"initial", "update"}:
@@ -85,10 +99,11 @@ def draft(pk, *, actor, subject, body, recipients, review_seconds=None, sla_seco
         review_deadline=min(now + timedelta(seconds=review_seconds), deadline), sla_deadline=deadline,
     )
     CommunicationRevision.objects.create(communication=row, version=1, subject=subject, body=body,
-                                          recipients=recipients, actor=actor, auto_send_approved=auto_send)
+                                          recipients=recipients, actor=actor, auto_send_approved=auto_send,
+                                          verify=verify)
     append(assessment, "communication_drafted", f"Drafted: {subject}", actor,
            {"communication_id": str(row.pk), "revision": 1, "recipients": recipients,
-            "auto_send_approved": auto_send})
+            "auto_send_approved": auto_send, "verify": verify})
     append(assessment, "review_window_started", "Human communication review window started.", actor,
            {"communication_id": str(row.pk), "review_deadline": row.review_deadline.isoformat(),
             "sla_deadline": deadline.isoformat()})
@@ -96,18 +111,20 @@ def draft(pk, *, actor, subject, body, recipients, review_seconds=None, sla_seco
 
 
 @transaction.atomic
-def edit(pk, *, actor, expected_version, subject, body, recipients, auto_send):
+def edit(pk, *, actor, expected_version, subject, body, recipients, auto_send, verify=None):
+    """A new revision. `verify=None` keeps the current revision's request."""
     assessment, row = _lock(pk)
     _version(row, expected_version)
     if row.state != "review" or timezone.now() >= row.review_deadline:
         raise AssessmentConflict("The review window has closed. This draft can no longer be edited.")
     subject, body, recipients = _content(subject, body, recipients)
     feed.check_scope(assessment, recipients)
+    verify = _verify(row.current.verify if verify is None else verify, recipients)
     row.revision += 1
     row.auto_send = auto_send
     CommunicationRevision.objects.create(communication=row, version=row.revision, subject=subject,
                                           body=body, recipients=recipients, actor=actor,
-                                          auto_send_approved=auto_send)
+                                          auto_send_approved=auto_send, verify=verify)
     row.save(update_fields=["revision", "auto_send"])
     append(assessment, "communication_edited", f"Draft revision {row.revision} saved; deadline unchanged.", actor,
            {"communication_id": str(row.pk), "revision": row.revision, "auto_send_approved": auto_send})

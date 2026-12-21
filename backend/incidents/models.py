@@ -979,6 +979,9 @@ class CommunicationRevision(models.Model):
     recipients = models.JSONField()
     actor = models.CharField(max_length=128)
     auto_send_approved = models.BooleanField(default=False)
+    # A request to the feeds it reaches (ADR-079): ask the customer to verify impact or recovery.
+    verify = models.CharField(max_length=16, blank=True, default="",
+                              choices=[("", "No request"), ("impact", "Verify impact"), ("recovery", "Verify recovery")])
     created_at = models.DateTimeField(auto_now_add=True)
     objects = CaseEventQuerySet.as_manager()
 
@@ -1046,6 +1049,27 @@ class FeedDelivery(models.Model):
     class Meta:
         ordering = ["id"]
         constraints = [models.UniqueConstraint(fields=["subscriber", "communication"], name="unique_feed_delivery")]
+
+
+class FeedReply(models.Model):
+    """What a feed subscriber tells us (ADR-079): an answer to a verification request, or a message on
+    a case sent to its feed. Customer-reported evidence: untrusted text, shown as data, never obeyed."""
+    ANSWER, MESSAGE = "answer", "message"
+    VERDICTS = {"impact": ("affected", "not_affected"), "recovery": ("recovered", "still_affected")}
+
+    subscriber = models.ForeignKey(FeedSubscriber, related_name="replies", on_delete=models.PROTECT)
+    case = models.ForeignKey(Case, related_name="feed_replies", on_delete=models.PROTECT)
+    request = models.ForeignKey(Communication, null=True, blank=True, related_name="feed_replies",
+                                on_delete=models.PROTECT)
+    kind = models.CharField(max_length=8, choices=[(ANSWER, "Answer"), (MESSAGE, "Message")])
+    verify = models.CharField(max_length=16, blank=True, default="")
+    verdict = models.CharField(max_length=16, blank=True, default="")
+    body = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["subscriber", "created_at"], name="feedreply_rate_idx")]
 
 
 class TierDigest(models.Model):

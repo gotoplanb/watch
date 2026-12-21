@@ -72,8 +72,10 @@ ACTIONS = {
         {"recipients": "comma-separated addresses", "subject": "default: drafted from the case",
          "body": "default: drafted from the case", "purpose": "update | initial (default: update)",
          "review_seconds": "review window (default 300)", "sla_seconds": "deadline to reach the "
-         "customer (default 900)", "auto_send": "true: send by itself when review expires"},
-        ["Delivery is a local outbox today (`wt outbox`)."],
+         "customer (default 900)", "auto_send": "true: send by itself when review expires",
+         "verify": "impact | recovery: ask the customer's feed (a feed:<name> recipient) to check and answer"},
+        ["Delivery is a local outbox today (`wt outbox`). A feed:<name> recipient also posts it to that "
+         "customer's status feed (`wt feed`)."],
     ),
     "engage": (
         "Page a specialist for knowledge, without escalating. No tier or clock change.",

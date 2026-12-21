@@ -362,7 +362,7 @@ def communication_detail(request, pk):
     row = get_object_or_404(Communication.objects.select_related("case"), pk=pk)
     current = row.current
     initial = {"subject": current.subject, "body": current.body, "recipients": ", ".join(current.recipients),
-               "auto_send": row.auto_send, "expected_version": row.revision}
+               "auto_send": row.auto_send, "verify": current.verify, "expected_version": row.revision}
     form = RevisionForm(request.POST if request.POST.get("action") == "edit" else None, prefix="draft", initial=initial)
     error, code = "", 200
     allowed = _can_manage_case(request.user, row.case)

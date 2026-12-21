@@ -217,7 +217,7 @@ def test_a_feed_subscriber_can_call_no_case_tool(as_feed):
     names = [t.name for t in mcp_server.mcp._tool_manager.list_tools()]
     assert "list_status_updates" in names
     for name in names:
-        if name == "list_status_updates":
+        if name in mcp_server.FEED_TOOLS:
             continue
         fn = getattr(mcp_server, name)
         args = {p.name: _dummy(p) for p in inspect.signature(fn).parameters.values()}
@@ -324,9 +324,9 @@ def _listed(principal_var, value):
 
 def test_each_caller_lists_only_what_it_can_use():
     tools, prompts = _listed(mcp_server._feed_subscriber, _subscriber().pk)
-    assert (tools, prompts) == ({"list_status_updates"}, set())
+    assert (tools, prompts) == (mcp_server.FEED_TOOLS, set())
     user = User.objects.create_user("t1a")
     tools, prompts = _listed(mcp_server._principal, user.pk)
-    assert "list_status_updates" not in tools
+    assert not tools & mcp_server.FEED_TOOLS
     assert {"list_cases", "get_case", "escalate"} <= tools
     assert "grade_escalations" in prompts
