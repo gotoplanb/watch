@@ -1,7 +1,8 @@
 """
 Watch MCP server (ADR-038) — the AI-assistant tool surface, modeled on conduct's.
 
-A FastMCP (streamable HTTP, stateless) app run as a SEPARATE process from the same image
+An MCPServer (mcp 2.x; streamable HTTP, stateless; serves the 2026-07-28 revision via server/discover and
+legacy initialize clients) run as a SEPARATE process from the same image
 (`manage.py mcp`, the ADR-025/032 same-image-different-command pattern). The ASGI middleware
 below resolves the bearer to a Django USER — either a `wm_` MCP key (ADR-029/030-derived,
 Claude Code/Desktop) or an OAuth access token (claude.ai connectors, `oauth.py`) — and stashes
@@ -13,7 +14,7 @@ is decided per object at call time by the same `permissions`/`services` the web 
 transitions from MCP are indistinguishable from web-UI ones in the audit trail. Mode changes
 need T2 or T3 and a reason (ADR-053): same tools, different powers.
 
-Tools are sync functions (FastMCP runs them in a worker thread, where the Django ORM is fine);
+Tools are sync functions (run in a worker thread, where the Django ORM is fine);
 only the auth middleware is async.
 """
 import contextvars
@@ -23,7 +24,8 @@ from urllib.parse import urlparse
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth.models import User
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from . import apikeys, authentication, checks, feed, oauth, permissions, services
@@ -47,31 +49,30 @@ def _transport_security() -> TransportSecuritySettings:
     )
 
 
-mcp = FastMCP(
-    "Watch",
-    stateless_http=True,
-    streamable_http_path="/mcp",
-    json_response=False,
-    transport_security=_transport_security(),
-)
+mcp = MCPServer("Watch")  # mcp 2.x: answers server/discover (the 2026-07-28 core) and legacy initialize
 
 
 FEED_TOOLS = {"list_status_updates"}  # the only tools a feed subscriber may call
 
 
 def _tool(fn):
-    """Register a SYNC tool body with FastMCP behind an async wrapper that runs it in a worker
-    thread — FastMCP executes sync functions inline on the event loop, where the Django ORM
-    refuses to run. functools.wraps carries the real signature/doc through for the tool schema;
+    """Register a SYNC tool body behind an async wrapper that runs it through Django's
+    sync_to_async (thread_sensitive), so every tool shares Django's sync thread semantics. functools.wraps carries the real signature/doc through for the tool schema;
     the sync function itself is returned so tests call it directly.
 
     The wrapper also refuses any tool but the feed's to a caller with no user (a `wf_` feed
-    subscriber, ADR-078), whatever the tool body checks first."""
+    subscriber, ADR-078), whatever the tool body checks first. mcp 2.x shows the caller only
+    "Error executing tool <name>" for an exception unless it is a ToolError, so the expected,
+    instructive failures (ValueError, PermissionError, LookupError) are re-raised as ToolError with
+    their message; anything unexpected stays hidden."""
     @functools.wraps(fn)
     async def wrapper(**kwargs):
         if fn.__name__ not in FEED_TOOLS and _principal.get() is None:
-            raise ValueError("not authenticated")  # FastMCP returns it as the tool's error
-        return await sync_to_async(fn, thread_sensitive=True)(**kwargs)
+            raise ToolError("not authenticated")
+        try:
+            return await sync_to_async(fn, thread_sensitive=True)(**kwargs)
+        except (ValueError, PermissionError, LookupError) as exc:
+            raise ToolError(str(exc)) from exc
 
     mcp.tool()(wrapper)
     return fn
@@ -986,7 +987,7 @@ def _resolve_bearer_sync(token: str):
 
 
 # thread_sensitive: the auth lookup shares the main sync thread (fast, and keeps sqlite tests
-# from cross-thread lock errors); tool bodies run in FastMCP's own worker threads regardless.
+# from cross-thread lock errors); tool bodies run via sync_to_async regardless.
 _resolve_bearer = sync_to_async(_resolve_bearer_sync, thread_sensitive=True)
 
 
@@ -1048,6 +1049,9 @@ class AuthMiddleware:
 
 
 def build_mcp_app():
-    """The ASGI app `manage.py mcp` serves: FastMCP's streamable-HTTP transport (at /mcp)
+    """The ASGI app `manage.py mcp` serves: MCPServer's streamable-HTTP transport (at /mcp)
     behind the bearer gate, plus resource-metadata discovery."""
-    return AuthMiddleware(mcp.streamable_http_app())
+    return AuthMiddleware(mcp.streamable_http_app(
+        streamable_http_path="/mcp", stateless_http=True, json_response=False,
+        transport_security=_transport_security(),
+    ))

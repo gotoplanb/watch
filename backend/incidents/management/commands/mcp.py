@@ -17,7 +17,7 @@ from incidents.mcp_server import build_mcp_app
 
 
 class Command(BaseCommand):
-    help = "Serve the Watch MCP server (FastMCP, streamable HTTP) on the given port."
+    help = "Serve the Watch MCP server (MCPServer, streamable HTTP) on the given port."
 
     def add_arguments(self, parser):
         parser.add_argument("--host", default="0.0.0.0")

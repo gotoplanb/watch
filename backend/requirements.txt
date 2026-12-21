@@ -7,7 +7,7 @@ django-redis>=5.4,<6           # Valkey-backed cache + sessions (ADR-008)
 boto3>=1.34                    # Step Functions client (ADR-001/007)
 requests>=2.31                 # AppConfig Agent localhost:2772 (ADR-003)
 PyYAML>=6.0                    # triage-matrix.yaml loader (ADR-037)
-mcp>=1.2,<2                    # FastMCP server — the AI-assistant tool surface (ADR-038)
+mcp>=2.4                       # MCPServer — the AI-assistant tool surface (ADR-038); unpinned while building (2026-12-21)
 uvicorn>=0.30                  # serves the MCP ASGI app (manage.py mcp — ADR-038)
 reportlab>=4.2,<5             # RCA PDF export, internal and external (watch#79)
 gunicorn>=21.2                 # served behind ALB on Fargate (§4.3)
@@ -23,6 +23,7 @@ opentelemetry-exporter-otlp-proto-http>=1.27
 opentelemetry-instrumentation-django>=0.48b0
 opentelemetry-instrumentation-psycopg>=0.48b0
 opentelemetry-instrumentation-requests>=0.48b0
+opentelemetry-instrumentation-logging>=0.67b0   # LoggingHandler moved here from the SDK (2026-12-21)
 
 # Dev / test (hermetic units, no Docker/network — spec §6)
 pytest>=8.0

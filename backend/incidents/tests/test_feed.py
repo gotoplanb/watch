@@ -9,6 +9,7 @@ from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import Client
+from mcp.server.mcpserver.exceptions import ToolError
 
 from incidents import apikeys, authentication, communications, feed, mcp_server
 from incidents.models import CaseStage, FeedDelivery, FeedSubscriber
@@ -275,6 +276,28 @@ def test_the_registered_tools_refuse_a_feed_subscriber_before_the_body_runs(as_f
     as_feed(_subscriber())
     manager = mcp_server.mcp._tool_manager
     list_cases = async_to_sync(manager.get_tool("list_cases").fn)
-    with pytest.raises(ValueError, match="not authenticated"):
+    with pytest.raises(ToolError, match="not authenticated"):
         list_cases()
     assert "updates" in async_to_sync(manager.get_tool("list_status_updates").fn)()
+
+
+def _raises(exc):
+    def fail(number):
+        raise exc
+    return fail
+
+
+def test_expected_failures_reach_the_caller_and_unexpected_ones_stay_hidden(as_feed, monkeypatch):
+    from asgiref.sync import async_to_sync
+    user = User.objects.create_user("t1a")
+    token = mcp_server._principal.set(user.pk)
+    try:
+        get_case = async_to_sync(mcp_server.mcp._tool_manager.get_tool("get_case").fn)
+        monkeypatch.setattr(mcp_server, "_get", _raises(LookupError("no such case")))
+        with pytest.raises(ToolError, match="no such case"):
+            get_case(number="CASE-0000-0001")
+        monkeypatch.setattr(mcp_server, "_get", _raises(RuntimeError("internal detail")))
+        with pytest.raises(RuntimeError):  # not a ToolError: the SDK shows only "Error executing tool"
+            get_case(number="CASE-0000-0001")
+    finally:
+        mcp_server._principal.reset(token)
