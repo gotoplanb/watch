@@ -1,7 +1,7 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
-from . import operations_api
+from . import feed_api, operations_api
 from .api_common import MeView
 from .assessment_api import (
     AlertmanagerView,
@@ -44,6 +44,7 @@ urlpatterns = [
     path("diagnostic-rules/", operations_api.diagnostic_rules, name="api-diagnostic-rules"),
     path("subject-areas/", operations_api.subject_areas, name="api-subject-areas"),
     path("outbox/", operations_api.outbox, name="api-outbox"),
+    path("feed/", feed_api.feed_view, name="api-feed"),
     path("timers/", operations_api.timer_list, name="api-timers"),
     path("mode/", operations_api.mode, name="api-mode"),
     path("triage/autonomy/", operations_api.triage_autonomy, name="api-triage-autonomy"),

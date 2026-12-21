@@ -26,11 +26,13 @@ from django.contrib.auth.models import User
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
-from . import authentication, checks, oauth, permissions, services
-from .models import OPEN_STAGES, Case, CaseStage
+from . import apikeys, authentication, checks, feed, oauth, permissions, services
+from .models import OPEN_STAGES, Case, CaseStage, FeedSubscriber
 
 # Set per-request by the auth middleware; read by the tools.
 _principal: contextvars.ContextVar[int | None] = contextvars.ContextVar("mcp_user_id", default=None)
+# A `wf_` status-feed subscriber (ADR-078). Set INSTEAD of _principal, so every case tool refuses it.
+_feed_subscriber: contextvars.ContextVar[int | None] = contextvars.ContextVar("mcp_feed_subscriber", default=None)
 
 
 def _transport_security() -> TransportSecuritySettings:
@@ -54,13 +56,21 @@ mcp = FastMCP(
 )
 
 
+FEED_TOOLS = {"list_status_updates"}  # the only tools a feed subscriber may call
+
+
 def _tool(fn):
     """Register a SYNC tool body with FastMCP behind an async wrapper that runs it in a worker
     thread — FastMCP executes sync functions inline on the event loop, where the Django ORM
     refuses to run. functools.wraps carries the real signature/doc through for the tool schema;
-    the sync function itself is returned so tests call it directly."""
+    the sync function itself is returned so tests call it directly.
+
+    The wrapper also refuses any tool but the feed's to a caller with no user (a `wf_` feed
+    subscriber, ADR-078), whatever the tool body checks first."""
     @functools.wraps(fn)
     async def wrapper(**kwargs):
+        if fn.__name__ not in FEED_TOOLS and _principal.get() is None:
+            raise ValueError("not authenticated")  # FastMCP returns it as the tool's error
         return await sync_to_async(fn, thread_sensitive=True)(**kwargs)
 
     mcp.tool()(wrapper)
@@ -353,6 +363,7 @@ def run_check(number: str, check: str) -> dict:
     """Run a saved diagnostic check against the case (by id or exact name; see list_saved_checks).
     The result lands in the history as evidence."""
     from .models import DiagnosticRule
+    _user()  # before the lookup, so an unauthenticated caller can't probe check names
     rule = (DiagnosticRule.objects.filter(pk=int(check)).first() if str(check).isdigit()
             else DiagnosticRule.objects.filter(name=check).first())
     if rule is None:
@@ -368,6 +379,7 @@ def attach_evidence(number: str, filename: str, content_base64: str, description
 
     from django.core.files.uploadedfile import SimpleUploadedFile
     from django.utils.datastructures import MultiValueDict
+    _user()
     try:
         content = base64.b64decode(content_base64, validate=True)
     except binascii.Error:
@@ -418,6 +430,7 @@ def take_ownership(number: str, reason: str) -> dict:
 def retry(number: str, what: str, reason: str) -> dict:
     """Retry what failed: what=automation (a failed automated assessment) or what=engine (an
     escalation engine that didn't start)."""
+    _user()
     if what not in ("automation", "engine"):
         return {"error": "what must be automation or engine"}
     return _workspace(number, f"retry_{what}", {"reason": reason})
@@ -497,6 +510,7 @@ def engage_specialist(number: str, reason: str, specialist: str = "", area: str 
     """Page a specialist for knowledge, not authority: a named person (username) or a subject area
     (id or name). The tier and its clock don't change."""
     from .models import SubjectArea
+    _user()
     payload = {"reason": reason}
     if specialist:
         payload["target"] = specialist
@@ -707,6 +721,23 @@ def get_timers() -> dict:
     from . import modes, timers
     _user()
     return {"mode": str(modes.current_mode()), "timers": timers.catalog()}
+
+
+# --- status feeds (ADR-078): the one tool a `wf_` feed subscriber may call ---
+
+@_tool
+def list_status_updates(after: int = 0, limit: int = 50) -> dict:
+    """For status-feed subscribers (a `wf_` key): the updates sent to your feed, oldest first, after
+    the cursor `after` (0 = from the start). Each has the case number, service, kind (initial,
+    update, resolved), subject, body and sent time. Pass back `next` to get only newer ones."""
+    subscriber_id = _feed_subscriber.get()
+    subscriber = FeedSubscriber.objects.filter(pk=subscriber_id, active=True).first() if subscriber_id else None
+    if subscriber is None:
+        return {"error": "list_status_updates is for status-feed subscribers; connect with your feed's wf_ key."}
+    try:
+        return feed.updates_for(subscriber, after, limit)
+    except ValueError as exc:
+        return {"error": str(exc)}
 
 
 # Every case life-cycle action and the tool that does it (ADR-068). The contract test fails when an
@@ -947,7 +978,10 @@ def _bearer_from_scope(scope: dict) -> str:
 
 
 def _resolve_bearer_sync(token: str):
-    """Either credential form resolves to a user (shared with the API, ADR-056)."""
+    """A `wf_` key resolves to a feed subscriber (ADR-078); either user credential form resolves to
+    a user (shared with the API, ADR-056)."""
+    if token.startswith("wf_"):
+        return apikeys.subscriber_for_feed_key(token)
     return authentication.resolve_user_bearer(token)
 
 
@@ -998,15 +1032,19 @@ class AuthMiddleware:
             await _send_json(send, json.dumps(meta).encode())
             return
 
-        user = await _resolve_bearer(_bearer_from_scope(scope))
-        if user is None:
+        principal = await _resolve_bearer(_bearer_from_scope(scope))
+        if principal is None:
             await _send_unauthorized(send)
             return
-        reset = _principal.set(user.pk)
+        is_feed = isinstance(principal, FeedSubscriber)
+        # Set both, every request: exactly one principal, never one inherited from an outer context.
+        user_reset = _principal.set(None if is_feed else principal.pk)
+        feed_reset = _feed_subscriber.set(principal.pk if is_feed else None)
         try:
             await self.app(scope, receive, send)
         finally:
-            _principal.reset(reset)
+            _feed_subscriber.reset(feed_reset)
+            _principal.reset(user_reset)
 
 
 def build_mcp_app():

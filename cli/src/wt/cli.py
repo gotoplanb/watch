@@ -100,6 +100,25 @@ def main(argv=None) -> int:
         return 130
 
 
+def _read_feed(client: Api, args):
+    """A customer's feed, read with their wf_ key from a file (ADR-078), not a user's key."""
+    try:
+        key = Path(args.key_file).expanduser().read_text().strip()
+    except OSError as exc:
+        raise SystemExit(f"wt: can't read the feed key file: {exc.strerror}") from None
+    return request("GET", client.url(f"feed/?after={args.after}&limit={args.limit}"),
+                   headers={"Authorization": f"Bearer {key}"})
+
+
+def _print_feed(reply):
+    if not reply["updates"]:
+        print(f"No updates on feed:{reply['feed']} after cursor {reply['next']}.")
+    for update in reply["updates"]:
+        print(f"[{update['cursor']}] {update['sent_at'][:16]} {update['case']} {update['service']} "
+              f"({update['kind']})\n  {update['subject']}\n  {update['body']}")
+    print(f"next: --after {reply['next']}" + (" (more waiting)" if reply["has_more"] else ""))
+
+
 def _out(args, data, human):
     if args.json:
         print(json.dumps(data, indent=2))
@@ -182,6 +201,8 @@ def run(args, client: Api):
         case "digest":
             reply = client.get("digest/")
             _out(args, reply, lambda r: print(_digest_text(r["digest"])))
+        case "feed":
+            _out(args, _read_feed(client, args), _print_feed)
         case "timers":
             _out(args, client.get("timers/"), _print_timers)
         case "timer":

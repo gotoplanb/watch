@@ -1006,6 +1006,48 @@ class OutboxMessage(models.Model):
     transport = models.CharField(max_length=16, default="local")
 
 
+class FeedSubscriber(models.Model):
+    """A customer organisation that follows the updates Watch sends it (ADR-078). Its own principal:
+    not a user, no tier, no case tools. `customers` are the Case.customer values it may see; a
+    communication reaches it only when addressed `feed:<slug>`. `secret` is the rotation seed of its
+    derived `wf_` key (ADR-030's pattern)."""
+    name = models.CharField(max_length=128)
+    slug = models.SlugField(max_length=64, unique=True)
+    customers = models.JSONField(default=list)
+    active = models.BooleanField(default=True)
+    secret = models.CharField(max_length=64, default=_gen_seed)
+    rotated_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def rotate(self):
+        self.secret = _gen_seed()
+        self.rotated_at = timezone.now()
+        self.save(update_fields=["secret", "rotated_at"])
+
+    def covers(self, customer: str) -> bool:
+        return bool(customer) and customer in self.customers
+
+    def __str__(self):
+        return f"feed:{self.slug}"
+
+
+class FeedDelivery(models.Model):
+    """One sent communication on one feed (ADR-078): the entry the subscriber reads, the replay log
+    (its id is the cursor) and the audit of what each customer was told."""
+    subscriber = models.ForeignKey(FeedSubscriber, related_name="deliveries", on_delete=models.PROTECT)
+    communication = models.ForeignKey(Communication, related_name="feed_deliveries", on_delete=models.PROTECT)
+    revision = models.ForeignKey(CommunicationRevision, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=16, choices=[(k, k.capitalize()) for k in ("initial", "update", "resolved")])
+    delivered_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["subscriber", "communication"], name="unique_feed_delivery")]
+
+
 class TierDigest(models.Model):
     """The T2 hourly digest (ADR-051 §6): open T2 incidents, what moved, what stalled. Kept so the
     incident list, the API and MCP can show the latest; emailed to the T2 on call when they have an

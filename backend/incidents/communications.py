@@ -10,7 +10,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from . import events, flags, notify_email, timers
+from . import events, feed, flags, notify_email, timers
 from .assessments import AssessmentConflict, append
 from .models import Case, Communication, CommunicationRevision, OutboxMessage
 
@@ -23,11 +23,16 @@ def validate_recipients(recipients):
     if isinstance(recipients, str):
         recipients = recipients.replace(";", ",").split(",")
     if not isinstance(recipients, list) or not 1 <= len(recipients) <= 30:
-        raise ValueError("Provide between 1 and 30 recipient email addresses.")
+        raise ValueError("Provide between 1 and 30 recipients: email addresses or feed:<name> status feeds.")
     cleaned = []
     for address in recipients:
         if not isinstance(address, str):
             raise ValueError("Each recipient must be an email address.")
+        if feed.is_feed(address):  # a customer's status feed (ADR-078)
+            address = feed.normalize(address)
+            if address not in cleaned:
+                cleaned.append(address)
+            continue
         try:
             validate_email(address.strip())
         except ValidationError as exc:
@@ -67,6 +72,7 @@ def draft(pk, *, actor, subject, body, recipients, review_seconds=None, sla_seco
     if sla_seconds is None:
         sla_seconds = timers.seconds("communication_sla", policy=assessment.automation_policy)
     subject, body, recipients = _content(subject, body, recipients)
+    feed.check_scope(assessment, recipients)
     if not 1 <= review_seconds <= 86400 or not 1 <= sla_seconds <= 604800:
         raise ValueError("Choose a positive review window and SLA within the supported range.")
     if purpose not in {"initial", "update"}:
@@ -96,6 +102,7 @@ def edit(pk, *, actor, expected_version, subject, body, recipients, auto_send):
     if row.state != "review" or timezone.now() >= row.review_deadline:
         raise AssessmentConflict("The review window has closed. This draft can no longer be edited.")
     subject, body, recipients = _content(subject, body, recipients)
+    feed.check_scope(assessment, recipients)
     row.revision += 1
     row.auto_send = auto_send
     CommunicationRevision.objects.create(communication=row, version=row.revision, subject=subject,
@@ -145,18 +152,22 @@ def _deliver(assessment, row, revision, *, actor, automatic):
     via = notify_email.transport()
     now = timezone.now()
     ai_drafted = revision.actor == ASSISTANT
-    notify_email.send(revision.recipients, revision.subject,
-                      revision.body + (AI_FOOTER if automatic and ai_drafted else ""))
+    emails, _ = feed.split(revision.recipients)
+    notify_email.send(emails, revision.subject, revision.body + (AI_FOOTER if automatic and ai_drafted else ""))
+    feeds = feed.deliver(assessment, row, revision, now)
     OutboxMessage.objects.get_or_create(communication=row, defaults={"revision": revision, "delivered_at": now,
                                                                       "transport": via})
     row.state, row.sent_at, row.sent_by, row.is_automatic = "sent", now, actor, automatic
     row.save(update_fields=["state", "sent_at", "sent_by", "is_automatic"])
     label = "AI-drafted, auto-sent" if automatic and ai_drafted else "Delivered"
-    where = "the local outbox" if via == "local" else "email"
+    places = [f"feed:{slug}" for slug in feeds]
+    if emails or not places:
+        places.insert(0, "the local outbox" if via == "local" else "email")
+    where = " and ".join(places)
     append(assessment, "communication_auto_sent" if automatic else "communication_sent",
            f"{label} to {where}: {revision.subject}", actor,
            {"communication_id": str(row.pk), "revision": revision.version, "transport": via,
-            "ai_drafted": ai_drafted, "sla_met": row.sla_met, "sla_deadline": row.sla_deadline.isoformat(),
+            "ai_drafted": ai_drafted, "feeds": feeds, "sla_met": row.sla_met, "sla_deadline": row.sla_deadline.isoformat(),
             "sent_at": now.isoformat()})
     transaction.on_commit(lambda: events.emit("case.update_sent", {
         "case": assessment.number, "communication_id": str(row.pk), "subject": revision.subject,

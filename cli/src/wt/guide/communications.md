@@ -48,3 +48,17 @@ Delivery goes through one email seam. `WATCH_DELIVERY_MODE=local` (the default) 
 outbox with downloadable previews and sends nothing. `django` also sends through Django's email
 backend: the console locally, and SES in the cloud once a sender is verified (ADR-058). Every
 send has a receipt naming its transport, and announces `case.update_sent` to webhook subscribers.
+
+## Status feeds
+
+A customer can follow the updates sent to them without email: add `feed:<name>` to a draft's
+recipients, beside or instead of addresses (ADR-078). A policy's recipient list can include a feed
+too, which makes it the default for that policy's cases. Watch refuses a feed that doesn't cover the
+case's customer, so an update can't reach the wrong customer, and an internal-only update never
+reaches one at all.
+
+When the communication is sent, the feed gets one entry: the case number, service, kind (initial,
+update or resolved), subject, body and sent time. Nothing else about the case. The customer reads
+their feed with their own `wf_` key (never a user's), with `wt feed --key-file <file>`,
+`GET /api/feed/?after=<cursor>`, or the `list_status_updates` MCP tool. Subscribers are added in
+the admin, and `manage.py feed_key <name> --write <file>` writes the key to a private file.

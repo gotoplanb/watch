@@ -1,9 +1,11 @@
 import math
 import uuid
+from types import SimpleNamespace
 
 from django import forms
 from django.contrib.auth.models import User
 
+from . import feed
 from .assessment_forms import INPUT, StyledForm
 from .ui import CHECK
 from .communications import validate_recipients
@@ -154,6 +156,10 @@ class PolicyForm(StyledModelForm):
         data = super().clean()
         if data.get("active") and not data.get("rules"):
             self.add_error("rules", "An active policy needs diagnostic checks.")
+        try:  # a feed on a policy must cover the policy's customer (ADR-078)
+            feed.check_scope(SimpleNamespace(customer=data.get("customer", "")), data.get("recipients") or [])
+        except ValueError as exc:
+            self.add_error("recipients", str(exc))
         if data.get("severity") not in {"P1", "P2", "P3", "P4"}:
             self.add_error("severity", "Use P1, P2, P3 or P4.")
         if data.get("impact") not in {"low", "moderate", "high"}:

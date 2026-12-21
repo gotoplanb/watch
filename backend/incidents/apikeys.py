@@ -75,3 +75,28 @@ def user_for_key(key: str):
 def user_for_mcp_key(key: str):
     """The active user a presented MCP key (`wm_…`) authenticates, or None (ADR-038)."""
     return _user_for(key, _MCP_PREFIX, "mcp")
+
+
+_FEED_PREFIX = "wf"  # status-feed key (ADR-078): a feed subscriber, never a user
+
+
+def feed_key_for(subscriber) -> str:
+    """The subscriber's feed key: `wf_<id>_<hmac>`, rolled by `subscriber.rotate()`. Empty when
+    API_KEY_SECRET isn't configured."""
+    if not settings.API_KEY_SECRET:
+        return ""
+    return f"{_FEED_PREFIX}_{subscriber.pk}_{_digest(subscriber.pk, subscriber.secret, 'feed')[:32]}"
+
+
+def subscriber_for_feed_key(key: str):
+    """The active feed subscriber a presented `wf_` key authenticates, or None."""
+    from .models import FeedSubscriber
+    if not settings.API_KEY_SECRET or not key:
+        return None
+    parts = key.split("_", 2)
+    if len(parts) != 3 or parts[0] != _FEED_PREFIX or not parts[1].isdigit():
+        return None
+    subscriber = FeedSubscriber.objects.filter(pk=int(parts[1]), active=True).first()
+    if subscriber is None or not hmac.compare_digest(parts[2], _digest(subscriber.pk, subscriber.secret, "feed")[:32]):
+        return None
+    return subscriber

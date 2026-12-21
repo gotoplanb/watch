@@ -491,3 +491,26 @@ def test_autonomy_text_shows_proposals_overrides_and_the_record():
     assert "PROPOSAL widen false_positive · * · race -> auto_resolve" in text
     assert "override o-1" in text and "20/20 correct · 1 costly" in text
     assert "no graded AI" in cli._autonomy_text({**status, "cells": []})
+
+
+def test_feed_reads_with_the_feed_key_not_a_user_key(server, capsys, tmp_path):
+    key_file = tmp_path / "feed.key"
+    key_file.write_text("wf_1_abc\n")
+    update = {"cursor": 3, "case": "CASE-0000-0042", "service": "checkout", "kind": "update",
+              "subject": "Update: checkout", "body": "Errors are back to normal.", "sent_at": "2026-12-21T13:00:00Z"}
+    server.reply("GET", "/api/feed/?after=0&limit=50", body={"feed": "acme", "updates": [update], "next": 3,
+                                                             "has_more": False})
+    server.reply("GET", "/api/feed/?after=3&limit=50", body={"feed": "acme", "updates": [], "next": 3,
+                                                             "has_more": False})
+    cli.main(["feed", "--key-file", str(key_file)])
+    cli.main(["feed", "--key-file", str(key_file), "--after", "3"])
+    out = capsys.readouterr().out
+    assert "[3] 2026-12-21T13:00 CASE-0000-0042 checkout (update)\n  Update: checkout" in out
+    assert "next: --after 3" in out
+    assert "No updates on feed:acme after cursor 3." in out
+    assert server.calls[0][2]["Authorization"] == "Bearer wf_1_abc"
+
+
+def test_feed_explains_a_missing_key_file(server, tmp_path):
+    with pytest.raises(SystemExit, match="can't read the feed key file"):
+        cli.main(["feed", "--key-file", str(tmp_path / "missing.key")])

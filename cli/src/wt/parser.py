@@ -67,6 +67,7 @@ def build() -> argparse.ArgumentParser:
     _workspace(sub)
     _mode(sub)
     _digest(sub)
+    _feed(sub)
     _autonomy(sub)
     _grade(sub)
     _hooks(sub)
@@ -447,6 +448,20 @@ def _digest(sub):
              "which incidents moved in the last hour and which stalled. It's emailed to them when they have an "
              "address, and shown here and on the incident list. None in race mode (ADR-051, ADR-053).",
              ["wt --as t2a digest"])
+
+
+def _feed(sub):
+    feed = _command(sub, "feed", "Read a customer's status feed, as that customer.",
+                    "A status feed carries the updates Watch sent to a customer: a communication whose "
+                    "recipients include feed:<name>, once it is sent (ADR-078). The customer reads it with "
+                    "their own wf_ key, never a user's: the key file comes from `manage.py feed_key <name> "
+                    "--write <file>`. Pass back the printed cursor with --after to see only newer updates. "
+                    "The same feed is the list_status_updates tool over MCP.",
+                    ["wt feed --key-file ~/.config/watch/feed-acme.key",
+                     "wt feed --key-file ~/.config/watch/feed-acme.key --after 12"])
+    feed.add_argument("--key-file", required=True, help="File holding the feed's wf_ key.")
+    feed.add_argument("--after", type=int, default=0, help="Only updates after this cursor.")
+    feed.add_argument("--limit", type=int, default=50, help="At most this many (1-100).")
 
 
 def _autonomy(sub):

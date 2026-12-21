@@ -9,6 +9,8 @@ from .models import (
     Annotation,
     ErrorSpan,
     Case,
+    FeedDelivery,
+    FeedSubscriber,
     Timer,
     TimerChange,
     OAuthClient,
@@ -37,6 +39,25 @@ class CaseAdmin(admin.ModelAdmin):
     list_filter = ["stage", "current_tier", "source", "needs_review"]
     search_fields = ["number", "title", "dedupe_key"]
     inlines = [TransitionInline]
+
+
+@admin.register(FeedSubscriber)
+class FeedSubscriberAdmin(admin.ModelAdmin):
+    """Status-feed subscribers (ADR-078). The key isn't shown: `manage.py feed_key <slug> --write`."""
+    list_display = ["name", "slug", "customers", "active", "rotated_at"]
+    list_filter = ["active"]
+    exclude = ["secret"]
+    readonly_fields = ["rotated_at"]
+
+
+@admin.register(FeedDelivery)
+class FeedDeliveryAdmin(admin.ModelAdmin):
+    list_display = ["subscriber", "communication", "kind", "delivered_at"]
+    list_filter = ["subscriber", "kind"]
+    readonly_fields = [f.name for f in FeedDelivery._meta.fields]
+
+    def has_add_permission(self, request):
+        return False  # written only by sending a communication
 
 
 @admin.register(Transition)
