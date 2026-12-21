@@ -30,7 +30,7 @@ def principal():
 
 @pytest.fixture
 def server(principal):
-    return MCPServer("watch-test", extensions=[mcp_events.StatusEvents(principal.get)])
+    return MCPServer("watch-test", extensions=[mcp_events.WatchEvents(principal.get)])
 
 
 @pytest.fixture
@@ -190,7 +190,7 @@ def test_stream_from_now_and_refusals(server, acme, principal, monkeypatch):
 def test_a_stopping_server_ends_open_streams(server, acme, monkeypatch):
     """The extension's lifespan sets its event on the way out, which the stream loop watches."""
     async def go():
-        extension = mcp_events.StatusEvents(lambda: None)
+        extension = mcp_events.WatchEvents(lambda: None)
         async with extension.extension_lifespan() as stopping:
             assert not stopping.is_set()
         return stopping.is_set()

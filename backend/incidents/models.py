@@ -1066,6 +1066,9 @@ class FeedReply(models.Model):
     verdict = models.CharField(max_length=16, blank=True, default="")
     body = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(default=timezone.now)
+    # The assistant's drafted answer to a message (ADR-079 §3), waiting in the review window.
+    reply_draft = models.ForeignKey(Communication, null=True, blank=True, related_name="answers_reply",
+                                    on_delete=models.SET_NULL)
 
     class Meta:
         ordering = ["created_at", "id"]

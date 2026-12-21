@@ -156,7 +156,8 @@ def _expire_assessment_sla(pk, now):
 
 def tick():
     counts = {"communications": 0, "handoffs": 0, "escalations": 0, "rechecks": 0, "silent": 0,
-              "assessment_slas": 0, "nudges": 0, "update_drafts": 0, "digests": 0, "errors": 0}
+              "assessment_slas": 0, "nudges": 0, "update_drafts": 0, "digests": 0, "feed_replies": 0,
+              "errors": 0}
     now = timezone.now()
     cutoff = now - timedelta(hours=1)
     _sweep(Case.objects.filter(automation_state="running", updated_at__lt=cutoff).values_list("pk", flat=True),

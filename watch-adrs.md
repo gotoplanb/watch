@@ -1793,7 +1793,7 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 ---
 
 ## ADR-079 — Two-way status feeds: the customer verifies impact and recovery, and talks to us
-**Status:** Accepted (2026-12-21, F-085), not yet built. Refines ADR-078 (feeds), ADR-051/055 (communications), ADR-059/060 (signals and recovery).
+**Status:** Accepted (2026-12-21, F-085); steps 1–3 built (see As built). Refines ADR-078 (feeds), ADR-051/055 (communications), ADR-059/060 (signals and recovery).
 
 **Context.** ADR-078 tells a customer what we sent. The customer's own systems know things we can't: whether their users actually feel a supplier's degradation, and whether they are really back to normal. Dave's scenario (2026-12-21): Watch notices a supplier degrade, maps it to the customer who depends on it (ServiceDependency), and pushes "we think you're affected, please verify". The customer's agent wakes up on the event, checks its own systems and answers. Through the incident we update every so often and they can ask or tell us things at any time. When we see recovery we ask them to verify it, and their agent confirms or says what remains. Two systems compare perceived impact, and closure gets verified from both sides.
 
@@ -1810,3 +1810,9 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 - The feed principal stops being read-only, so its write tools need the same scoping and abuse limits as a public endpoint (ADR-027's posture).
 - A customer's silence never blocks us; the cost is that some closures stay unverified, which reports make visible.
 - Real names stay out of the repository; the prompts use invented ones.
+
+**As built (2026-12-21).**
+- *Requests:* `CommunicationRevision.verify` (impact | recovery), set from the draft form, API, `wt do … email verify=…` and MCP `draft_communication(verify=…)`; needs a feed recipient; an edit keeps it unless it changes it. Feed entries and `status.update` carry `request: {verify, request_id}` (the communication id).
+- *Writing back:* `FeedReply`; `feed.answer` / `feed.message`; MCP `answer_request` / `send_message` (the feed key now lists these with `list_status_updates`); `POST /api/feed/answers/` and `/api/feed/messages/` (DRF views with no authentication classes, so session CSRF doesn't apply); `wt feed … answer|message`. Scoped to the subscriber's cases, 4,000 characters, 60 replies an hour; history kinds `customer_answer` / `customer_message`, actor `feed:<slug>`; outbound `case.customer_reported`. `get_case` shows `customer_verification`. "Still affected" on a resolved case opens a linked assessment (source `customer`).
+- *Watch's side:* the Events extension now has two event types, visible by caller: `status.update` for feed keys, `customer.reply` for responders holding a tier (filters `case`, `feed`). Behind `feed_reply_drafts` (default off, on locally) the operations sweep drafts a reply to each customer message from the last day, to that feed only and never auto-sent, through the nudge provider seam (`feed_reply` GenAI span) with the customer's text quoted as data and a holding-reply stub fallback.
+- Verified live: an impact request answered by a subscriber's Claude Code 7 seconds after it was sent.

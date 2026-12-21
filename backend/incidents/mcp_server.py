@@ -75,7 +75,8 @@ class PrincipalToolList(MethodMiddleware):
 
 # mcp 2.x: answers server/discover (the 2026-07-28 core) and legacy initialize. MCP Events (ADR-078 §6) is
 # added only while the `mcp_events` flag is on when this process starts.
-mcp = MCPServer("Watch", extensions=mcp_events.extensions(_feed_subscriber.get), middleware=[PrincipalToolList()])
+mcp = MCPServer("Watch", extensions=mcp_events.extensions(_feed_subscriber.get, _principal.get),
+                middleware=[PrincipalToolList()])
 
 
 FEED_TOOLS = {"list_status_updates", "answer_request", "send_message"}  # the only tools a feed subscriber may call

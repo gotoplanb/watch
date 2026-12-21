@@ -8,5 +8,6 @@
   "update_email_drafts": true,
   "cadence_t2_digest": true,
   "update_email_autosend": true,
-  "mcp_events": true
+  "mcp_events": true,
+  "feed_reply_drafts": true
 }

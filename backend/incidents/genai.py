@@ -1,7 +1,7 @@
 """
 GenAI telemetry for the AI provider seams (watch#87, F-068).
 
-Every seam that may call a model (RCA draft, T1 triage, handoff brief, T1 nudge) opens one span per
+Every seam that may call a model (RCA draft, T1 triage, handoff brief, T1 nudge, feed reply) opens one span per
 call under the OpenTelemetry GenAI semantic conventions, on every provider including `stub`, so a
 trace shows the model call under its request or job span whichever backend ran:
 
@@ -11,7 +11,7 @@ trace shows the model call under its request or job span whichever backend ran:
   gen_ai.request.model    the model asked for, when Watch names one (Bedrock's model id, the stub)
   gen_ai.response.model   the model that actually ran (ADR-034 §4: Conduct reports it back)
   gen_ai.usage.input_tokens / output_tokens   when the provider reports them
-  watch.ai.seam           rca | triage | handoff | nudge
+  watch.ai.seam           rca | triage | handoff | nudge | feed_reply
   watch.ai.outcome        ok | soft_fail (a soft fail also sets error.type and ERROR status)
 
 Prompt and completion content are never recorded: incident text can carry customer detail.
