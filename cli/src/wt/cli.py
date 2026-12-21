@@ -221,6 +221,22 @@ def run(args, client: Api):
             _out(args, reply, lambda r: print(_digest_text(r["digest"])))
         case "feed":
             _feed(args, client)
+        case "link":
+            body = {"other": canonical_number(args.other), "kind": args.kind}
+            _out(args, client.send("POST", f"cases/{args.number}/links/", body),
+                 lambda links: print("\n".join(f"{l['direction']:3} {l['kind']:12} {l['other']}" for l in links)))
+        case "check":
+            body = {"session_id": args.session or "", "user_id": args.subject_user or ""}
+            _out(args, client.send("POST", "checks/session/", body), lambda r: print(
+                f"{r['status']} {r['verdict'] or ''}".strip() + (f"  opened {r['case']}" if r["case"] else "")))
+        case "env":
+            if args.what == "status":
+                _out(args, client.get(f"environments/{args.environment}/status/latest"),
+                     lambda s: print(json.dumps(s, indent=2)))
+            else:
+                query = f"?special={args.special}" if args.special else ""
+                _out(args, client.get(f"environments/{args.environment}/digests{query}"),
+                     lambda rows: print("\n".join(json.dumps(r) for r in rows) or "No digests."))
         case "timers":
             _out(args, client.get("timers/"), _print_timers)
         case "timer":

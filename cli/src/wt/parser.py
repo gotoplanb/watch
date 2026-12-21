@@ -68,6 +68,9 @@ def build() -> argparse.ArgumentParser:
     _mode(sub)
     _digest(sub)
     _feed(sub)
+    _link(sub)
+    _check(sub)
+    _env(sub)
     _autonomy(sub)
     _grade(sub)
     _hooks(sub)
@@ -477,6 +480,38 @@ def _feed(sub):
     message = actions.add_parser("message", help="Send the Watch team a message on a case from this feed.")
     message.add_argument("case", help="CASE-… number from an update.")
     message.add_argument("body")
+
+
+def _link(sub):
+    link = _command(sub, "link", "Link a case to another case or a problem.",
+                    "Records how two records relate, on both histories: relates_to, caused_by, duplicate_of "
+                    "or blocks. The same as MCP link_cases. Prints the case's links.",
+                    ["wt --as t2a link CASE-0000-0042 CASE-0000-0040 --kind caused_by"])
+    link.add_argument("number")
+    link.add_argument("other", help="CASE-… or PRB-…")
+    link.add_argument("--kind", default="relates_to",
+                      choices=["relates_to", "caused_by", "duplicate_of", "blocks"])
+
+
+def _check(sub):
+    check = _command(sub, "check", "Run a Session Check for a session or a user.",
+                     "Looks for error spans for a session correlation id, or a customer/user id, in the trace "
+                     "backend (ADR-022). A failing check may open a case at the incident stage (ADR-036); its "
+                     "number is printed. The same as MCP run_session_check.",
+                     ["wt --as t1a check --session 4f1c-…", "wt --as t1a check --user cust-881"])
+    who = check.add_mutually_exclusive_group(required=True)
+    who.add_argument("--session", help="A session correlation id.")
+    who.add_argument("--user", dest="subject_user", help="A customer or user id.")  # `user` is --as
+
+
+def _env(sub):
+    env = _command(sub, "env", "An environment's ops status and digests.",
+                   "What the pipeline last reported for an environment (ADR-028): its latest status, or its "
+                   "digest history. The same as MCP get_environment_status and list_environment_digests.",
+                   ["wt --as t2a env status staging", "wt --as t2a env digests staging --special true"])
+    env.add_argument("what", choices=["status", "digests"])
+    env.add_argument("environment")
+    env.add_argument("--special", choices=["true", "false"], help="digests: only special ones, or only routine.")
 
 
 def _autonomy(sub):

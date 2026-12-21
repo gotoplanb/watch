@@ -215,10 +215,7 @@ def get_case(number: str) -> dict:
          "at": d.created_at.isoformat()}
         for d in case.triage_decisions.all()
     ]
-    detail["links"] = [
-        {"kind": row["kind_label"], "direction": row["direction"], "other": row["other_label"]}
-        for row in services.links_for(case)
-    ]
+    detail["links"] = services.links_json(case)
     from . import operations_api
     detail["communications"] = [operations_api.communication_json(c) for c in case.communications.all()]
     detail["engagements"] = [operations_api.engagement_json(e) for e in case.engagements.all()]
@@ -295,19 +292,10 @@ def run_session_check(session_id: str = "", user_id: str = "") -> dict:
     customer/user id) in the trace backend. A failing check may open a case at the incident stage
     via the T0 bridge (ADR-036)."""
     _user()
-    if not session_id and not user_id:
-        return {"error": "provide session_id or user_id"}
-    kind = "session" if session_id else "user"
-    check = checks.create_and_run(
-        subject_kind=kind, subject_raw=session_id or user_id, source="manual"
-    )
-    result = {"check_id": str(check.id), "status": check.status, "verdict": check.verdict}
-    bridged = Case.objects.filter(
-        dedupe_key=f"check:{check.subject_kind}:{check.subject_hash}", stage__in=OPEN_STAGES
-    ).first()
-    if bridged:
-        result["case"] = _summary(bridged)
-    return result
+    try:
+        return checks.manual_json(session_id, user_id)
+    except ValueError as exc:
+        return {"error": str(exc)}
 
 
 # --- tools: the rest of the case life cycle (ADR-068) ---------------------------------------------
@@ -765,8 +753,7 @@ def link_cases(number: str, other: str, kind: str = "relates_to") -> dict:
     link, created = services.link_records(case, target, kind=kind, actor=user.username)
     if link is None:
         return {"error": "a record can't be linked to itself"}
-    return {"linked": created, "links": [{"kind": r["kind_label"], "direction": r["direction"], "other": r["other_label"]}
-                                         for r in services.links_for(case)]}
+    return {"linked": created, "links": services.links_json(case)}
 
 
 @_tool
@@ -828,6 +815,65 @@ def send_message(case: str, body: str) -> dict:
     return _feed_reply(lambda sub: feed.message(sub, case, body))
 
 
+# --- the rest of the API's reads and settings, so MCP has parity (ADR-080) ---
+
+@_tool
+def whoami() -> dict:
+    """Who you are on Watch: username, the tiers you hold, whether you're staff."""
+    from .api_common import me_json
+    return me_json(_user())
+
+
+@_tool
+def list_outbox() -> list[dict]:
+    """The latest delivered communications (the outbox): case, subject, recipients, version, when."""
+    from . import operations_api
+    _user()
+    return operations_api.outbox_json()
+
+
+@_tool
+def get_report(days: int = 30, customer: str = "", service: str = "", supplier: str = "", severity: str = "",
+               examples: bool = False) -> dict:
+    """The reporting summary over the last `days` (1-365): assessments, incidents and outcomes, narrowed
+    by customer, service, supplier or severity; examples=true adds example cases."""
+    from . import operations_api
+    _user()
+    return operations_api.report_json(days, examples, customer=customer, service=service, supplier=supplier,
+                                      severity=severity)
+
+
+@_tool
+def set_timer(key: str, highway_seconds: int, race_seconds: int, reason: str) -> dict:
+    """Admins only: change a timer's highway and race values (see get_timers), with a reason everyone sees."""
+    from . import operations_api
+    return operations_api.set_timer(_user(), key, highway_seconds, race_seconds, reason)
+
+
+@_tool
+def list_heartbeats() -> list[dict]:
+    """Monitoring sources Watch watches for silence, and their state (ok, waiting, silent)."""
+    from .assessment_api import heartbeats_json
+    _user()
+    return heartbeats_json()
+
+
+@_tool
+def get_environment_status(env: str) -> dict:
+    """An environment's latest ops status (ADR-028), e.g. env=staging."""
+    from .views import env_status_json
+    _user()
+    return env_status_json(env) or {"error": f"no status for environment {env!r}"}
+
+
+@_tool
+def list_environment_digests(env: str, special: str = "") -> list[dict]:
+    """An environment's ops digests, newest first (at most 50); special=true or false narrows them."""
+    from .views import env_digests_json
+    _user()
+    return env_digests_json(env, special or None)
+
+
 # Every case life-cycle action and the tool that does it (ADR-068). The contract test fails when an
 # action exists without a tool here.
 LIFECYCLE_TOOLS = {
@@ -847,7 +893,7 @@ LIFECYCLE_TOOLS = {
              "rca_finalize": "finalize_rca", "rca_legal_clearance": "record_legal_clearance",
              "rca_export": "export_rca", "escalation_record": "get_escalation_record",
              "escalation_grades": "record_escalation_grade",
-             "history": "get_case", "retrieve": "get_case", "list": "list_cases",
+             "history": "get_case", "retrieve": "get_case", "list": "list_cases", "links": "link_cases",
              "engagements": "get_case", "remediations": "get_rca",
              "actions": "the workspace tools above"},
     "communication": {"edit": "edit_communication", "send": "send_communication",

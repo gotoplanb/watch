@@ -186,3 +186,111 @@ def test_a_feed_reads_and_replies_the_same_on_api_mcp_and_wt(harness, settings):
         key_file.unlink()
     assert api == mcp == cli
     assert set(mcp_reply) == set(cli_reply) == set(feed.reply_json(sub.replies.first()))
+
+
+# --- the reads and settings MCP and wt gained for parity (ADR-080) ---
+
+def _three(harness, user, api_path, tool, cli_argv, method="GET", body=None, **tool_args):
+    status, api = harness._api(method, api_path, user, body)
+    assert status < 400, api
+    mcp = harness._mcp(user, tool, **tool_args)
+    code, out = harness._cli(user, "--json", *cli_argv)
+    assert code == 0, out
+    return api, mcp, json.loads(out)
+
+
+@pytest.mark.django_db
+def test_whoami_outbox_and_heartbeats_read_the_same(harness, t3):
+    from django.utils import timezone
+
+    from incidents.models import MonitoredSource
+    case = make_incident(title="parity")
+    row = communications.draft(case.pk, actor="t1a", subject="s", body="b", recipients=["ops@customer.example"])
+    communications.send(row.pk, actor="t1a")
+    MonitoredSource.objects.create(name="sumo", token="tok-1", last_seen_at=timezone.now())
+    MonitoredSource.objects.create(name="uptime", token="tok-2")
+    for api_path, tool, argv in (("/api/me", "whoami", ["whoami"]), ("/api/outbox/", "list_outbox", ["outbox"]),
+                                 ("/api/heartbeats/", "list_heartbeats", ["heartbeats"])):
+        api, mcp, cli = _three(harness, t3, api_path, tool, argv)
+        assert api == mcp == cli, tool
+    assert harness._mcp(t3, "whoami")["tiers"] == ["T3"]
+
+
+@pytest.mark.django_db
+def test_reports_read_the_same(harness, t3):
+    make_incident(title="parity", customer="acme-co")
+    api, mcp, cli = _three(harness, t3, "/api/reports/?days=7&customer=acme-co", "get_report",
+                           ["report", "--days", "7"], days=7, customer="acme-co")
+    moment = {"start", "end"}  # each call's own "now"
+    assert {k: v for k, v in api.items() if k not in moment} == {k: v for k, v in mcp.items() if k not in moment}
+    assert cli.keys() == api.keys()
+    with pytest.raises(ValueError, match="days must be a number"):
+        harness._mcp(t3, "get_report", days="lots")
+
+
+@pytest.mark.django_db
+def test_environment_status_and_digests_read_the_same(harness, t3):
+    from incidents.models import Digest, EnvStatus
+    EnvStatus.objects.create(environment="staging", payload={"planes": {"app": "green"}})
+    Digest.objects.create(environment="staging", content="all quiet", title="Daily", special=False)
+    Digest.objects.create(environment="staging", content="cert expiring", title="Heads up", special=True)
+    api, mcp, cli = _three(harness, t3, "/api/environments/staging/status/latest", "get_environment_status",
+                           ["env", "status", "staging"], env="staging")
+    assert api == mcp == cli
+    api, mcp, cli = _three(harness, t3, "/api/environments/staging/digests?special=true", "list_environment_digests",
+                           ["env", "digests", "staging", "--special", "true"], env="staging", special="true")
+    assert api == mcp == cli
+    assert [d["title"] for d in api] == ["Heads up"]
+    assert harness._mcp(t3, "get_environment_status", env="prod") == {"error": "no status for environment 'prod'"}
+
+
+@pytest.mark.django_db
+def test_timer_changes_are_the_same_change(harness, t3):
+    from incidents import timers
+    t3.is_superuser = t3.is_staff = True
+    t3.save()
+    key = timers.catalog()[0]["key"]
+    body = {"highway_seconds": 600, "race_seconds": 300, "reason": "parity"}
+    status, api = harness._api("POST", f"/api/timers/{key}/", t3, body)
+    assert status == 200
+    mcp = harness._mcp(t3, "set_timer", key=key, highway_seconds=600, race_seconds=300, reason="parity")
+    code, out = harness._cli(t3, "--json", "timer", key, "--highway", "600", "--race", "300", "--reason", "parity")
+    assert code == 0, out
+    same = [{k: v for k, v in r.items() if k != "updated_at"} for r in (api, mcp, json.loads(out))]
+    assert same[0] == same[1] == same[2]
+    assert api["highway_seconds"] == 600
+
+
+@pytest.mark.django_db
+def test_links_are_made_and_read_the_same(harness, t3):
+    one, two, three = (make_incident(title=f"parity {n}") for n in range(3))
+    status, api = harness._api("POST", f"/api/cases/{one.number}/links/", t3, {"other": two.number, "kind": "caused_by"})
+    assert status == 200
+    mcp = harness._mcp(t3, "link_cases", number=one.number, other=three.number)["links"]
+    code, out = harness._cli(t3, "--json", "link", one.number, two.number, "--kind", "caused_by")
+    assert code == 0, out
+    _, listed = harness._api("GET", f"/api/cases/{one.number}/links/", t3)
+    assert listed == mcp == json.loads(out) == harness._mcp(t3, "get_case", number=one.number)["links"]
+    assert len(listed) == 2
+    for body, code_expected in (({"other": "CASE-9999-9999"}, 404), ({"other": one.number}, 400)):
+        assert harness._api("POST", f"/api/cases/{one.number}/links/", t3, body)[0] == code_expected
+
+
+@pytest.mark.django_db
+def test_a_session_check_is_the_same_check(harness, t3, monkeypatch):
+    from types import SimpleNamespace
+
+    from incidents import checks
+    made = []
+
+    def fake(**kwargs):
+        made.append(kwargs)
+        return SimpleNamespace(id="c-1", status="done", verdict="healthy", subject_kind=kwargs["subject_kind"],
+                               subject_hash="h")
+    monkeypatch.setattr(checks, "create_and_run", fake)
+    api, mcp, cli = _three(harness, t3, "/api/checks/session/", "run_session_check", ["check", "--session", "s-1"],
+                           method="POST", body={"session_id": "s-1"}, session_id="s-1")
+    assert api == mcp == cli == {"check_id": "c-1", "status": "done", "verdict": "healthy", "case": None}
+    assert {m["subject_kind"] for m in made} == {"session"}
+    assert harness._api("POST", "/api/checks/session/", t3, {})[0] == 400
+    assert harness._mcp(t3, "run_session_check") == {"error": "Provide session_id or user_id."}

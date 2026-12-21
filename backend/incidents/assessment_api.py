@@ -150,6 +150,24 @@ class CaseViewSet(NumberLookupMixin, viewsets.ReadOnlyModelViewSet):
         operation, attachment, query, engage, curate, rca, remediation, context, claim, retry_*."""
         return operations_api.run_action(request, self.get_object(), name)
 
+    @action(detail=True, methods=["get", "post"])
+    def links(self, request, pk=None):
+        """GET the case's links; POST `{"other": "CASE-…|PRB-…", "kind": "relates_to"}` to add one (ADR-080:
+        the same as MCP link_cases and wt link)."""
+        case = self.get_object()
+        if request.method == "POST":
+            target = services.record_for_number(str(request.data.get("other", "")))
+            if target is None:
+                return Response({"detail": f"No record {request.data.get('other')!r}."}, status=status.HTTP_404_NOT_FOUND)
+            try:
+                link, _ = services.link_records(case, target, kind=str(request.data.get("kind", "relates_to")),
+                                                actor=request.user.username)
+            except ValueError as exc:
+                return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            if link is None:
+                return Response({"detail": "A record can't be linked to itself."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(services.links_json(case))
+
     @action(detail=True, methods=["get"])
     def communications(self, request, pk=None):
         rows = self.get_object().communications.prefetch_related("revisions").order_by("created_at")
@@ -367,10 +385,16 @@ class HeartbeatListView(APIView):
     """Which monitoring sources are watched for silence, and their state (`wt heartbeats`)."""
 
     def get(self, request):
-        return Response([{"name": s.name, "max_silence_minutes": s.max_silence_minutes,
-                          "last_seen_at": s.last_seen_at, "silent_since": s.silent_since,
-                          "state": "silent" if s.silent_since else ("waiting" if not s.last_seen_at else "ok")}
-                         for s in MonitoredSource.objects.filter(active=True).order_by("name")])
+        return Response(heartbeats_json())
+
+
+def heartbeats_json() -> list[dict]:
+    """Watched sources and their state, as every interface returns them (API, MCP, wt heartbeats)."""
+    iso = lambda value: value.isoformat() if value else None  # noqa: E731
+    return [{"name": s.name, "max_silence_minutes": s.max_silence_minutes,
+             "last_seen_at": iso(s.last_seen_at), "silent_since": iso(s.silent_since),
+             "state": "silent" if s.silent_since else ("waiting" if not s.last_seen_at else "ok")}
+            for s in MonitoredSource.objects.filter(active=True).order_by("name")]
 
 
 # --- vendor adapters (ADR-065) --------------------------------------------------------------------

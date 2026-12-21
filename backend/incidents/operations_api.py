@@ -298,24 +298,36 @@ def subject_areas(request):
 
 @api_view(["GET"])
 def outbox(request):
+    return Response(outbox_json())
+
+
+def outbox_json() -> list[dict]:
+    """The latest delivery receipts, as every interface returns them (API, MCP, wt outbox)."""
     receipts = OutboxMessage.objects.select_related("revision", "communication__case")
-    return Response([{"id": str(r.id), "communication": str(r.communication_id),
-                      "case": r.communication.case.number,
-                      "subject": r.revision.subject, "recipients": r.revision.recipients,
-                      "version": r.revision.version, "delivered_at": _iso(r.delivered_at)}
-                     for r in receipts.order_by("-delivered_at")[:100]])
+    return [{"id": str(r.id), "communication": str(r.communication_id), "case": r.communication.case.number,
+             "subject": r.revision.subject, "recipients": r.revision.recipients,
+             "version": r.revision.version, "delivered_at": _iso(r.delivered_at)}
+            for r in receipts.order_by("-delivered_at")[:100]]
+
+
+def report_json(days="30", examples=False, **filters) -> dict:
+    """The reporting summary for any interface (API, MCP get_report, wt report). ValueError on bad days."""
+    try:
+        days = min(365, max(1, int(days)))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("days must be a number.") from exc
+    filters = {key: str(filters.get(key) or "")[:128] for key in ("customer", "service", "supplier", "severity")}
+    return reporting.summarize(days=days, include_examples=bool(examples), **filters)
 
 
 @api_view(["GET"])
 def reports(request):
+    params = request.query_params
     try:
-        days = min(365, max(1, int(request.query_params.get("days", "30"))))
-    except ValueError:
-        return _error("days must be a number.", status.HTTP_400_BAD_REQUEST)
-    filters = {key: request.query_params.get(key, "")[:128]
-               for key in ("customer", "service", "supplier", "severity")}
-    return Response(reporting.summarize(
-        days=days, include_examples=request.query_params.get("examples") == "1", **filters))
+        return Response(report_json(params.get("days", "30"), params.get("examples") == "1",
+                                    **{key: params.get(key, "") for key in ("customer", "service", "supplier", "severity")}))
+    except ValueError as exc:
+        return _error(str(exc), status.HTTP_400_BAD_REQUEST)
 
 
 # --- maintenance windows (ADR-064) ----------------------------------------------------------------
@@ -372,12 +384,17 @@ def timer_update(request, key):
     """`{"highway_seconds": 1200, "race_seconds": 600, "reason": "…"}`, admins only, audited."""
     data = request.data
     try:
-        timers.update(key, user=request.user, reason=str(data.get("reason", "")),
-                      highway_seconds=data.get("highway_seconds"), race_seconds=data.get("race_seconds"))
+        return Response(set_timer(request.user, key, data.get("highway_seconds"), data.get("race_seconds"),
+                                  str(data.get("reason", ""))))
     except (PermissionError, ValueError) as exc:
         code, message = _classify(exc)
         return _error(message, code)
-    return Response(next(t for t in timers.catalog() if t["key"] == key))
+
+
+def set_timer(user, key, highway_seconds, race_seconds, reason) -> dict:
+    """Change a timer, for any interface (API, MCP set_timer, wt timer): admins only, audited."""
+    timers.update(key, user=user, reason=reason, highway_seconds=highway_seconds, race_seconds=race_seconds)
+    return next(t for t in timers.catalog() if t["key"] == key)
 
 
 # --- operating mode (ADR-053) ----------------------------------------------------------------------

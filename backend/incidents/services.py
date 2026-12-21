@@ -689,6 +689,12 @@ def link_records(from_record, to_record, *, kind: str, actor: str = "system"):
     return link, created
 
 
+def links_json(record) -> list[dict]:
+    """A record's links as every interface returns them (ADR-080)."""
+    return [{"kind": row["kind_label"], "direction": row["direction"], "other": row["other_label"]}
+            for row in links_for(record)]
+
+
 def links_for(record):
     """All links touching `record`, each as a display row: {id, kind, kind_label, direction, other,
     other_label}. `direction` is 'out' (record is the from side) or 'in' (record is the to side)."""

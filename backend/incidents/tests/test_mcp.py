@@ -229,7 +229,7 @@ def test_run_session_check_requires_subject_and_runs(as_user, monkeypatch):
 
     trace_store.set_provider_for_tests(Fake())
     as_user(_mk_user("t1a", Tier.T1))
-    assert mcp_server.run_session_check() == {"error": "provide session_id or user_id"}
+    assert mcp_server.run_session_check() == {"error": "Provide session_id or user_id."}
     result = mcp_server.run_session_check(session_id="corr-42")
     assert result["verdict"] == "clean"
     assert "incident" not in result

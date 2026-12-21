@@ -40,15 +40,15 @@ def filtered(queryset, params, fields):
     return queryset
 
 
+def me_json(user) -> dict:
+    """Who a credential is, as every interface returns it (API, MCP whoami, wt whoami)."""
+    held = set(user.groups.values_list("name", flat=True))
+    return {"id": user.pk, "username": user.username, "tiers": [t for t in TIER_ORDER if t in held],
+            "is_staff": user.is_staff}
+
+
 class MeView(APIView):
     """Who the presented credential is — `wt whoami`."""
 
     def get(self, request):
-        user = request.user
-        held = set(user.groups.values_list("name", flat=True))
-        return Response({
-            "id": user.pk,
-            "username": user.username,
-            "tiers": [t for t in TIER_ORDER if t in held],
-            "is_staff": user.is_staff,
-        })
+        return Response(me_json(request.user))

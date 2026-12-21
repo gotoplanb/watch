@@ -50,7 +50,7 @@ CAPABILITIES = [
     Capability("case.communications", api="case-communications", mcp="list_communications", wt="comms"),
     Capability("case.engagements", api="case-engagements", mcp="get_case", wt="sme"),
     Capability("case.remediations", api="case-remediations", mcp="get_rca", wt="remediations"),
-    Capability("case.link", mcp="link_cases"),
+    Capability("case.link", api="case-links", mcp="link_cases", wt="link"),
     Capability("case.escalation_record", api="case-escalation-record", mcp="get_escalation_record", wt="grade"),
     Capability("case.escalation_grade", api="case-escalation-grades", mcp="record_escalation_grade", wt="grade"),
     # --- the workspace actions (one API route, one MCP tool each, `wt do`) ---
@@ -78,7 +78,7 @@ CAPABILITIES = [
     Capability("communication.send", api="api-communication-action:send", mcp="send_communication", wt="comm send"),
     Capability("communication.suppress", api="api-communication-action:suppress", mcp="suppress_communication",
                wt="comm suppress"),
-    Capability("outbox", api="api-outbox", wt="outbox"),
+    Capability("outbox", api="api-outbox", mcp="list_outbox", wt="outbox"),
     Capability("engagement.respond", api="api-engagement-respond", mcp="respond_to_engagement", wt="sme-respond"),
     Capability("remediation.update", api="api-remediation", mcp="update_corrective_action", wt="remediation"),
     # --- the RCA ---
@@ -97,7 +97,7 @@ CAPABILITIES = [
     Capability("rules", api="api-diagnostic-rules", mcp="list_saved_checks", wt="rules"),
     Capability("subject_areas", api="api-subject-areas", mcp="list_subject_areas", wt="areas"),
     Capability("timers", api="api-timers", mcp="get_timers", wt="timers"),
-    Capability("timer.update", api="api-timer", wt="timer"),
+    Capability("timer.update", api="api-timer", mcp="set_timer", wt="timer"),
     Capability("mode.status", api="api-mode:GET", mcp="get_operating_mode", wt="mode"),
     Capability("mode.switch", api="api-mode:POST", mcp="switch_mode", wt="mode race"),
     Capability("mode.still_racing", api="api-mode-still-racing", mcp="keep_racing", wt="mode still-racing"),
@@ -108,13 +108,13 @@ CAPABILITIES = [
     Capability("hooks.list", api="api-hooks:GET", mcp="list_hooks", wt="hooks"),
     Capability("hooks.add", api="api-hooks:POST", mcp="add_hook", wt="hooks add"),
     Capability("hooks.remove", api="api-hook", mcp="remove_hook", wt="hooks remove"),
-    Capability("reports", api="api-reports", wt="report"),
+    Capability("reports", api="api-reports", mcp="get_report", wt="report"),
     Capability("maintenance.list", api="api-maintenance:GET", mcp="list_maintenance", wt="maintenance"),
     Capability("maintenance.plan", api="api-maintenance:POST", mcp="plan_maintenance", wt="maintenance plan"),
     Capability("maintenance.end", api="api-maintenance-end", mcp="end_maintenance", wt="maintenance end"),
-    Capability("whoami", api="me", wt="whoami"),
-    Capability("session_check", mcp="run_session_check"),
-    Capability("heartbeats.list", api="heartbeats", wt="heartbeats"),
+    Capability("whoami", api="me", mcp="whoami", wt="whoami"),
+    Capability("session_check", api="checks-session", mcp="run_session_check", wt="check"),
+    Capability("heartbeats.list", api="heartbeats", mcp="list_heartbeats", wt="heartbeats"),
     # --- status feeds (ADR-078/079), as the feed subscriber ---
     Capability("feed.read", api="api-feed", mcp="list_status_updates", wt="feed read"),
     Capability("feed.answer", api="api-feed-answers", mcp="answer_request", wt="feed answer"),
@@ -134,8 +134,8 @@ CAPABILITIES = [
     Capability("public.report_check", api="report-check", exempt={MCP: PUBLIC, WT: PUBLIC}),
     Capability("env.status_ingest", api="env-status-ingest", exempt={MCP: OPS_INGEST, WT: OPS_INGEST}),
     Capability("env.digest_ingest", api="env-digest-ingest", exempt={MCP: OPS_INGEST, WT: OPS_INGEST}),
-    Capability("env.status_latest", api="env-status-latest"),
-    Capability("env.digests", api="env-digests"),
+    Capability("env.status_latest", api="env-status-latest", mcp="get_environment_status", wt="env status"),
+    Capability("env.digests", api="env-digests", mcp="list_environment_digests", wt="env digests"),
     Capability("webhook_echo", api="webhook-echo",
                exempt={MCP: "a local sink for testing outbound hooks", WT: "a local sink for testing outbound hooks"}),
     Capability("health", api="health", exempt={MCP: PROBE, WT: PROBE}),
@@ -158,17 +158,7 @@ CAPABILITIES = [
 
 # Known gaps, by capability: surfaces that should offer it but don't yet. A ratchet: the parity test
 # fails on a gap not listed here, and on a listed gap that has been closed.
-GAPS = {
-    "case.link": {API, WT},
-    "outbox": {MCP},
-    "timer.update": {MCP},
-    "reports": {MCP},
-    "whoami": {MCP},
-    "session_check": {API, WT},
-    "heartbeats.list": {MCP},
-    "env.status_latest": {MCP, WT},
-    "env.digests": {MCP, WT},
-}
+GAPS: dict[str, set[str]] = {}
 
 
 def gaps() -> set[tuple[str, str]]:

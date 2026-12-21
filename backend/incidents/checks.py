@@ -111,6 +111,21 @@ def _bridge(check: SessionCheck) -> None:
         logging.getLogger(__name__).warning("check bridge failed check=%s", check.id, exc_info=True)
 
 
+def manual_json(session_id: str = "", user_id: str = "") -> dict:
+    """A person's Session Check (ADR-022), for any interface (API, MCP run_session_check, wt check):
+    error spans for a session correlation id, or a customer/user id. A failing check may open a case via
+    the T0 bridge (ADR-036); `case` names it. ValueError without an id."""
+    from .models import OPEN_STAGES, Case
+    if not session_id and not user_id:
+        raise ValueError("Provide session_id or user_id.")
+    kind = "session" if session_id else "user"
+    check = create_and_run(subject_kind=kind, subject_raw=session_id or user_id, source="manual")
+    bridged = Case.objects.filter(dedupe_key=f"check:{check.subject_kind}:{check.subject_hash}",
+                                  stage__in=OPEN_STAGES).first()
+    return {"check_id": str(check.id), "status": check.status, "verdict": check.verdict,
+            "case": bridged.number if bridged else None}
+
+
 def create_and_run(**kwargs) -> SessionCheck:
     """Create a check and, in local mode, run it synchronously (the cloud path enqueues instead)."""
     check = create_check(**kwargs)

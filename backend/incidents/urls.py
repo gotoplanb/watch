@@ -22,6 +22,7 @@ from .views import (
     EnvStatusIngestView,
     EnvStatusReadView,
     IntakeWebhookView,
+    ManualSessionCheckView,
     ReportCheckView,
     ReportIncidentView,
     SessionCheckWebhookView,
@@ -73,6 +74,7 @@ urlpatterns = [
     path("heartbeats/", HeartbeatListView.as_view(), name="heartbeats"),
     path("heartbeats/<str:token>", HeartbeatView.as_view(), name="heartbeat"),
     path("checks/webhook", SessionCheckWebhookView.as_view(), name="checks-webhook"),
+    path("checks/session/", ManualSessionCheckView.as_view(), name="checks-session"),
     path("report/incident", ReportIncidentView.as_view(), name="report-incident"),
     path("report/check", ReportCheckView.as_view(), name="report-check"),
     # Per-environment ops status + digests (ADR-028): secret-gated ingest + session-auth reads.

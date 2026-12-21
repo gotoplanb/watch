@@ -550,3 +550,24 @@ def test_show_prints_customer_verification(server, capsys):
     server.reply("GET", "/api/cases/CASE-0000-0042/history/", body=[])
     cli.main(["--as", "t1a", "show", "CASE-0000-0042"])
     assert "feed:acme        impact affected; recovery asked, no answer yet" in capsys.readouterr().out
+
+
+def test_link_check_and_env(server, capsys):
+    server.reply("POST", "/api/cases/CASE-0000-0042/links/", body=[{"kind": "caused by", "direction": "out",
+                                                                    "other": "CASE-0000-0040 — db"}])
+    server.reply("POST", "/api/checks/session/", body={"check_id": "c", "status": "done", "verdict": "failing",
+                                                       "case": "CASE-0000-0043"})
+    server.reply("GET", "/api/environments/staging/status/latest", body={"environment": "staging"})
+    server.reply("GET", "/api/environments/staging/digests?special=true", body=[])
+    cli.main(["--as", "t1a", "link", "case-42", "case-40", "--kind", "caused_by"])
+    cli.main(["--as", "t1a", "check", "--user", "cust-881"])
+    cli.main(["--as", "t1a", "env", "status", "staging"])
+    cli.main(["--as", "t1a", "env", "digests", "staging", "--special", "true"])
+    out = capsys.readouterr().out
+    assert "out caused by    CASE-0000-0040 — db" in out
+    assert "done failing  opened CASE-0000-0043" in out
+    assert '"environment": "staging"' in out and "No digests." in out
+    posts = [c for c in server.calls if c[0] == "POST"]
+    assert posts[0][3] == {"other": "CASE-0000-0040", "kind": "caused_by"}
+    assert posts[1][3] == {"session_id": "", "user_id": "cust-881"}
+    assert all(c[2]["Authorization"].startswith("Bearer ") and c[2]["Authorization"] != "Bearer " for c in posts)

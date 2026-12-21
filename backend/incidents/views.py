@@ -66,6 +66,18 @@ class IntakeWebhookView(APIView):
         )
 
 
+class ManualSessionCheckView(APIView):
+    """`POST /api/checks/session/ {"session_id"} | {"user_id"}`: a person runs a Session Check (ADR-022),
+    the same as MCP run_session_check and `wt check` (ADR-080). Session or bearer auth, like the API."""
+
+    def post(self, request):
+        try:
+            return Response(checks.manual_json(str(request.data.get("session_id", "")),
+                                               str(request.data.get("user_id", ""))))
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
 class SessionCheckWebhookView(APIView):
     """Inbound Session Check (ADR-022). M2M shared-secret auth (like intake, ADR-008), separate from
     human sessions. Creates a SessionCheck and, in local mode, runs it synchronously; the cloud path
@@ -249,20 +261,30 @@ class EnvStatusReadView(APIView):
     is the JSON read for API consumers / tooling verification."""
 
     def get(self, request, env):
-        s = EnvStatus.objects.filter(environment=env).first()  # Meta ordering: newest first
-        if not s:
+        data = env_status_json(env)
+        if data is None:
             return Response({"detail": "No status for this environment."}, status=status.HTTP_404_NOT_FOUND)
-        return Response(EnvStatusReadSerializer(s).data)
+        return Response(data)
 
 
 class DigestListView(APIView):
     """Per-env digest history — session-auth; optional ?special=true|false filter."""
 
     def get(self, request, env):
-        qs = Digest.objects.filter(environment=env)
-        special = request.query_params.get("special")
-        if special in ("true", "1"):
-            qs = qs.filter(special=True)
-        elif special in ("false", "0"):
-            qs = qs.filter(special=False)
-        return Response(DigestReadSerializer(qs[:50], many=True).data)
+        return Response(env_digests_json(env, request.query_params.get("special")))
+
+
+def env_status_json(env) -> dict | None:
+    """An environment's latest ops status for any interface (API, MCP, wt env), or None."""
+    s = EnvStatus.objects.filter(environment=env).first()  # Meta ordering: newest first
+    return EnvStatusReadSerializer(s).data if s else None
+
+
+def env_digests_json(env, special=None) -> list[dict]:
+    """An environment's digest history for any interface; special true/false narrows it."""
+    qs = Digest.objects.filter(environment=env)
+    if special in ("true", "1", True):
+        qs = qs.filter(special=True)
+    elif special in ("false", "0", False):
+        qs = qs.filter(special=False)
+    return list(DigestReadSerializer(qs[:50], many=True).data)
