@@ -10,7 +10,7 @@ PY := python3.12
 VENV := backend/.venv
 PYTEST := $(VENV)/bin/pytest
 
-.PHONY: help manual-page lock verify-engine csscss-watch css-check duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations eval-triage operations migrate-dev smoke cli-keys cli-install cli-test \
+.PHONY: feed-key help manual-page lock verify-engine css css-watch css-check duo-open duo-screens mcp-dev venv test e2e a11y demo dev infra status-page up down logs seed seed-dev seed-incidents seed-assessments seed-operations eval-triage operations migrate-dev smoke cli-keys cli-install cli-test \
         coverage sonar-scan sonar-scan-only install-hooks integration clean \
         tunnel-domain tunnel-up tunnel-down tunnel-status
 
@@ -329,6 +329,12 @@ eval-triage: ## Gate the triage AI fallback on its eval set vs the baseline (nee
 	@$(subst .venv/bin/python,OTEL_ENABLED=0 .venv/bin/python,$(subst seed_demo,eval_triage$(if $(UPDATE_BASELINE), --update-baseline)$(if $(MODEL), --model $(MODEL)),$(SEED_CMD)))
 
 # The wt development CLI (ADR-056): cli/ is its own stdlib-only package.
+FEED_SLUG ?= acme
+FEED_NAME ?= Acme (demo)
+FEED_CUSTOMER ?= acme-co
+feed-key: ## Add a demo status-feed subscriber if missing and write its wf_ key to ~/.config/watch/feed-$(FEED_SLUG).key (ADR-078; docs/feeds)
+	$(subst seed_demo,feed_key $(FEED_SLUG) --write $(HOME)/.config/watch/feed-$(FEED_SLUG).key --create "$(FEED_NAME)" --customer $(FEED_CUSTOMER),$(SEED_CMD))
+
 cli-keys: ## Write every local user's wm_ key to ~/.config/wt/keys.json (wt --as <user>)
 	$(subst seed_demo,cli_keys --write $(HOME)/.config/wt/keys.json --server http://localhost:8010,$(SEED_CMD))
 

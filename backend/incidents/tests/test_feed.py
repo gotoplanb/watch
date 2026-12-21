@@ -330,3 +330,15 @@ def test_each_caller_lists_only_what_it_can_use():
     assert not tools & mcp_server.FEED_TOOLS
     assert {"list_cases", "get_case", "escalate"} <= tools
     assert "grade_escalations" in prompts
+
+
+def test_feed_key_command_can_create_the_subscriber(tmp_path):
+    path = tmp_path / "demo.key"
+    with pytest.raises(CommandError, match="needs at least one --customer"):
+        call_command("feed_key", "demo", write=str(path), create="Demo")
+    call_command("feed_key", "demo", write=str(path), create="Demo", customer=["demo-co"])
+    sub = FeedSubscriber.objects.get(slug="demo")
+    assert (sub.name, sub.customers) == ("Demo", ["demo-co"])
+    assert path.read_text().strip() == apikeys.feed_key_for(sub)
+    call_command("feed_key", "demo", write=str(path), create="Ignored", customer=["other"])  # exists: unchanged
+    assert FeedSubscriber.objects.get(slug="demo").customers == ["demo-co"]
