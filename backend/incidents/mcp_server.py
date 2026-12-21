@@ -28,7 +28,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
-from . import apikeys, authentication, checks, feed, oauth, permissions, services
+from . import apikeys, authentication, checks, feed, mcp_events, oauth, permissions, services
 from .models import OPEN_STAGES, Case, CaseStage, FeedSubscriber
 
 # Set per-request by the auth middleware; read by the tools.
@@ -49,7 +49,9 @@ def _transport_security() -> TransportSecuritySettings:
     )
 
 
-mcp = MCPServer("Watch")  # mcp 2.x: answers server/discover (the 2026-07-28 core) and legacy initialize
+# mcp 2.x: answers server/discover (the 2026-07-28 core) and legacy initialize. MCP Events (ADR-078 §6) is
+# added only while the `mcp_events` flag is on when this process starts.
+mcp = MCPServer("Watch", extensions=mcp_events.extensions(_feed_subscriber.get))
 
 
 FEED_TOOLS = {"list_status_updates"}  # the only tools a feed subscriber may call

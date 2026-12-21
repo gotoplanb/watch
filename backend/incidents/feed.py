@@ -81,9 +81,24 @@ def updates_for(subscriber, after=0, limit=50) -> dict:
         raise ValueError("after and limit must be whole numbers.") from exc
     if after < 0 or not 1 <= limit <= MAX_LIMIT:
         raise ValueError(f"after must be 0 or more and limit between 1 and {MAX_LIMIT}.")
-    rows = list(FeedDelivery.objects.filter(subscriber=subscriber, pk__gt=after)
-                .select_related("communication__case", "revision").order_by("pk")[:limit + 1])
-    more = len(rows) > limit
-    rows = rows[:limit]
+    rows, more = page(subscriber, after, limit)
     return {"feed": subscriber.slug, "updates": [entry(r) for r in rows],
             "next": rows[-1].pk if rows else after, "has_more": more}
+
+
+def page(subscriber, after, limit, *, service="", since=None) -> tuple[list, bool]:
+    """The subscriber's deliveries after cursor `after`, oldest first, at most `limit`, and whether
+    more are waiting. Optionally only one service's, or only those delivered at or after `since`."""
+    rows = FeedDelivery.objects.filter(subscriber=subscriber, pk__gt=after)
+    if service:
+        rows = rows.filter(communication__case__service=service)
+    if since is not None:
+        rows = rows.filter(delivered_at__gte=since)
+    rows = list(rows.select_related("communication__case", "revision").order_by("pk")[:limit + 1])
+    return rows[:limit], len(rows) > limit
+
+
+def latest_cursor(subscriber) -> int:
+    """The cursor that means "from now": the subscriber's newest delivery, or 0."""
+    last = FeedDelivery.objects.filter(subscriber=subscriber).order_by("-pk").values_list("pk", flat=True).first()
+    return last or 0
