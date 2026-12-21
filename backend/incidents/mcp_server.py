@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth.models import User
+from mcp.server import MethodMiddleware
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
@@ -49,9 +50,32 @@ def _transport_security() -> TransportSecuritySettings:
     )
 
 
+class PrincipalToolList(MethodMiddleware):
+    """Each caller lists only what it can use (ADR-078): a `wf_` feed subscriber sees the feed tool and
+    no prompts; a user sees everything but the feed tool. Calls are still enforced per tool (the
+    `_tool` wrapper and `_user()`); this keeps a client, or a model, from offering what would refuse.
+    List results default to a private cache scope, so one caller's list is never served to another."""
+
+    @staticmethod
+    def _is_feed() -> bool:
+        return _feed_subscriber.get() is not None and _principal.get() is None
+
+    async def on_list_tools(self, ctx, params, call_next):
+        result = await call_next(ctx, params)
+        feed_only = self._is_feed()
+        result.tools = [t for t in result.tools if (t.name in FEED_TOOLS) == feed_only]
+        return result
+
+    async def on_list_prompts(self, ctx, params, call_next):
+        result = await call_next(ctx, params)
+        if self._is_feed():
+            result.prompts = []
+        return result
+
+
 # mcp 2.x: answers server/discover (the 2026-07-28 core) and legacy initialize. MCP Events (ADR-078 §6) is
 # added only while the `mcp_events` flag is on when this process starts.
-mcp = MCPServer("Watch", extensions=mcp_events.extensions(_feed_subscriber.get))
+mcp = MCPServer("Watch", extensions=mcp_events.extensions(_feed_subscriber.get), middleware=[PrincipalToolList()])
 
 
 FEED_TOOLS = {"list_status_updates"}  # the only tools a feed subscriber may call

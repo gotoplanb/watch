@@ -301,3 +301,32 @@ def test_expected_failures_reach_the_caller_and_unexpected_ones_stay_hidden(as_f
             get_case(number="CASE-0000-0001")
     finally:
         mcp_server._principal.reset(token)
+
+
+def _listed(principal_var, value):
+    """The tool and prompt names a caller sees, through an in-process 2.x client."""
+    from mcp import Client
+    from asgiref.sync import async_to_sync
+
+    async def go():
+        async with Client(mcp_server.mcp) as client:
+            return ({t.name for t in (await client.list_tools()).tools},
+                    {p.name for p in (await client.list_prompts()).prompts})
+    tokens = [(mcp_server._principal, mcp_server._principal.set(None)),
+              (mcp_server._feed_subscriber, mcp_server._feed_subscriber.set(None))]
+    tokens.append((principal_var, principal_var.set(value)))
+    try:
+        return async_to_sync(go)()
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
+
+
+def test_each_caller_lists_only_what_it_can_use():
+    tools, prompts = _listed(mcp_server._feed_subscriber, _subscriber().pk)
+    assert (tools, prompts) == ({"list_status_updates"}, set())
+    user = User.objects.create_user("t1a")
+    tools, prompts = _listed(mcp_server._principal, user.pk)
+    assert "list_status_updates" not in tools
+    assert {"list_cases", "get_case", "escalate"} <= tools
+    assert "grade_escalations" in prompts
