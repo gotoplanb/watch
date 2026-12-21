@@ -93,7 +93,7 @@ def test_discovery_advertises_events_and_lists_status_update(server, acme):
     assert "io.modelcontextprotocol/events" in capabilities.extensions
     [descriptor] = result.events
     assert descriptor["name"] == "status.update"
-    assert descriptor["delivery"] == ["poll", "push"]
+    assert descriptor["delivery"] == ["poll", "push", "webhook"]
 
 
 def test_poll_starts_from_now_then_returns_new_updates_in_order(server, acme):

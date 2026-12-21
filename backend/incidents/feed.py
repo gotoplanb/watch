@@ -61,8 +61,12 @@ def deliver(case, communication, revision, now) -> list[str]:
     delivered = []
     for subscriber in FeedSubscriber.objects.filter(slug__in=slugs, active=True):
         if subscriber.covers(case.customer):  # rechecked at send: a feed's customers may have changed
-            FeedDelivery.objects.get_or_create(subscriber=subscriber, communication=communication,
-                                               defaults={"revision": revision, "kind": kind, "delivered_at": now})
+            row, created = FeedDelivery.objects.get_or_create(
+                subscriber=subscriber, communication=communication,
+                defaults={"revision": revision, "kind": kind, "delivered_at": now})
+            if created:
+                from . import feed_webhooks
+                feed_webhooks.enqueue(row)  # ADR-083: subscribers that asked for webhook delivery
             delivered.append(subscriber.slug)
     return delivered
 

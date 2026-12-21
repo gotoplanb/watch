@@ -1878,3 +1878,24 @@ Gaps closed: `GET/POST /api/cases/<n>/links/` and `wt link`; `POST /api/checks/s
 - Any supplier that speaks the protocol (including one running Watch, whose status feeds are MCP Events) can be followed with configuration, not code.
 - Configuration and status are admin-only for now (no API, MCP or `wt` surface), so ADR-080's registry has nothing to add; give it all three surfaces if operators need to manage feeds outside the admin.
 - Verified live: Watch followed its own status feed as a "supplier" over HTTP; an update posted at 16:46:19 became a signal on Acme's open checkout case at 16:46:39.
+
+---
+
+## ADR-083 — Webhook delivery for status feeds, hardened against the URL being anyone's
+**Status:** Accepted (2026-12-21, F-085). Refines ADR-078 (feeds; MCP Events as a flagged surface) and ADR-023/073 (Watch's own signed webhooks).
+
+**Context.** Some subscribers can't hold a stream open or poll: a serverless receiver, a gateway in front of many tenants. SEP-3415 defines webhook delivery for them. Unlike Watch's own outbound hooks (admin-configured, so trusted URLs), here the URL comes from outside Watch, so every way a URL can be abused applies: pointing Watch at internal addresses (SSRF, including DNS rebinding between check and connection), flooding a victim with deliveries, and using Watch's error messages as a probe.
+
+**Decision.** `incidents/feed_webhooks.py`, behind `mcp_events` (Beta), for feed subscribers' `status.update`:
+1. **`events/subscribe` / `events/unsubscribe`** on the Events extension. The subscription key is (subscriber, url, name, arguments); its id is derived from the key (`sub_<sha256>`) and travels in `X-MCP-Subscription-Id`. Subscribe is idempotent: a refresh renews the TTL (granted between 5 minutes and 24 hours; no never-expires grant), reactivates a suspended subscription, and replaces the secret. A new subscription starts from now, or replays from a cursor the client supplies.
+2. **The client's `whsec_` secret** (base64 of 24 to 64 bytes; Watch never makes one) signs every POST: Standard Webhooks `webhook-id` (high-entropy, reused across retries), `webhook-timestamp`, `webhook-signature: v1,<HMAC-SHA256>`. After a rotation, the previous secret also signs for an hour.
+3. **No delivery before the receiver consents:** a signed `verification` envelope whose challenge it must echo in a 2xx body, compared in constant time; cached per (subscriber, url); at most five challenges per host per ten minutes.
+4. **SSRF-hardened transport for every POST and challenge:** https only, no credentials in the URL; the host is resolved at delivery time and every address must be globally routable; Watch connects to the checked address with the hostname in `Host` and TLS SNI (certificate checked against it), never follows redirects, and times out at 5 seconds. Private addresses and plain http only with `FEED_WEBHOOK_ALLOW_PRIVATE` in a DEBUG build.
+5. **Errors are categories** (`connection_refused`, `timeout`, `tls_error`, `http_4xx`, `http_5xx`, `challenge_failed`), returned as `CallbackEndpointError` (-32027) on subscribe and in `deliveryStatus`; never the endpoint's response.
+6. **Delivery at least once** from the operations sweep: each sent update is queued per matching subscription; up to five attempts with backoff (1, 2, 4, 8 minutes) within fifteen minutes; `410` and `413` are final; ten consecutive failures suspend the subscription until a refresh. Each body carries a watermark `cursor`: every event at or before it was delivered or given up on. Expired subscriptions are dropped.
+
+**Consequences.**
+- A subscriber gets pushed updates without an open connection, and Watch can't be turned against internal services or third parties through it.
+- The secret is stored to sign with (as Watch's own hook secrets are); a leaked database leaks webhook secrets, which the subscriber rotates by resubscribing.
+- Only `status.update`, only for feed keys; responders' event types stay poll and push.
+- Verified live: a local receiver that checks signatures passed the challenge, was subscribed over MCP, and received a signed update 4 seconds after it was sent.

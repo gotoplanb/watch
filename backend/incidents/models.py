@@ -1075,6 +1075,59 @@ class FeedReply(models.Model):
         indexes = [models.Index(fields=["subscriber", "created_at"], name="feedreply_rate_idx")]
 
 
+class FeedWebhook(models.Model):
+    """A feed subscriber's webhook subscription (SEP-3415 webhook delivery, ADR-083): Watch POSTs its
+    `status.update` events to `url`, signed with the client's `secret`. Keyed by (subscriber, url, name,
+    arguments); `sub_id` is derived from that key and travels in X-MCP-Subscription-Id. Expires unless
+    refreshed (`expires_at`); `active` is false while delivery is suspended after repeated failures."""
+    subscriber = models.ForeignKey(FeedSubscriber, related_name="webhooks", on_delete=models.CASCADE)
+    url = models.URLField(max_length=2000)
+    name = models.CharField(max_length=128)
+    arguments = models.JSONField(default=dict, blank=True)
+    key_hash = models.CharField(max_length=64, unique=True)
+    sub_id = models.CharField(max_length=32, unique=True)
+    secret = models.CharField(max_length=200)
+    previous_secret = models.CharField(max_length=200, blank=True, default="")
+    rotated_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+    active = models.BooleanField(default=True)
+    cursor = models.BigIntegerField(default=0)  # the watermark: every delivery at or before it is done
+    last_delivery_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=32, blank=True, default="")
+    failed_since = models.DateTimeField(null=True, blank=True)
+    consecutive_failures = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class FeedWebhookVerification(models.Model):
+    """A receiver proved it wants deliveries (the challenge handshake), per (subscriber, url) (ADR-083)."""
+    subscriber = models.ForeignKey(FeedSubscriber, related_name="verified_webhooks", on_delete=models.CASCADE)
+    url = models.URLField(max_length=2000)
+    verified_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["subscriber", "url"], name="unique_webhook_verification")]
+
+
+class FeedWebhookDelivery(models.Model):
+    """One event queued for one webhook (ADR-083). `message_id` is the webhook-id header, reused on retries."""
+    PENDING, DELIVERED, ABANDONED = "pending", "delivered", "abandoned"
+    webhook = models.ForeignKey(FeedWebhook, related_name="deliveries", on_delete=models.CASCADE)
+    delivery = models.ForeignKey(FeedDelivery, on_delete=models.CASCADE)
+    message_id = models.CharField(max_length=64, unique=True)
+    state = models.CharField(max_length=10, default=PENDING,
+                             choices=[(s, s.capitalize()) for s in (PENDING, DELIVERED, ABANDONED)])
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(default=timezone.now)
+    first_attempt_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=32, blank=True, default="")
+
+    class Meta:
+        ordering = ["delivery_id"]
+        constraints = [models.UniqueConstraint(fields=["webhook", "delivery"], name="unique_webhook_delivery")]
+        indexes = [models.Index(fields=["state", "next_attempt_at"], name="webhook_due_idx")]
+
+
 class SupplierFeed(models.Model):
     """A supplier that publishes MCP Events (SEP-3415): Watch polls it and turns each event into a supplier
     signal, fanned out to the customers that depend on it (F-085 flow 2, ADR-082). Configured by an admin.

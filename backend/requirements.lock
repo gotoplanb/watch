@@ -30,6 +30,7 @@ botocore==1.43.36
 certifi==2026.11.20
     # via
     #   -c ../.bin/installed.txt
+    #   -r requirements.txt
     #   requests
 cffi==2.1.1 ; platform_python_implementation != 'PyPy'
     # via
@@ -399,6 +400,7 @@ tzdata==2026.6 ; sys_platform == 'win32'
 urllib3==2.8.1
     # via
     #   -c ../.bin/installed.txt
+    #   -r requirements.txt
     #   botocore
     #   requests
 uvicorn==0.58.0

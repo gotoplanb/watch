@@ -27,7 +27,7 @@ from mcp import Method
 from mcp.server.extension import Extension
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS, NotificationParams, RequestParams, Result
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from . import feed, flags
 from .models import CaseEvent, FeedReply, FeedSubscriber
@@ -36,7 +36,7 @@ IDENTIFIER = "io.modelcontextprotocol/events"
 FLAG = "mcp_events"
 EVENT = "status.update"
 SUBSCRIPTION_ID = "io.modelcontextprotocol/subscriptionId"
-NOT_FOUND, FORBIDDEN = -32023, -32024  # SEP-3415's general-purpose codes
+NOT_FOUND, FORBIDDEN, UNSUPPORTED, CALLBACK_ENDPOINT_ERROR = -32023, -32024, -32026, -32027  # SEP-3415
 
 POLL_MS = 30_000           # recommended poll interval
 MAX_EVENTS = 50            # default and ceiling for one poll batch
@@ -49,7 +49,7 @@ DESCRIPTOR = {
     "title": "Status update",
     "description": "Fires when Watch sends a status update to your feed: the update you would otherwise get "
                    "by email, with the case number and service so you can refer to it.",
-    "delivery": ["poll", "push"],
+    "delivery": ["poll", "push", "webhook"],
     "inputSchema": {
         "type": "object",
         "properties": {"service": {"type": "string", "description": "Only updates about this service."}},
@@ -133,7 +133,43 @@ class HeartbeatParams(NotificationParams):
     cursor: str
 
 
+class WebhookDelivery(BaseModel):
+    mode: str = "webhook"
+    url: str
+    secret: str = ""
+
+
+class SubscribeParams(RequestParams):
+    name: str
+    arguments: dict[str, Any] | None = None
+    delivery: WebhookDelivery
+    cursor: str | None = None
+    max_age_ms: int | None = Field(default=None, ge=0)
+    ttl_ms: int | None = None
+
+
+class SubscribeResult(Result):
+    result_type: str = "complete"
+    id: str
+    refresh_before: str | None
+    cursor: str | None
+    truncated: bool = False
+    delivery_status: dict[str, Any] | None = None
+
+
+class UnsubscribeParams(RequestParams):
+    name: str
+    arguments: dict[str, Any] | None = None
+    delivery: WebhookDelivery
+
+
+class UnsubscribeResult(Result):
+    result_type: str = "complete"
+
+
 LIST = Method("events/list", ListParams, ListResult)
+SUBSCRIBE = Method("events/subscribe", SubscribeParams, SubscribeResult, name_param="name")
+UNSUBSCRIBE = Method("events/unsubscribe", UnsubscribeParams, UnsubscribeResult, name_param="name")
 POLL = Method("events/poll", PollParams, PollResult, name_param="name")
 STREAM = Method("events/stream", StreamParams, StreamResult, name_param="name")
 ACTIVE = Method("notifications/events/active", ActiveParams)
@@ -338,7 +374,35 @@ class WatchEvents(Extension):
         self.user_id = user_id
 
     def methods(self):
-        return [LIST.server_binding(self.list), POLL.server_binding(self.poll), STREAM.server_binding(self.stream)]
+        return [LIST.server_binding(self.list), POLL.server_binding(self.poll), STREAM.server_binding(self.stream),
+                SUBSCRIBE.server_binding(self.subscribe), UNSUBSCRIBE.server_binding(self.unsubscribe)]
+
+    def _webhook(self, act):
+        """Run a webhook call as the request's feed subscriber, mapping refusals to the spec's codes."""
+        from . import feed_webhooks
+        subscriber = SOURCES[EVENT].principal(self)
+        if subscriber is None:
+            raise MCPError(FORBIDDEN, "Webhook delivery is for status-feed subscribers (a wf_ key).")
+        try:
+            return act(feed_webhooks, subscriber)
+        except feed_webhooks.WebhookError as exc:
+            code = {"invalid": INVALID_PARAMS, "not_found": NOT_FOUND, "callback": CALLBACK_ENDPOINT_ERROR}[exc.kind]
+            raise MCPError(code, str(exc), {"reason": exc.reason} if exc.reason else None) from exc
+
+    async def subscribe(self, ctx, params: SubscribeParams) -> SubscribeResult:
+        if params.delivery.mode != "webhook":
+            raise MCPError(UNSUPPORTED, "events/subscribe is for webhook delivery.",
+                           {"feature": "deliveryMode", "value": params.delivery.mode})
+        result = await sync_to_async(self._webhook, thread_sensitive=True)(lambda hooks, sub: hooks.subscribe(
+            sub, name=params.name, arguments=params.arguments, url=params.delivery.url, secret=params.delivery.secret,
+            cursor=params.cursor, ttl_ms=params.ttl_ms))
+        return SubscribeResult(id=result["id"], refresh_before=result["refreshBefore"], cursor=result["cursor"],
+                               truncated=result["truncated"], delivery_status=result["deliveryStatus"])
+
+    async def unsubscribe(self, ctx, params: UnsubscribeParams) -> UnsubscribeResult:
+        await sync_to_async(self._webhook, thread_sensitive=True)(lambda hooks, sub: hooks.unsubscribe(
+            sub, name=params.name, arguments=params.arguments, url=params.delivery.url))
+        return UnsubscribeResult()
 
     @asynccontextmanager
     async def extension_lifespan(self):

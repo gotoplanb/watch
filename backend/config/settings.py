@@ -346,6 +346,8 @@ WATCH_DELIVERY_MODE = _env("WATCH_DELIVERY_MODE", "local")
 EMAIL_BACKEND = _env("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 NUDGE_ESCALATE_AFTER = int(_env("NUDGE_ESCALATE_AFTER", "2"))  # ADR-051 §2: unanswered T1 nudges before escalating
 NUDGE_AI_PROVIDER = _env("NUDGE_AI_PROVIDER", "stub")  # stub | bedrock | conduct
+# ADR-083: let feed webhooks reach private addresses (and plain http). Honoured only with DEBUG: local dev.
+FEED_WEBHOOK_ALLOW_PRIVATE = _bool("FEED_WEBHOOK_ALLOW_PRIVATE", False)
 WATCH_PROMETHEUS_URL = _env("WATCH_PROMETHEUS_URL", "http://localhost:9090")
 WATCH_DIAGNOSTIC_TIMEOUT = int(_env("WATCH_DIAGNOSTIC_TIMEOUT", "10"))
 STATIC_ROOT = BASE_DIR / "staticfiles"

@@ -17,6 +17,7 @@ from . import (
     automation,
     communications,
     escalation,
+    feed_webhooks,
     heartbeats,
     hooks,
     irm_schedule,
@@ -186,6 +187,7 @@ def tick():
            lambda pk: _expire_assessment_sla(pk, now), counts, "assessment_slas")
     assistant.run(now, counts)  # ADR-051: T1 nudges, update drafts, the T2 digest (each flag-gated)
     supplier_events.run(now, counts)  # ADR-082: follow suppliers' MCP Events (flag-gated, beta)
+    feed_webhooks.run(now, counts)  # ADR-083: webhook delivery for status feeds (flag-gated, beta)
     try:
         counts["hook_retries"] = hooks.retry_due(now)  # ADR-073: at-least-once delivery
     except Exception:
