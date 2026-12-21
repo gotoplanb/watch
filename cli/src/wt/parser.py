@@ -359,6 +359,11 @@ def _communications(sub):
     comm.add_argument("id")
     comm.add_argument("verb", nargs="?", choices=["edit", "send", "suppress"])
     comm.add_argument("pairs", nargs="*", help=PAIRS_HELP)
+    _command(sub, "reviews", "Drafts waiting for a person, soonest deadline first.",
+             "Every communication in its review window across open cases: who drafted it (the assistant or a "
+             "person), who it goes to, and when the window closes. Watch keeps the clock; act before the "
+             "deadline with `wt comm <id> edit|send|suppress`. The same as MCP list_pending_reviews.",
+             ["wt --as t1a reviews"])
     _command(sub, "outbox", "Communications delivered to the local outbox.",
              "Local delivery receipts. Nothing reaches a real mailbox until SES is set up (ADR-058).",
              ["wt --as t1a outbox"])

@@ -584,3 +584,11 @@ def test_feed_shows_what_this_feed_already_answered(server, capsys, tmp_path):
                                                              "has_more": False})
     cli.main(["feed", "--key-file", str(key_file)])
     assert "✓ you answered the recovery check: still affected (2026-12-21T16:05)" in capsys.readouterr().out
+
+
+def test_reviews_lists_drafts_waiting(server, capsys):
+    server.reply("GET", "/api/communications/pending/", body=[
+        {"id": "c1", "case": "CASE-0000-0042", "subject": "Re: checkout", "recipients": ["feed:acme"],
+         "review_deadline": "2026-12-21T16:30:00Z", "ai_drafted": True}])
+    cli.main(["--as", "t1a", "reviews"])
+    assert "2026-12-21T16:30:00  CASE-0000-0042  AI c1  Re: checkout  -> feed:acme" in capsys.readouterr().out

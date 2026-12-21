@@ -21,6 +21,7 @@ from . import (
     hooks,
     irm_schedule,
     services,
+    supplier_events,
     timers,
 )
 from .models import (
@@ -184,6 +185,7 @@ def tick():
                                assessment_due_at__lte=now).values_list("pk", flat=True),
            lambda pk: _expire_assessment_sla(pk, now), counts, "assessment_slas")
     assistant.run(now, counts)  # ADR-051: T1 nudges, update drafts, the T2 digest (each flag-gated)
+    supplier_events.run(now, counts)  # ADR-082: follow suppliers' MCP Events (flag-gated, beta)
     try:
         counts["hook_retries"] = hooks.retry_due(now)  # ADR-073: at-least-once delivery
     except Exception:

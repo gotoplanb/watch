@@ -78,6 +78,7 @@ CAPABILITIES = [
     Capability("communication.send", api="api-communication-action:send", mcp="send_communication", wt="comm send"),
     Capability("communication.suppress", api="api-communication-action:suppress", mcp="suppress_communication",
                wt="comm suppress"),
+    Capability("communication.pending", api="api-communications-pending", mcp="list_pending_reviews", wt="reviews"),
     Capability("outbox", api="api-outbox", mcp="list_outbox", wt="outbox"),
     Capability("engagement.respond", api="api-engagement-respond", mcp="respond_to_engagement", wt="sme-respond"),
     Capability("remediation.update", api="api-remediation", mcp="update_corrective_action", wt="remediation"),

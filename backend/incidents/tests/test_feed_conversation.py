@@ -312,7 +312,8 @@ def test_responders_follow_customer_replies_as_events(acme):
     holder["user"] = user.pk  # no tier yet
     assert run(mcp_events.LIST, mcp_events.ListParams()).code == mcp_events.FORBIDDEN
     user.groups.add(Group.objects.get_or_create(name="T1")[0])
-    assert [e["name"] for e in run(mcp_events.LIST, mcp_events.ListParams()).events] == ["customer.reply"]
+    assert [e["name"] for e in run(mcp_events.LIST, mcp_events.ListParams()).events] == [
+        "customer.reply", "communication.review"]
     start = run(mcp_events.POLL, mcp_events.PollParams(name="customer.reply")).cursor
     reply = _message(acme, "We see 4% failures in the EU.")
     batch = run(mcp_events.POLL, mcp_events.PollParams(name="customer.reply", cursor=start))
@@ -408,3 +409,36 @@ def test_reply_drafts_see_the_cases_evidence(acme, settings, monkeypatch):
     assistant._feed_reply_text(reply.case, reply)
     assert "evidence added: Refund calls failing at a similar rate" in seen["source"]
     assert "never imply an answer" in seen["prompt"]
+
+
+def test_responders_follow_drafts_entering_review(acme):
+    from asgiref.sync import async_to_sync
+    from django.contrib.auth.models import Group
+    from mcp import Client
+    from mcp.server.mcpserver import MCPServer
+
+    from incidents import assistant
+    user = User.objects.create_user("t1a")
+    user.groups.add(Group.objects.get_or_create(name="T1")[0])
+    server = MCPServer("t", extensions=[mcp_events.WatchEvents(lambda: None, lambda: user.pk)])
+
+    async def call(method, params):
+        async with Client(server) as client:
+            return await client.request(method, params)
+
+    run = async_to_sync(call)
+    names = [e["name"] for e in run(mcp_events.LIST, mcp_events.ListParams()).events]
+    assert names == ["customer.reply", "communication.review"]
+    start = run(mcp_events.POLL, mcp_events.PollParams(name="communication.review")).cursor
+    reply = _message(acme, "anything new?")
+    draft = assistant.draft_feed_reply(reply.pk)
+    events = run(mcp_events.POLL, mcp_events.PollParams(name="communication.review", cursor=start)).events
+    mine = [e for e in events if e["data"]["communication"] == str(draft.pk)]
+    assert len(mine) == 1
+    data = mine[0]["data"]
+    assert (data["case"], data["ai_drafted"], data["recipients"], data["auto_send"]) == (
+        reply.case.number, True, ["feed:acme"], False)
+    assert data["review_deadline"] == draft.review_deadline.isoformat()
+    other = run(mcp_events.POLL, mcp_events.PollParams(name="communication.review", cursor=start,
+                                                       arguments={"case": "CASE-9999-9999"}, max_age_ms=60000))
+    assert other.events == []

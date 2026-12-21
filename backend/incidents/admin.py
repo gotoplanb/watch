@@ -12,6 +12,7 @@ from .models import (
     FeedDelivery,
     FeedReply,
     FeedSubscriber,
+    SupplierFeed,
     Timer,
     TimerChange,
     OAuthClient,
@@ -59,6 +60,14 @@ class FeedDeliveryAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False  # written only by sending a communication
+
+
+@admin.register(SupplierFeed)
+class SupplierFeedAdmin(admin.ModelAdmin):
+    """Suppliers Watch follows over MCP Events (ADR-082). The token lives in the environment, never here."""
+    list_display = ["name", "supplier", "event", "active", "last_polled_at", "last_error"]
+    list_filter = ["active", "supplier"]
+    readonly_fields = ["cursor", "next_poll_at", "last_polled_at", "last_error"]
 
 
 @admin.register(FeedReply)

@@ -1075,6 +1075,35 @@ class FeedReply(models.Model):
         indexes = [models.Index(fields=["subscriber", "created_at"], name="feedreply_rate_idx")]
 
 
+class SupplierFeed(models.Model):
+    """A supplier that publishes MCP Events (SEP-3415): Watch polls it and turns each event into a supplier
+    signal, fanned out to the customers that depend on it (F-085 flow 2, ADR-082). Configured by an admin.
+    The bearer token is never stored: `token_env` names the environment variable that holds it."""
+    name = models.SlugField(max_length=64, unique=True)
+    supplier = models.CharField(max_length=128, help_text="The Case.supplier value; ServiceDependency fans it out.")
+    url = models.URLField(max_length=500, help_text="The supplier's MCP endpoint (https).")
+    event = models.CharField(max_length=128, help_text="The event type to follow, as its events/list names it.")
+    arguments = models.JSONField(default=dict, blank=True)
+    token_env = models.CharField(max_length=128, blank=True, help_text="Environment variable with the bearer token.")
+    title_field = models.CharField(max_length=64, default="title", blank=True)
+    correlation_field = models.CharField(max_length=64, blank=True,
+                                         help_text="Payload field with the condition's stable id (ADR-059).")
+    state_field = models.CharField(max_length=64, default="state", blank=True,
+                                   help_text="Payload field whose resolved/recovered/ok value means recovery.")
+    active = models.BooleanField(default=True)
+    cursor = models.TextField(blank=True, default="")
+    next_poll_at = models.DateTimeField(null=True, blank=True)
+    last_polled_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} ({self.supplier}: {self.event})"
+
+
 class TierDigest(models.Model):
     """The T2 hourly digest (ADR-051 §6): open T2 incidents, what moved, what stalled. Kept so the
     incident list, the API and MCP can show the latest; emailed to the T2 on call when they have an

@@ -210,7 +210,7 @@ def run(args, client: Api):
         case "wait":
             return _wait(args, client)
         case "new" | "do" | "note" | "comms" | "sme" | "remediations" | "rca" | "comm" \
-                | "sme-respond" | "remediation" | "report" | "outbox" | "rules" | "areas" \
+                | "sme-respond" | "remediation" | "report" | "outbox" | "reviews" | "rules" | "areas" \
                 | "heartbeats" | "maintenance":
             return _workspace(args, client)
         case "mode":
@@ -404,6 +404,10 @@ SIMPLE_LISTS = {
     "remediations": ("cases/{}/remediations/",
                      lambda t: f"{t['id']}  {t['state']:12} {t['owner']:8} due {t['due_date']}"
                                f"  {t['title']}", "No corrective actions."),
+    "reviews": ("communications/pending/",
+                lambda c: f"{c['review_deadline'][:19]}  {c['case']}  {'AI ' if c['ai_drafted'] else ''}"
+                          f"{c['id']}  {c['subject']}  -> {', '.join(c['recipients'])}",
+                "No drafts waiting for review."),
     "outbox": ("outbox/", lambda r: f"{r['delivered_at'][:19]}  {r['case']}  v{r['version']}"
                                     f"  {r['subject']}", "Outbox is empty."),
     "heartbeats": ("heartbeats/", lambda h: f"{h['state']:8} {h['name']:20} limit "

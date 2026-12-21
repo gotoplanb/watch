@@ -1842,3 +1842,39 @@ Evidence photos currently reside in Postgres binary fields, bounded to eight ima
 
 **As built.** MCP `acknowledge` / `escalate` / `resolve(expected_tier=…)`; MCP `get_communication`; MCP `get_case` starts from the API's `CaseSerializer`; one `feed.reply_json` for every interface; the case API's `customer_verification` (detail only) and `wt show` printing it; `incidents/surfaces.py`, `tests/surfaces_harness.py`, `test_surface_parity.py`, `test_engine_conformance.py`; `EscalationEngine.tla` (`Surfaces`, `Act(v, a, s)`, `ActedOnWhatWasSeen`) and its cfg; `make verify-engine` runs the conformance test first. TLC: 1,746 distinct states, depth 21, no error.
 Gaps closed: `GET/POST /api/cases/<n>/links/` and `wt link`; `POST /api/checks/session/` and `wt check` (`checks.manual_json`); MCP `whoami`, `list_outbox`, `get_report`, `set_timer`, `list_heartbeats`, `get_environment_status`, `list_environment_digests`; `wt env status|digests`. Shared: `services.links_json`, `api_common.me_json`, `operations_api.outbox_json` / `report_json` / `set_timer`, `assessment_api.heartbeats_json`, `views.env_status_json` / `env_digests_json`. The shape tests also caught a `wt` bug before it shipped: `check --user` overwrote the global `--as` user.
+
+---
+
+## ADR-081 — Drafts are reviewed in the harness; Watch keeps the clock
+**Status:** Accepted (2026-12-21, F-085 flow 4). Refines ADR-051 (the drafted update with a countdown), ADR-055 (review windows) and ADR-079.
+
+**Context.** A responder working in Claude Code should see the assistant's drafts (cadence updates, replies to customers' feed messages) without watching the UI, and act on them in the window. Dave (2026-12-21): the draft and its countdown show up in the harness, and if nobody acts the message goes out; we agreed the clock and the send stay in Watch, because a harness may be closed, capped (Claude Code stops after 20 unattended responses) or asleep, and an unattended send through a harness would bypass its permission prompts.
+
+**Decision.**
+1. **Pending reviews on every interface:** `GET /api/communications/pending/`, MCP `list_pending_reviews`, `wt reviews`. Every draft in its review window across open cases, soonest deadline first, with who drafted it (`ai_drafted` for the assistant's). One shared function (`operations_api.pending_reviews_json`); a parity test proves the three match.
+2. **A `communication.review` event** (MCP Events, behind `mcp_events`) for responders holding a tier: each draft as its review window starts, with recipients, any verification request, `auto_send` and `review_deadline`. The cursor is the window's history entry.
+3. **Watch keeps the clock and the send** (ADR-051 §3, unchanged): when a window closes untouched, the worker sends only an authorised auto-send revision; otherwise it lapses (and an AI draft counts as an unanswered nudge). The harness shows the deadline and acts through the same edit, send and suppress tools; it never owns a timer.
+
+**Consequences.**
+- A responder's assistant can bring each draft to them with time to act, and the outcome doesn't depend on the harness being there.
+- Sending from a person's own mailbox through their harness stays out: replies would land in one person's inbox, and the audit trail would rest on the harness's report.
+
+---
+
+## ADR-082 — Watch follows suppliers' MCP Events as signals
+**Status:** Accepted (2026-12-21, F-085 flow 2). Refines ADR-049 (one contract in), ADR-057 and ADR-060 (no monitoring; status pages as evidence), ADR-059 (recoveries) and ADR-065 (adapters).
+
+**Context.** Dave's scenario starts with Watch noticing a supplier degrade. Suppliers that publish MCP Events (SEP-3415) can tell us directly, in a shape that describes itself and carries a stable event id. ADR-049 forbids per-vendor parsers; ADR-057/060 say Watch doesn't poll status pages. A supplier's event feed is neither: it's one protocol for every supplier, and following it is receiving signals the supplier chose to send, not checking whether it's up.
+
+**Decision.**
+1. **One generic adapter.** `SupplierFeed` (admin-configured): supplier name, MCP URL (https; plain http only to localhost in development), event type and arguments, and the *name* of the environment variable holding the bearer token (the secret is never stored). Optional payload fields for the title, the condition's id (ADR-059 correlation) and its state.
+2. **Polled from the operations sweep** (`supplier_events.run`), at the interval the supplier recommends (`nextPollMs`, floor 5 s), draining up to five pages when it says `hasMore`. The first poll starts from now (no backfill). The network call runs outside any database transaction; each event is recorded in its own.
+3. **Each event is a supplier signal** through `automation.receive_signal`, the path a supplier's webhook or email takes: `ServiceDependency` fans it out, a scope already being assessed gets it as evidence (ADR-060), a recovery (`resolved`, `recovered`, `ok`, `operational`) attaches to its condition and never resolves anything (ADR-059). The dedupe key is `<feed>:<eventId>`, so a redelivery is a duplicate; the cursor is saved after recording (at least once).
+4. **Failures are recorded, not raised:** the feed keeps the last error and backs off five minutes; a supplier's `truncated` gap is noted on the feed.
+5. **Beta, flagged:** behind `supplier_events` (default off, on in local dev). Suppliers' webhooks and email keep working as before; nothing depends on this.
+6. **The payload is untrusted text** from outside: it becomes the signal's data and is never followed as instructions.
+
+**Consequences.**
+- Any supplier that speaks the protocol (including one running Watch, whose status feeds are MCP Events) can be followed with configuration, not code.
+- Configuration and status are admin-only for now (no API, MCP or `wt` surface), so ADR-080's registry has nothing to add; give it all three surfaces if operators need to manage feeds outside the admin.
+- Verified live: Watch followed its own status feed as a "supplier" over HTTP; an update posted at 16:46:19 became a signal on Acme's open checkout case at 16:46:39.

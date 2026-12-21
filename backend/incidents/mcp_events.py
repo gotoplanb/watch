@@ -4,11 +4,13 @@ The Events extension is accepted (Final) but the extension itself is still Beta,
 behind the `mcp_events` flag, default off, read when the MCP process starts. It never replaces a
 stable path; it only changes how a caller learns there is something new.
 
-Two event types, each visible only to its own kind of caller:
+Event types, each visible only to its own kind of caller:
 - `status.update`, for a `wf_` feed subscriber: communications sent to its feed (stable path:
   `GET /api/feed/`, `list_status_updates`). The customer scope comes from its record.
 - `customer.reply`, for Watch responders holding a tier: what customers write back (stable path: the
   case history, and the `case.customer_reported` outbound event to hooks).
+- `communication.review`, for Watch responders: a draft entering its review window, with the deadline
+  Watch keeps (flow 4; stable path: `list_pending_reviews`, `GET /api/communications/pending/`, `wt reviews`).
 
 Delivery by poll (`events/poll`) and push (`events/stream`); webhook delivery is not offered (it needs
 callback verification and SSRF guards first). A cursor is the row id as a string; `null` starts from now.
@@ -28,7 +30,7 @@ from mcp_types import INVALID_PARAMS, NotificationParams, RequestParams, Result
 from pydantic import Field
 
 from . import feed, flags
-from .models import FeedReply, FeedSubscriber
+from .models import CaseEvent, FeedReply, FeedSubscriber
 
 IDENTIFIER = "io.modelcontextprotocol/events"
 FLAG = "mcp_events"
@@ -242,7 +244,75 @@ class CustomerReplies(_Source):
                          "at": reply.created_at.isoformat()}}
 
 
-SOURCES = {source.name: source for source in (StatusUpdates(), CustomerReplies())}
+REVIEW_EVENT = "communication.review"
+REVIEW_DESCRIPTOR = {
+    "name": REVIEW_EVENT,
+    "title": "Draft waiting for review",
+    "description": "Fires when a communication enters its review window (a responder's or the assistant's draft): "
+                   "who it goes to, what it asks, and when the window closes. Watch keeps the clock; read it with "
+                   "get_communication and edit, send or suppress it before review_deadline. For Watch responders.",
+    "delivery": ["poll", "push"],
+    "inputSchema": {
+        "type": "object",
+        "properties": {"case": {"type": "string", "description": "Only drafts on this case (CASE-…)."}},
+        "additionalProperties": False,
+    },
+    "payloadSchema": {
+        "type": "object",
+        "properties": {
+            "communication": {"type": "string"},
+            "case": {"type": "string"},
+            "subject": {"type": "string"},
+            "recipients": {"type": "array", "items": {"type": "string"}},
+            "verify": {"type": "string"},
+            "drafted_by": {"type": "string"},
+            "ai_drafted": {"type": "boolean"},
+            "auto_send": {"type": "boolean"},
+            "review_deadline": {"type": "string", "format": "date-time"},
+        },
+        "required": ["communication", "case", "subject", "review_deadline"],
+    },
+}
+
+
+class DraftReviews(_Source):
+    """`communication.review` for Watch responders: each draft as its review window starts (flow 4). The
+    cursor is the window's history entry, so the order is the order drafts were made."""
+    name, descriptor, arguments = REVIEW_EVENT, REVIEW_DESCRIPTOR, frozenset({"case"})
+
+    def principal(self, extension):
+        return CustomerReplies().principal(extension)  # the same audience: a user holding a tier
+
+    def page(self, user, after, limit, arguments, since):
+        rows = CaseEvent.objects.filter(kind="review_window_started", pk__gt=after)
+        if arguments.get("case"):
+            rows = rows.filter(case__number=arguments["case"].strip().upper())
+        if since is not None:
+            rows = rows.filter(occurred_at__gte=since)
+        rows = list(rows.select_related("case").order_by("pk")[:limit + 1])
+        return rows[:limit], len(rows) > limit
+
+    def latest(self, user):
+        return (CaseEvent.objects.filter(kind="review_window_started").order_by("-pk")
+                .values_list("pk", flat=True).first() or 0)
+
+    def occurrence(self, event):
+        from . import communications
+        from .models import Communication
+        row = Communication.objects.filter(pk=event.data.get("communication_id")).prefetch_related("revisions").first()
+        current = row.current if row else None
+        return {"eventId": f"review-window-{event.pk}", "name": self.name, "timestamp": event.occurred_at.isoformat(),
+                "data": {"communication": event.data.get("communication_id", ""), "case": event.case.number,
+                         "subject": current.subject if current else "",
+                         "recipients": current.recipients if current else [],
+                         "verify": current.verify if current else "",
+                         "drafted_by": current.actor if current else event.actor,
+                         "ai_drafted": bool(current and current.actor == communications.ASSISTANT),
+                         "auto_send": bool(row and row.auto_send),
+                         "review_deadline": event.data.get("review_deadline", "")}}
+
+
+SOURCES = {source.name: source for source in (StatusUpdates(), CustomerReplies(), DraftReviews())}
 
 
 def occurrence(delivery) -> dict[str, Any]:

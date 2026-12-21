@@ -36,6 +36,7 @@ urlpatterns = [
     path("", include(router.urls)),
     path("me", MeView.as_view(), name="me"),
     # The assessment workspace beyond the assessment itself (ADR-056).
+    path("communications/pending/", operations_api.pending_reviews, name="api-communications-pending"),
     path("communications/<uuid:pk>/", operations_api.communication_detail, name="api-communication"),
     path("communications/<uuid:pk>/<str:name>/", operations_api.communication_action,
          name="api-communication-action"),

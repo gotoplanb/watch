@@ -300,3 +300,18 @@ def test_a_session_check_is_the_same_check(harness, t3, monkeypatch):
     assert {m["subject_kind"] for m in made} == {"session"}
     assert harness._api("POST", "/api/checks/session/", t3, {})[0] == 400
     assert harness._mcp(t3, "run_session_check") == {"error": "Provide session_id or user_id."}
+
+
+@pytest.mark.django_db
+def test_pending_reviews_read_the_same(harness, t3):
+    from incidents.models import CaseStage
+    open_case = make_incident(title="parity open")
+    closed = make_incident(title="parity closed", stage=CaseStage.CLOSED)
+    waiting = communications.draft(open_case.pk, actor=communications.ASSISTANT, subject="AI draft", body="b",
+                                   recipients=["ops@customer.example"])
+    sent = communications.draft(open_case.pk, actor="t1a", subject="sent one", body="b", recipients=["ops@customer.example"])
+    communications.send(sent.pk, actor="t1a")
+    communications.draft(closed.pk, actor="t1a", subject="on a closed case", body="b", recipients=["ops@customer.example"])
+    api, mcp, cli = _three(harness, t3, "/api/communications/pending/", "list_pending_reviews", ["reviews"])
+    assert api == mcp == cli
+    assert [(r["id"], r["ai_drafted"], r["drafted_by"]) for r in api] == [(str(waiting.pk), True, communications.ASSISTANT)]

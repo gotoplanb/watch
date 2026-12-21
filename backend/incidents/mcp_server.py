@@ -825,6 +825,16 @@ def whoami() -> dict:
 
 
 @_tool
+def list_pending_reviews() -> list[dict]:
+    """Drafts waiting for a person across open cases, soonest review deadline first, with who drafted each
+    (ai_drafted for the assistant's). Watch keeps the clock: read one with get_communication, then edit,
+    send or suppress it before its review_deadline."""
+    from . import operations_api
+    _user()
+    return operations_api.pending_reviews_json()
+
+
+@_tool
 def list_outbox() -> list[dict]:
     """The latest delivered communications (the outbox): case, subject, recipients, version, when."""
     from . import operations_api

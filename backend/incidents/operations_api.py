@@ -301,6 +301,21 @@ def outbox(request):
     return Response(outbox_json())
 
 
+def pending_reviews_json() -> list[dict]:
+    """Drafts waiting for a person across open cases, soonest deadline first (flow 4: the clock is Watch's;
+    a harness only shows it). The same for every interface (API, MCP list_pending_reviews, wt reviews)."""
+    from .models import OPEN_STAGES
+    rows = (Communication.objects.filter(state="review", case__stage__in=OPEN_STAGES)
+            .select_related("case").prefetch_related("revisions").order_by("review_deadline"))
+    return [{**communication_json(c), "drafted_by": c.current.actor,
+             "ai_drafted": c.current.actor == communications.ASSISTANT} for c in rows]
+
+
+@api_view(["GET"])
+def pending_reviews(request):
+    return Response(pending_reviews_json())
+
+
 def outbox_json() -> list[dict]:
     """The latest delivery receipts, as every interface returns them (API, MCP, wt outbox)."""
     receipts = OutboxMessage.objects.select_related("revision", "communication__case")
