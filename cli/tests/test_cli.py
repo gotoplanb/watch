@@ -571,3 +571,16 @@ def test_link_check_and_env(server, capsys):
     assert posts[0][3] == {"other": "CASE-0000-0040", "kind": "caused_by"}
     assert posts[1][3] == {"session_id": "", "user_id": "cust-881"}
     assert all(c[2]["Authorization"].startswith("Bearer ") and c[2]["Authorization"] != "Bearer " for c in posts)
+
+
+def test_feed_shows_what_this_feed_already_answered(server, capsys, tmp_path):
+    key_file = tmp_path / "feed.key"
+    key_file.write_text("wf_1_abc\n")
+    update = {"cursor": 5, "case": "CASE-0000-0042", "service": "checkout", "kind": "update", "subject": "s",
+              "body": "b", "sent_at": "2026-12-21T16:00:00Z",
+              "request": {"verify": "recovery", "request_id": "r1",
+                          "answered": {"verdict": "still_affected", "at": "2026-12-21T16:05:00Z"}}}
+    server.reply("GET", "/api/feed/?after=0&limit=50", body={"feed": "acme", "updates": [update], "next": 5,
+                                                             "has_more": False})
+    cli.main(["feed", "--key-file", str(key_file)])
+    assert "✓ you answered the recovery check: still affected (2026-12-21T16:05)" in capsys.readouterr().out

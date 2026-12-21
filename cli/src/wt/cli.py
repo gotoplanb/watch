@@ -132,8 +132,13 @@ def _print_feed(reply):
         print(f"[{update['cursor']}] {update['sent_at'][:16]} {update['case']} {update['service']} "
               f"({update['kind']})\n  {update['subject']}\n  {update['body']}")
         if update.get("request"):
-            print(f"  → please verify {update['request']['verify']}: "
-                  f"wt feed --key-file … answer {update['request']['request_id']} <verdict> \"what you saw\"")
+            request = update["request"]
+            if request.get("answered"):
+                print(f"  ✓ you answered the {request['verify']} check: "
+                      f"{request['answered']['verdict'].replace('_', ' ')} ({request['answered']['at'][:16]})")
+            else:
+                print(f"  → please verify {request['verify']}: "
+                      f"wt feed --key-file … answer {request['request_id']} <verdict> \"what you saw\"")
     print(f"next: --after {reply['next']}" + (" (more waiting)" if reply["has_more"] else ""))
 
 

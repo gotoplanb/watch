@@ -47,7 +47,7 @@ def test_a_request_needs_a_feed_and_a_known_kind(acme):
 def test_the_feed_entry_and_event_carry_the_request(acme):
     request_id = _ask(_case())
     [update] = feed.updates_for(acme)["updates"]
-    assert update["request"] == {"verify": "impact", "request_id": request_id}
+    assert update["request"] == {"verify": "impact", "request_id": request_id, "answered": None}
     delivery = acme.deliveries.get()
     assert mcp_events.occurrence(delivery)["data"]["request"]["verify"] == "impact"
     plain = _case()
@@ -340,3 +340,71 @@ def test_the_case_api_shows_customer_verification_on_detail_only(acme):
     listed = client.get("/api/cases/").json()
     rows = listed["results"] if isinstance(listed, dict) else listed
     assert all(row["customer_verification"] is None for row in rows)
+
+
+# --- what the 2026-12-21 two-session run asked for ---
+
+def test_a_feed_entry_shows_this_feeds_latest_answer(acme):
+    case = _case()
+    request_id = _ask(case)
+    assert feed.updates_for(acme)["updates"][0]["request"]["answered"] is None
+    feed.answer(acme, request_id, "affected", "first")
+    feed.answer(acme, request_id, "not_affected", "second look")
+    assert feed.updates_for(acme)["updates"][0]["request"]["answered"]["verdict"] == "not_affected"
+
+
+def _assessment(**kw):
+    from incidents import assessments
+    return assessments.receive(title="Supplier degraded", source="supplier", signal="status page degraded",
+                               customer="acme-co", service="checkout", supplier="examplepay", **kw)[0]
+
+
+def test_a_customers_affected_opens_the_incident_at_p4(acme):
+    case = _assessment()
+    feed.answer(acme, _ask(case), "affected", "checkout errors at 4%")
+    case.refresh_from_db()
+    assert (case.stage, case.severity, case.current_tier) == (CaseStage.INCIDENT, "P4", "T1")
+    promoted = case.history.get(kind="incident_promoted")
+    assert promoted.actor == "feed:acme"
+    assert "checkout errors at 4%" in promoted.body
+    assert "customer-confirmed impact" in promoted.data["policy_reason"]
+    assert case.history.filter(kind="impact_classified", data__severity="P4").exists()
+
+
+def test_a_severity_someone_already_set_is_kept(acme):
+    from incidents import assessments
+    case = _assessment()
+    case.severity = "P2"
+    case.save()
+    assessments.append(case, "impact_classified", "a T1 judged it P2", "t1a", {"severity": "P2"})
+    feed.answer(acme, _ask(case), "affected")
+    case.refresh_from_db()
+    assert (case.stage, case.severity) == (CaseStage.INCIDENT, "P2")
+
+
+def test_not_affected_or_an_open_incident_opens_nothing(acme):
+    case = _assessment()
+    feed.answer(acme, _ask(case), "not_affected")
+    case.refresh_from_db()
+    assert case.stage == CaseStage.ASSESSING
+    incident = _case()
+    before = incident.history.count()
+    feed.answer(acme, _ask(incident), "affected")
+    assert not incident.history.filter(kind="incident_promoted").exists()
+    assert incident.history.count() == before + 4  # draft, window, sent, the answer: no promotion
+
+
+def test_reply_drafts_see_the_cases_evidence(acme, settings, monkeypatch):
+    from incidents import assessments, assistant, conduct
+    settings.NUDGE_AI_PROVIDER = "conduct"
+    seen = {}
+
+    class Result:
+        text = "We don't know yet whether refunds are affected; a responder will follow up."
+
+    monkeypatch.setattr(conduct, "draft", lambda prompt, source: seen.update(prompt=prompt, source=source) or Result())
+    reply = _message(acme, "Are refunds affected too?")
+    assessments.append(reply.case, "evidence_added", "Refund calls failing at a similar rate", "t1a")
+    assistant._feed_reply_text(reply.case, reply)
+    assert "evidence added: Refund calls failing at a similar rate" in seen["source"]
+    assert "never imply an answer" in seen["prompt"]

@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from . import events
 from .assessments import append
-from .models import OPEN_STAGES, Case, FeedDelivery, FeedReply, FeedSubscriber
+from .models import OPEN_STAGES, Case, CaseStage, FeedDelivery, FeedReply, FeedSubscriber
 
 PREFIX = "feed:"
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -69,7 +69,8 @@ def deliver(case, communication, revision, now) -> list[str]:
 
 def entry(delivery) -> dict:
     case = delivery.communication.case
-    request = ({"request": {"verify": delivery.revision.verify, "request_id": str(delivery.communication_id)}}
+    request = ({"request": {"verify": delivery.revision.verify, "request_id": str(delivery.communication_id),
+                            "answered": _answered(delivery)}}
                if delivery.revision.verify else {})
     return {**request,
         "cursor": delivery.pk,
@@ -80,6 +81,13 @@ def entry(delivery) -> dict:
         "body": delivery.revision.body,
         "sent_at": delivery.delivered_at.isoformat(),
     }
+
+
+def _answered(delivery):
+    """This feed's latest answer to the delivery's request, so a subscriber sees what it already said."""
+    reply = (FeedReply.objects.filter(subscriber_id=delivery.subscriber_id, request_id=delivery.communication_id,
+                                      kind=FeedReply.ANSWER).order_by("-created_at", "-pk").first())
+    return {"verdict": reply.verdict, "at": reply.created_at.isoformat()} if reply else None
 
 
 def updates_for(subscriber, after=0, limit=50) -> dict:
@@ -179,7 +187,27 @@ def answer(subscriber, request_id: str, verdict: str, details: str = ""):
                     request=delivery.communication, verify=verify, verdict=verdict)
     if verdict == "still_affected" and case.stage not in OPEN_STAGES:
         _reopen_as_signal(subscriber, case, reply)
+    if verdict == "affected" and case.stage == CaseStage.ASSESSING and not case.promoted_at:
+        _open_incident(subscriber, case, reply)
     return reply
+
+
+CUSTOMER_SEVERITY = "P4"  # ADR-079 §7: a customer-confirmed incident starts low; a person raises it
+
+
+def _open_incident(subscriber, case, reply):
+    """The customer confirms impact: open the incident (ADR-079 §7). It starts at P4 unless a person or a
+    policy has already classified the case; T1 raises it if the customer's impact warrants."""
+    from . import assessments
+    if not case.automation_policy_id and not case.history.filter(kind="impact_classified").exists():
+        case.severity = CUSTOMER_SEVERITY
+        case.save(update_fields=["severity", "updated_at"])
+        append(case, "impact_classified", f"{subscriber.name} confirmed impact on its feed; starting at "
+               f"{CUSTOMER_SEVERITY} until a responder classifies it.", f"{PREFIX}{subscriber.slug}",
+               {"severity": CUSTOMER_SEVERITY, "impact": case.impact, "reply_id": reply.pk})
+    assessments.promote(case.pk, actor=f"{PREFIX}{subscriber.slug}",
+                        reason=f"{subscriber.name} confirmed impact: {reply.body[:300] or 'affected'}",
+                        policy_reason=f"customer-confirmed impact on feed:{subscriber.slug} (ADR-079)")
 
 
 @transaction.atomic

@@ -168,7 +168,6 @@ def test_a_feed_reads_and_replies_the_same_on_api_mcp_and_wt(harness, settings):
               (mcp_server._principal, mcp_server._principal.set(None))]
     try:
         mcp = mcp_server.list_status_updates()
-        mcp_reply = mcp_server.answer_request(str(row.pk), "affected", "4%")
     finally:
         for var, token in reversed(tokens):
             var.reset(token)
@@ -178,7 +177,14 @@ def test_a_feed_reads_and_replies_the_same_on_api_mcp_and_wt(harness, settings):
         harness._key(User.objects.get_or_create(username="nobody")[0])
         code, out = harness._cli(User.objects.get(username="nobody"), "--json", "feed", "--key-file", str(key_file))
         assert code == 0
-        cli = json.loads(out)
+        cli = json.loads(out)  # all three read before anyone answers
+        tokens = [(mcp_server._feed_subscriber, mcp_server._feed_subscriber.set(sub.pk)),
+                  (mcp_server._principal, mcp_server._principal.set(None))]
+        try:
+            mcp_reply = mcp_server.answer_request(str(row.pk), "affected", "4%")
+        finally:
+            for var, token in reversed(tokens):
+                var.reset(token)
         code, out = harness._cli(User.objects.get(username="nobody"), "--json", "feed", "--key-file", str(key_file),
                                  "message", case.number, "hello")
         cli_reply = json.loads(out)
