@@ -11,6 +11,13 @@
 (* The guard constants switch each defence on or off, so TLC can show what *)
 (* each one prevents: set one FALSE in EscalationEngine.cfg and TLC prints *)
 (* the shortest trace that breaks something.                               *)
+(*                                                                         *)
+(* People act through three interfaces at once, from different clients:   *)
+(* the REST API, MCP and the wt CLI (ADR-080). Each one either carries the *)
+(* tier its caller saw (expected_tier, --expect) or acts on the case as it *)
+(* is now. The *SeesTier constants say which, and test_engine_conformance  *)
+(* checks them against the code, so this model can't pass on a surface    *)
+(* that the code doesn't match.                                            *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -18,9 +25,14 @@ CONSTANTS
     FromTierGuard,     \* services.escalate/resolve ignore a case that left `from_tier`
     MonotonicRecord,   \* record_tier_token never moves a case back a tier
     CommitRetry,       \* the commit Lambda may run twice for one commit (an ASL Retry or redelivery)
-    OrphanResolve      \* a person can resolve a case whose execution has ended without resolving it
+    OrphanResolve,     \* a person can resolve a case whose execution has ended without resolving it
+    ApiSeesTier,       \* the API's ack/escalate/resolve carry expected_tier
+    McpSeesTier,       \* MCP's acknowledge/escalate/resolve carry expected_tier
+    CliSeesTier        \* wt ack/escalate/resolve --expect
 
 Tiers == <<"T1", "T2", "T3">>
+Surfaces == {"api", "mcp", "cli"}
+SeesTier(s) == CASE s = "api" -> ApiSeesTier [] s = "mcp" -> McpSeesTier [] s = "cli" -> CliSeesTier
 Rank(t) == CHOOSE i \in 1..3 : Tiers[i] = t
 Up(t) == Tiers[Rank(t) + 1]
 NoToken == 0
@@ -33,9 +45,10 @@ VARIABLES
     views,     \* what people have loaded (and may act on after it goes stale)
     entered,   \* tiers entered by escalate commits, in order (the Transition rows)
     resolves,  \* resolve commits that changed the case
-    nextToken
+    nextToken,
+    misacts    \* person actions accepted from a tier other than the one the person saw
 
-vars == <<sfn, db, pending, views, entered, resolves, nextToken>>
+vars == <<sfn, db, pending, views, entered, resolves, nextToken, misacts>>
 
 SfnStates == {"wait", "commit", "succeeded", "failed"}
 Actions == {"escalate", "resolve"}
@@ -52,6 +65,7 @@ TypeOK ==
     /\ views \subseteq View
     /\ resolves \in 0..2
     /\ nextToken \in 1..MaxToken
+    /\ misacts \in Nat
 
 -----------------------------------------------------------------------------
 (* Promotion started the execution at T1_Wait; its record_token is on its way. *)
@@ -63,6 +77,7 @@ Init ==
     /\ entered = <<>>
     /\ resolves = 0
     /\ nextToken = 2
+    /\ misacts = 0
 
 (* services.escalate: one tier up, clears the token (record_token stores the next). *)
 EscalateRow(from) ==
@@ -72,9 +87,12 @@ EscalateRow(from) ==
          /\ UNCHANGED resolves
     ELSE UNCHANGED <<db, entered, resolves>>
 
+(* Whether services.resolve(from_tier) would change the row. *)
+Resolves(from) == db.stage = "incident" /\ (~FromTierGuard \/ db.tier = from)
+
 (* services.resolve: ends the incident stage, clears the token. *)
 ResolveRow(from) ==
-    IF db.stage = "incident" /\ (~FromTierGuard \/ db.tier = from)
+    IF Resolves(from)
     THEN /\ db' = [db EXCEPT !.stage = "closed", !.token = NoToken]
          /\ resolves' = resolves + 1
          /\ UNCHANGED entered
@@ -88,30 +106,37 @@ RecordToken ==
         /\ IF db.stage = "incident" /\ ~(MonotonicRecord /\ Rank(r.tier) < Rank(db.tier))
            THEN db' = [db EXCEPT !.tier = r.tier, !.token = r.token]
            ELSE UNCHANGED db
-        /\ UNCHANGED <<sfn, views, entered, resolves, nextToken>>
+        /\ UNCHANGED <<sfn, views, entered, resolves, nextToken, misacts>>
 
 (* Someone loads the case. *)
 Look ==
     /\ views' = views \cup {[tier |-> db.tier, token |-> db.token, stage |-> db.stage]}
-    /\ UNCHANGED <<sfn, db, pending, entered, resolves, nextToken>>
+    /\ UNCHANGED <<sfn, db, pending, entered, resolves, nextToken, misacts>>
 
-(* act(view, action) in the cloud: SendTaskSuccess with the view's token. Step Functions accepts
-   it only from the task waiting on that token; otherwise the call is refused (TaskDoesNotExist,
-   TaskTimedOut, InvalidToken, or no token stored) and act() answers 409. *)
-Act(v, a) ==
-    /\ v.stage = "incident"
-    /\ IF v.token # NoToken /\ sfn.state = "wait" /\ sfn.token = v.token
+(* act(view, action, surface) in the cloud: SendTaskSuccess with the token of the case as acted on.
+   A surface that carries the tier seen acts on the person's view `v` (a stale one is refused, 409);
+   one that doesn't acts on the case as it is now (`Now`). Step Functions accepts the token only from
+   the task waiting on it; otherwise the call is refused (TaskDoesNotExist, TaskTimedOut, InvalidToken,
+   or no token stored) and act() answers 409. *)
+Now == [tier |-> db.tier, token |-> db.token, stage |-> db.stage]
+
+Act(v, a, s) ==
+    LET w == IF SeesTier(s) THEN v ELSE Now IN
+    /\ w.stage = "incident"
+    /\ IF w.token # NoToken /\ sfn.state = "wait" /\ sfn.token = w.token
        THEN /\ sfn' = IF a = "escalate" /\ sfn.tier = "T3"
                       THEN [sfn EXCEPT !.state = "failed"]          \* T3_Choice default: EscalationExhausted
                       ELSE [sfn EXCEPT !.state = "commit", !.action = a, !.from = sfn.tier, !.runs = 0]
+            /\ misacts' = misacts + (IF v.tier # sfn.tier THEN 1 ELSE 0)
             /\ UNCHANGED <<db, entered, resolves>>
        ELSE IF OrphanResolve /\ a = "resolve" /\ sfn.state = "failed"
-            THEN /\ ResolveRow(v.tier)                               \* the API resolves; no execution holds it
+            THEN /\ ResolveRow(w.tier)                               \* the API resolves; no execution holds it
+                 /\ misacts' = misacts + (IF Resolves(w.tier) /\ v.tier # db.tier THEN 1 ELSE 0)
                  /\ UNCHANGED sfn
-            ELSE UNCHANGED <<sfn, db, entered, resolves>>             \* refused
+            ELSE UNCHANGED <<sfn, db, entered, resolves, misacts>>    \* refused
     /\ UNCHANGED <<pending, views, nextToken>>
 
-ActOnAView == \E v \in views, a \in Actions : Act(v, a)
+ActOnAView == \E v \in views, a \in Actions, s \in Surfaces : Act(v, a, s)
 
 (* The tier's SLA expires: States.Timeout. Below T3 an auto-escalate commit; at T3 the execution fails. *)
 Timeout ==
@@ -119,7 +144,7 @@ Timeout ==
     /\ sfn' = IF sfn.tier = "T3"
               THEN [sfn EXCEPT !.state = "failed"]
               ELSE [sfn EXCEPT !.state = "commit", !.action = "escalate", !.from = sfn.tier, !.runs = 0]
-    /\ UNCHANGED <<db, pending, views, entered, resolves, nextToken>>
+    /\ UNCHANGED <<db, pending, views, entered, resolves, nextToken, misacts>>
 
 (* The commit Lambda runs (the single writer while the execution lives). With CommitRetry it
    may run a second time for the same commit before the execution moves on. *)
@@ -128,7 +153,7 @@ CommitRun ==
     /\ sfn.runs < (IF CommitRetry THEN 2 ELSE 1)
     /\ sfn' = [sfn EXCEPT !.runs = sfn.runs + 1]
     /\ IF sfn.action = "escalate" THEN EscalateRow(sfn.from) ELSE ResolveRow(sfn.from)
-    /\ UNCHANGED <<pending, views, nextToken>>
+    /\ UNCHANGED <<pending, views, nextToken, misacts>>
 
 (* The commit returns and the execution moves on: Resolved, or the next tier's wait, which
    issues a new token and starts its record_token. *)
@@ -141,10 +166,10 @@ CommitReturn ==
        ELSE /\ sfn' = [sfn EXCEPT !.state = "wait", !.tier = Up(sfn.from), !.token = nextToken, !.runs = 0]
             /\ pending' = pending \cup {[tier |-> Up(sfn.from), token |-> nextToken]}
             /\ nextToken' = nextToken + 1
-    /\ UNCHANGED <<db, views, entered, resolves>>
+    /\ UNCHANGED <<db, views, entered, resolves, misacts>>
 
-(* A person resolves from what the case shows right now. *)
-FreshResolve == Act([tier |-> db.tier, token |-> db.token, stage |-> db.stage], "resolve")
+(* A person resolves from what the case shows right now, through any interface. *)
+FreshResolve == \E s \in Surfaces : Act(Now, "resolve", s)
 
 Next == RecordToken \/ Look \/ ActOnAView \/ Timeout \/ CommitRun \/ CommitReturn
 
@@ -176,6 +201,10 @@ RowNeverAhead == db.stage = "incident" /\ sfn.state \in {"wait", "commit"} => Ra
 
 (* A tier's record_token only ever follows its escalate commit: never ahead of the row. *)
 PendingNeverAhead == db.stage = "incident" => \A r \in pending : Rank(r.tier) <= Rank(db.tier)
+
+(* A person's escalate or resolve only ever applies from the tier they saw, whichever interface they
+   used (ADR-077, ADR-080). Fails if any surface acts on "now" while its caller saw an older tier. *)
+ActedOnWhatWasSeen == misacts = 0
 
 (* The current tier never goes backwards. *)
 TierNeverBack == [][Rank(db'.tier) >= Rank(db.tier)]_db

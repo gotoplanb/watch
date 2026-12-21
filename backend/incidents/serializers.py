@@ -45,6 +45,16 @@ class CaseSerializer(serializers.ModelSerializer):
     """One case at any stage (ADR-069). Incident fields are empty until the case reaches the incident
     stage; `transitions` is the engine's audit trail."""
     transitions = TransitionSerializer(many=True, read_only=True)
+    customer_verification = serializers.SerializerMethodField()
+
+    def get_customer_verification(self, case):
+        """What each customer's feed says about impact and recovery (ADR-079). Detail only: a list
+        doesn't pay two queries per case for it."""
+        view = self.context.get("view")
+        if view is not None and getattr(view, "action", None) == "list":
+            return None
+        from . import feed
+        return feed.verification(case)
 
     class Meta:
         model = Case
@@ -55,7 +65,7 @@ class CaseSerializer(serializers.ModelSerializer):
             "automation_state", "automation_policy",
             "current_tier", "acknowledged_at", "assignee", "sla_deadline_at", "escalation_execution_arn",
             "needs_review", "signal_at", "promoted_at", "resolved_at", "closed_at",
-            "created_at", "updated_at", "transitions",
+            "created_at", "updated_at", "transitions", "customer_verification",
         ]
         read_only_fields = fields  # state changes go through the action endpoints only
 

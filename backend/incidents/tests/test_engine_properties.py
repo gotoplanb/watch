@@ -1,14 +1,17 @@
-"""Property-based tests of the escalation lifecycle (F-084, ADR-001/007/069).
+"""Property-based tests of the escalation lifecycle (F-084, ADR-001/007/069/080).
 
-Hypothesis drives `services` with random sequences of what happens to a case at the incident stage:
-people acking, escalating and resolving from views of the case that may be out of date (two people
-on one case, a double-click, a page left open), SLA timeouts, review marks, and the engine
-redelivering a commit it already made. After every step the real case is checked against a small
-reference model of what ADR-007 says should be true, and the invariants that must hold whatever
-the order. When a sequence breaks one, Hypothesis shrinks it to the shortest one that still does.
+Hypothesis drives one case with random sequences of what happens at the incident stage: people
+looking, acking, escalating and resolving from views that may be out of date (two people on one case,
+a double-click, a page left open), SLA timeouts, review marks, and the engine redelivering a commit
+it already made. Every person's step goes through a randomly chosen interface, the REST API, MCP or
+the `wt` CLI, because in real use all three act on the same cases at once from different clients
+(ADR-080). After every step the real case is checked against a small reference model of what ADR-007
+says should be true, and the invariants that must hold whatever the order. When a sequence breaks one,
+Hypothesis shrinks it to the shortest one that still does, naming the interfaces involved.
 
-The model's rule for every action is "act on what you saw" (ADR-001's "act if still applicable"):
-an escalate or resolve applies only if the case is still at the tier the actor saw.
+The model's rule is "act on what you saw" (ADR-077): an action that carries the tier its caller saw
+(`expected_tier`, `--expect`) applies only if the case is still at that tier; one that doesn't acts on
+the case as it is now.
 """
 from datetime import timedelta
 
@@ -22,6 +25,7 @@ from hypothesis.stateful import Bundle, RuleBasedStateMachine, consumes, invaria
 from incidents import assessments, cadence, services
 from incidents.models import Case, CaseStage, Status, Transition
 from incidents.tests.factories import make_incident
+from incidents.tests.surfaces_harness import SURFACES, Surfaces
 
 pytestmark = pytest.mark.django_db
 
@@ -43,10 +47,11 @@ class EscalationLifecycle(RuleBasedStateMachine):
     def __init__(self):
         super().__init__()
         self.t1, self.t2, self.t3 = _user("prop-t1", "T1"), _user("prop-t2", "T2"), _user("prop-t3", "T3")
+        self.surfaces = Surfaces()
         case = make_incident(title="property")
         assessments.start_engine(case.pk)  # local:execution:…, as promotion does
         services.record_tier_token(case.pk, "T1", f"local:{case.pk}:T1")  # the record_token Lambda
-        self.pk = case.pk
+        self.pk, self.number = case.pk, case.number
         # the reference model
         self.stage, self.tier, self.acked, self.needs_review = CaseStage.INCIDENT, "T1", False, False
 
@@ -60,39 +65,38 @@ class EscalationLifecycle(RuleBasedStateMachine):
     def _resolved(self):
         self.stage = CaseStage.REVIEW if self.needs_review else CaseStage.CLOSED
 
-    @rule(target=views)
-    def look(self):
-        """Someone loads the case; they may act on this view later, after it has gone stale."""
-        return self._case()
+    def teardown(self):
+        self.surfaces.close()
 
-    @rule(view=views)
-    def ack(self, view):
-        try:
-            services.act(view, "ack", actor=str(self.t1.pk))
-        except services.ActionError:
-            pass
-        if self.stage == CaseStage.INCIDENT:
+    def _saw(self, view, expect) -> bool:
+        """Whether an action from `view` still applies: it carries the tier seen, or acts on now."""
+        return not expect or view["tier"] == self.tier
+
+    @rule(target=views, via=st.sampled_from(SURFACES))
+    def look(self, via):
+        """Someone loads the case through an interface; they may act on it after it has gone stale."""
+        return self.surfaces.look(via, self.t3, self.number)
+
+    @rule(view=views, expect=st.booleans(), via=st.sampled_from(SURFACES))
+    def ack(self, view, expect, via):
+        self.surfaces.act(via, self.t3, self.number, "ack", view["tier"] if expect else None)
+        if self.stage == CaseStage.INCIDENT and self._saw(view, expect):
             self.acked = True
 
-    @rule(view=consumes(views), expect=st.booleans())
-    def escalate(self, view, expect):
-        """Escalate from a view, with or without the API's expected_tier (the UI and MCP omit it)."""
-        applies = self.stage == CaseStage.INCIDENT and view.current_tier == self.tier and self.tier != "T3"
-        try:
-            services.act(view, "escalate", actor=str(self.t2.pk),
-                         expected_tier=view.current_tier if expect else None)
-        except services.ActionError:
-            pass
-        if applies:
+    @rule(view=consumes(views), expect=st.booleans(), via=st.sampled_from(SURFACES))
+    def escalate(self, view, expect, via):
+        """Escalate from a view, through any interface, with or without the tier seen."""
+        accepts = self.stage == CaseStage.INCIDENT and self._saw(view, expect)
+        accepted = self.surfaces.act(via, self.t3, self.number, "escalate", view["tier"] if expect else None)
+        assert accepted == accepts, f"{via} escalate from {view} (expect={expect}) at {self.tier}"
+        if accepts and self.tier != "T3":  # at T3 it's accepted and changes nothing: there's no T4
             self._escalated()
 
-    @rule(view=consumes(views))
-    def resolve(self, view):
-        applies = self.stage == CaseStage.INCIDENT and view.current_tier == self.tier
-        try:
-            services.act(view, "resolve", actor=str(self.t2.pk))
-        except services.ActionError:
-            pass
+    @rule(view=consumes(views), expect=st.booleans(), via=st.sampled_from(SURFACES))
+    def resolve(self, view, expect, via):
+        applies = self.stage == CaseStage.INCIDENT and self._saw(view, expect)
+        accepted = self.surfaces.act(via, self.t3, self.number, "resolve", view["tier"] if expect else None)
+        assert accepted == applies, f"{via} resolve from {view} (expect={expect}) at {self.tier}"
         if applies:
             self._resolved()
 

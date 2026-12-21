@@ -328,3 +328,15 @@ def test_responders_follow_customer_replies_as_events(acme):
     holder.update(user=None, feed=acme.pk)  # a feed key sees only its own event type
     assert [e["name"] for e in run(mcp_events.LIST, mcp_events.ListParams()).events] == ["status.update"]
     assert run(mcp_events.POLL, mcp_events.PollParams(name="customer.reply")).code == mcp_events.FORBIDDEN
+
+
+def test_the_case_api_shows_customer_verification_on_detail_only(acme):
+    case = _case()
+    feed.answer(acme, _ask(case), "affected")
+    client = Client()
+    client.force_login(User.objects.create_superuser("boss", password="pw"))
+    detail = client.get(f"/api/cases/{case.number}/").json()
+    assert detail["customer_verification"][0]["impact"]["verdict"] == "affected"
+    listed = client.get("/api/cases/").json()
+    rows = listed["results"] if isinstance(listed, dict) else listed
+    assert all(row["customer_verification"] is None for row in rows)

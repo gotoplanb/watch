@@ -93,6 +93,8 @@ $(TLA_JAR):
 	echo "$(TLA_SHA256)  $@.tmp" | shasum -a 256 -c - && mv $@.tmp $@
 
 verify-engine: $(TLA_JAR) ## Model-check the escalation engine with TLC (TLA+, F-084); TLA_CFG=other.cfg to vary it
+	@# The model's interface constants must match the API, MCP and wt first (ADR-080).
+	cd backend && .venv/bin/pytest -q -p no:cacheprovider incidents/tests/test_engine_conformance.py
 	docker run --rm -v "$(CURDIR):/w" -w /w/escalation/spec $(TLA_IMAGE) \
 	  java -XX:+UseParallelGC -cp /w/$(TLA_JAR) tlc2.TLC -workers auto -metadir /tmp/tlc -noGenerateSpecTE \
 	  -config $(TLA_CFG) $(TLA_SPEC).tla

@@ -138,6 +138,11 @@ Mirror the conduct project. **Both must be green before a commit:**
    bugs / 0 vulnerabilities / 0 code smells, not just a passing gate. For local AWS
    emulators use botocore `UNSIGNED` (no hardcoded creds — Sonar flags them).
 
+3. **API / MCP / CLI parity (ADR-080)** — a new capability or read field lands on the API, MCP and `wt` in
+   the same change; register it in `backend/incidents/surfaces.py` (or give an exemption with a reason).
+   `test_surface_parity.py` fails on any surface that's missing; the engine's property tests act through all
+   three, and `make verify-engine` checks the TLA+ model's interface constants against the code first.
+
 Both gates are enforced by a **pre-commit hook** (`.githooks/pre-commit`, installed via
 `make install-hooks` → `core.hooksPath`). It runs only when `backend/` is staged; the
 coverage gate is hard, the Sonar gate runs when SonarQube is reachable. Bypass with

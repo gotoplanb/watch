@@ -128,6 +128,12 @@ def _bounded(subscriber, body) -> str:
     return body
 
 
+def reply_json(reply) -> dict:
+    """One reply as every interface returns it (API, MCP, wt: ADR-080)."""
+    return {"id": reply.pk, "case": reply.case.number, "kind": reply.kind, "verify": reply.verify,
+            "verdict": reply.verdict, "body": reply.body, "at": reply.created_at.isoformat()}
+
+
 def case_on_feed(subscriber, number: str) -> Case:
     """A case that was sent to this subscriber's feed; LookupError for any other (no hint it exists)."""
     delivery = (FeedDelivery.objects.filter(subscriber=subscriber,

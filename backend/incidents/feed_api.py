@@ -25,11 +25,6 @@ def _unauthorized():
     return response
 
 
-def _reply_json(reply) -> dict:
-    return {"id": reply.pk, "case": reply.case.number, "kind": reply.kind, "verify": reply.verify,
-            "verdict": reply.verdict, "body": reply.body, "at": reply.created_at.isoformat()}
-
-
 @require_GET
 def feed_view(request):
     subscriber = apikeys.subscriber_for_feed_key(_bearer(request))
@@ -49,7 +44,7 @@ def _write(request, act):
         data = request.data  # DRF parses the JSON; malformed JSON is its own 400
         if not isinstance(data, dict):
             raise ValueError("Send a JSON object.")
-        return JsonResponse(_reply_json(act(subscriber, data)), status=201)
+        return JsonResponse(feed.reply_json(act(subscriber, data)), status=201)
     except LookupError as exc:
         return JsonResponse({"error": str(exc)}, status=404)
     except ValueError as exc:

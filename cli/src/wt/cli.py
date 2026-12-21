@@ -291,12 +291,20 @@ def _show(args, client):
                 "supplier", "automation_state", "sla_deadline_at"):
         if case.get(key) not in (None, "", "unknown"):
             print(f"  {key:16} {case[key]}")
+    for row in case.get("customer_verification") or []:
+        checks = "; ".join(f"{kind} {_verdict(row[kind])}" for kind in ("impact", "recovery") if row.get(kind))
+        print(f"  {'feed:' + row['feed']:16} {checks}")
     for t in case.get("transitions", []):
         who = t.get("actor_name") or t["actor"]
         print(f"  {t['at'][:19]}  {t['from_status']}/{t['from_tier']} -> "
               f"{t['to_status']}/{t['to_tier']}  by {who}  {t['reason']}")
     for event in history:
         print(_event_line(event))
+
+
+def _verdict(answer) -> str:
+    """A customer's answer to one check: its verdict, or the server's 'asked, no answer yet'."""
+    return answer["verdict"].replace("_", " ") if isinstance(answer, dict) else answer
 
 
 def _status(case) -> str:

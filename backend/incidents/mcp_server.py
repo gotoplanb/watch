@@ -149,15 +149,18 @@ def _denied(user, case) -> dict:
                      f"{held}. Ask someone at that tier, or escalate from your own tier."}
 
 
-def _act(number: str, action: str, actor_user, reason: str) -> dict:
-    """The incident actions, through the one implementation every caller shares (services.act)."""
+def _act(number: str, action: str, actor_user, reason: str, expected_tier: str = "") -> dict:
+    """The incident actions, through the one implementation every caller shares (services.act).
+    `expected_tier` is the tier the caller saw (ADR-077, as the API's and `wt --expect`): a case that has
+    moved on since is refused instead of acted on."""
     case = _get(number)
     if case is None:
         return {"error": f"no case {number!r}"}
     if not permissions.can_act_on(actor_user, case):
         return _denied(actor_user, case)
     try:
-        case = services.act(case, action, actor=str(actor_user.pk), reason=reason)
+        case = services.act(case, action, actor=str(actor_user.pk), reason=reason,
+                            expected_tier=(expected_tier or "").strip().upper() or None)
     except services.ActionError as exc:
         return {"error": str(exc)}
     return _summary(case)
@@ -189,7 +192,10 @@ def get_case(number: str) -> dict:
     case = _get(number)
     if case is None:
         return {"error": f"no case {number!r}"}
-    detail = _summary(case)
+    from .serializers import CaseSerializer
+    # MCP's conveniences, then every field of the API's case detail exactly as the API renders it
+    # (ADR-080: read parity; the API's representation wins where both have a field).
+    detail = {**_summary(case), **CaseSerializer(case).data}
     transitions = list(case.transitions.all())
     names = services.actor_labels(t.actor for t in transitions)
     detail["transitions"] = [
@@ -217,7 +223,6 @@ def get_case(number: str) -> dict:
     detail["communications"] = [operations_api.communication_json(c) for c in case.communications.all()]
     detail["engagements"] = [operations_api.engagement_json(e) for e in case.engagements.all()]
     detail["corrective_actions"] = [operations_api.remediation_json(t) for t in case.remediations.all()]
-    detail["customer_verification"] = feed.verification(case)  # ADR-079: what each customer's feed says
     detail["next"] = _next_steps(case)
     return detail
 
@@ -234,23 +239,26 @@ def get_operating_mode() -> dict:
 # --- tools: act (tier-or-higher enforced server-side, ADR-008) ---
 
 @_tool
-def acknowledge(number: str, reason: str = "") -> dict:
-    """Acknowledge a case's incident at its current tier. Does NOT stop the SLA clock (ADR-007)."""
-    return _act(number, "ack", _user(), reason)
+def acknowledge(number: str, reason: str = "", expected_tier: str = "") -> dict:
+    """Acknowledge a case's incident at its current tier. Does NOT stop the SLA clock (ADR-007).
+    Pass expected_tier (the tier you saw) so a case that has moved on is refused, not acted on."""
+    return _act(number, "ack", _user(), reason, expected_tier)
 
 
 @_tool
-def escalate(number: str, reason: str = "") -> dict:
+def escalate(number: str, reason: str = "", expected_tier: str = "") -> dict:
     """Escalate a case's incident one tier (needs the current tier or higher). Reaching T3 marks
-    the case for review."""
-    return _act(number, "escalate", _user(), reason)
+    the case for review. Pass expected_tier (the tier you saw): if someone already escalated, you're
+    refused instead of escalating it a second time."""
+    return _act(number, "escalate", _user(), reason, expected_tier)
 
 
 @_tool
-def resolve(number: str, reason: str = "") -> dict:
+def resolve(number: str, reason: str = "", expected_tier: str = "") -> dict:
     """Resolve a case's incident (needs the current tier or higher). A case marked for review moves
-    to review; otherwise it closes."""
-    return _act(number, "resolve", _user(), reason)
+    to review; otherwise it closes. Pass expected_tier (the tier you saw) so a case that has moved
+    to another tier since is refused, not resolved out from under its new owner."""
+    return _act(number, "resolve", _user(), reason, expected_tier)
 
 
 @_tool
@@ -492,6 +500,19 @@ def draft_communication(number: str, recipients: str, subject: str = "", body: s
     payload = {"recipients": recipients, "purpose": purpose, "auto_send": auto_send, "verify": verify}
     payload.update({k: v for k, v in (("subject", subject), ("body", body)) if v})
     return _workspace(number, "email", payload)
+
+
+@_tool
+def get_communication(id: str) -> dict:
+    """One communication in full: its current subject, body, recipients, any verification request,
+    state and deadlines, and every revision. Read a draft here before you edit, send or suppress it."""
+    from . import operations_api
+    from .models import Communication
+    _user()
+    row = Communication.objects.select_related("case").filter(pk=feed._uuid(id)).first()
+    if row is None:
+        return {"error": f"no communication {id!r}"}
+    return operations_api.communication_json(row, revisions=True)
 
 
 def _communication(id: str, name: str, data: dict) -> dict:
@@ -787,8 +808,7 @@ def _feed_reply(act) -> dict:
         reply = act(subscriber)
     except (LookupError, ValueError) as exc:
         return {"error": str(exc)}
-    return {"recorded": True, "case": reply.case.number, "kind": reply.kind, "verify": reply.verify,
-            "verdict": reply.verdict, "at": reply.created_at.isoformat()}
+    return feed.reply_json(reply)
 
 
 @_tool

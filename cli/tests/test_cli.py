@@ -540,3 +540,13 @@ def test_feed_shows_requests_and_writes_back_with_the_feed_key(server, capsys, t
     assert posts[0][3] == {"request_id": "c0ffee", "verdict": "affected", "details": "4% errors"}
     assert posts[1][3] == {"case": "CASE-0000-0042", "body": "is search affected too?"}
     assert all(c[2]["Authorization"] == "Bearer wf_1_abc" for c in posts)
+
+
+def test_show_prints_customer_verification(server, capsys):
+    case = {"number": "CASE-0000-0042", "stage": "incident", "title": "t", "current_tier": "T1",
+            "customer_verification": [{"feed": "acme", "impact": {"verdict": "affected", "details": "", "at": "x"},
+                                       "recovery": "asked, no answer yet"}]}
+    server.reply("GET", "/api/cases/CASE-0000-0042/", body=case)
+    server.reply("GET", "/api/cases/CASE-0000-0042/history/", body=[])
+    cli.main(["--as", "t1a", "show", "CASE-0000-0042"])
+    assert "feed:acme        impact affected; recovery asked, no answer yet" in capsys.readouterr().out
