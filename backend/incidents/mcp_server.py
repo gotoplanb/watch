@@ -29,7 +29,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
-from . import apikeys, authentication, checks, feed, mcp_events, oauth, permissions, services
+from . import apikeys, authentication, checks, feed, mcp_apps, mcp_events, oauth, permissions, services
 from .models import OPEN_STAGES, Case, CaseStage, FeedSubscriber
 
 # Set per-request by the auth middleware; read by the tools.
@@ -74,8 +74,10 @@ class PrincipalToolList(MethodMiddleware):
 
 
 # mcp 2.x: answers server/discover (the 2026-07-28 core) and legacy initialize. MCP Events (ADR-078 §6) is
-# added only while the `mcp_events` flag is on when this process starts.
-mcp = MCPServer("Watch", extensions=mcp_events.extensions(_feed_subscriber.get, _principal.get),
+# added only while the `mcp_events` flag is on when this process starts; MCP Apps cards (ADR-084) while
+# `mcp_apps` is (default on).
+mcp = MCPServer("Watch", extensions=[*mcp_events.extensions(_feed_subscriber.get, _principal.get),
+                                     *mcp_apps.extensions()],
                 middleware=[PrincipalToolList()])
 
 
@@ -101,7 +103,8 @@ def _tool(fn):
         except (ValueError, PermissionError, LookupError) as exc:
             raise ToolError(str(exc)) from exc
 
-    mcp.tool()(wrapper)
+    meta = mcp_apps.tool_meta(fn.__name__)  # a card, if the tool has one (ADR-084), and its data as structuredContent
+    mcp.tool(meta=meta, structured_output=True if meta else None)(wrapper)
     return fn
 
 

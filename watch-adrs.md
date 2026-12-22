@@ -1899,3 +1899,23 @@ Gaps closed: `GET/POST /api/cases/<n>/links/` and `wt link`; `POST /api/checks/s
 - The secret is stored to sign with (as Watch's own hook secrets are); a leaked database leaks webhook secrets, which the subscriber rotates by resubscribing.
 - Only `status.update`, only for feed keys; responders' event types stay poll and push.
 - Verified live: a local receiver that checks signatures passed the challenge, was subscribed over MCP, and received a signed update 4 seconds after it was sent.
+
+---
+
+## ADR-084 — Cards in the chat harness: MCP Apps, starting with the case
+**Status:** Accepted (2026-12-22, F-087). Refines ADR-038 (the MCP server) and ADR-068 (the full life cycle over MCP).
+
+**Context.** Most people will operate Watch from a chat harness (F-086: Claude today, Sumo's Mobot and Dojo agents as the north star), so the experience there should be visual, not only text. MCP Apps (SEP-1865, Final; extension `io.modelcontextprotocol/ui`, spec 2026-01-26, Stable) lets a tool name a `ui://` HTML resource that the host draws in a sandboxed iframe and hands the tool's result to. We checked for an accepted spec before writing anything ourselves: the Python SDK Watch uses (mcp 2.4) ships it as `mcp.server.apps`. Claude on the web, desktop and iOS draws these cards; Claude Code's terminal shows the tool's text result; Mobot's support is unknown.
+
+**Decision.** `incidents/mcp_apps.py` and `incidents/mcp_cards/`:
+1. **The SDK's `Apps` extension** serves each card as a `ui://watch/…` resource (`text/html;profile=mcp-app`, `prefersBorder`). Tools stay registered through `mcp_server._tool` (auth, error mapping); a tool with a card gets `_meta.ui.resourceUri` and structured output, so its data travels as `structuredContent` next to the same text as before.
+2. **First card: `get_case`** (`ui://watch/case.html`): stage, tier and acknowledgement badges; the tier's SLA clock, ticking; the escalation ladder (T1 → T2 → T3 with times); facts; drafts in review with their countdown; customers' verification answers; recent history.
+3. **A card is presentation only.** No new capability or read field, so ADR-080's registry is unchanged; the tool's result is what the API and `wt` already return. A host without Apps loses nothing.
+4. **Taps only look.** A card calls only tools in `mcp_apps.READ_ONLY` (today `get_case`, for Refresh). Acknowledge, Escalate, Resolve, reviewing a draft and the other next steps are sent to the chat as the person's message (`ui/message`), carrying the tier they saw (`expected tier T2`), so the assistant confirms and acts through the normal tools with `expected_tier` (ADR-077). "Open in Watch" asks the host to open the case's link (`ui/open-link`).
+5. **Nothing leaves the sandbox.** Each card is one self-contained HTML file: no external scripts, styles, fonts or connections, so the spec's default CSP applies and no `csp` metadata is declared. Case text (titles, notes, customer messages) is set with `textContent`, never parsed as HTML. Colours are Instrument's semantic tokens (ADR-072) with the host's theme variables for surfaces and text, light and dark. (The `/ui/` rule of Tailwind classes only doesn't apply: a card is a separate document with no access to `watch.css`.)
+6. **Flag `mcp_apps`, default on**, read when the MCP process starts (as `mcp_events`). Unlike Events it isn't a Beta: the extension is Stable and purely additive.
+
+**Consequences.**
+- Every new card is an HTML file plus one entry in `CARD_FOR`; the tool doesn't change. Widening `READ_ONLY` needs the same check that the tool only reads.
+- `test_mcp_apps.py` holds the rules (taps only look, no external URLs, no HTML sinks, structured content present); `e2e/mcp-card.spec.ts` drives the real card in a stand-in host (handshake, sizing, a refresh, an ask, open-link, dark theme, an error result) with no server.
+- The cards are only seen in a host that draws them: Claude on the web, desktop or iPhone through a connector. Claude Code remains the harness for testing behaviour.

@@ -368,6 +368,15 @@ personal key, into your assistant. From then on the assistant acts as you, with 
 permissions: if you can't escalate a tier-three case, neither can it, and everything it does is
 recorded in the history under your name.
 
+In a chat app that can draw them, such as Claude on the web, on the desktop or on an iPhone, a case
+also comes back as a **card**: its stage and tier, the tier's SLA clock counting down, the
+escalation ladder, any draft waiting in review with its own countdown, what customers have said
+about impact and recovery, and the latest history. Tapping Refresh redraws it. The action buttons
+(Acknowledge, Escalate, Resolve, Review this draft) don't act by themselves: they put the request
+in the chat as if you'd typed it, naming the tier you were looking at, and the assistant confirms
+before it does anything. Apps that can't draw cards, Claude Code in a terminal for example, get
+the same case as text.
+
 There's a command-line tool too, `wt`, which acts as you over the same API, with the same personal
 key. It's how features are built and tested first, before MCP and before the browser, and it's also
 how to learn Watch: `wt guide` explains every part of it in plain language, by topic, without

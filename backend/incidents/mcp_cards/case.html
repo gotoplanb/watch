@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch case</title>
+<!--
+  The Watch case card (ADR-084, F-087). An MCP Apps view (SEP-1865, spec 2026-01-26): the host draws it in a
+  sandboxed iframe and passes get_case's result in. Self-contained on purpose: no external scripts, styles,
+  fonts or connections, so the default MCP Apps CSP applies. Every value from the case is set with
+  textContent, never as HTML: titles, notes and customer messages are untrusted text.
+  Taps only look (they may call get_case); anything that changes the case is sent to the chat as the
+  person's message, so the assistant confirms it and acts with the tier the person saw.
+-->
+<style>
+  :root {
+    /* Instrument (ADR-072) semantic colours; host variables (MCP Apps hostContext.styles) win for surfaces and text. */
+    --w-surface: var(--color-background-primary, #ffffff);
+    --w-raised: var(--color-background-secondary, #eaeef3);
+    --w-ink: var(--color-text-primary, #111827);
+    --w-muted: var(--color-text-secondary, #4b5563);
+    --w-line: var(--color-border-primary, #d5dbe3);
+    --w-radius: var(--border-radius-lg, 10px);
+    --w-sans: var(--font-sans, Inter, ui-sans-serif, system-ui, sans-serif);
+    --w-mono: var(--font-mono, "JetBrains Mono", ui-monospace, SFMono-Regular, monospace);
+    --open: 198 40 40; --ack: 163 82 0; --monitoring: 11 101 168; --resolved: 21 128 61; --review: 126 34 206;
+    --noissue: 75 85 99; --t1: 29 78 216; --t2: 126 34 206; --t3: 190 24 93; --accent: 11 101 168;
+  }
+  [data-theme="dark"] {
+    --w-surface: var(--color-background-primary, #121821);
+    --w-raised: var(--color-background-secondary, #1a2230);
+    --w-ink: var(--color-text-primary, #e6ebf2);
+    --w-muted: var(--color-text-secondary, #97a3b6);
+    --w-line: var(--color-border-primary, #263041);
+    --open: 255 107 107; --ack: 255 181 71; --monitoring: 92 200 255; --resolved: 74 222 128; --review: 196 155 255;
+    --noissue: 151 163 182; --t1: 143 179 255; --t2: 196 155 255; --t3: 255 143 209; --accent: 92 200 255;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; color: var(--w-ink); font: 14px/1.45 var(--w-sans); }
+  #card { padding: 14px 16px 16px; display: grid; gap: 14px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .num { font: 600 12px/1 var(--w-mono); color: var(--w-muted); letter-spacing: .02em; }
+  .badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+           color: rgb(var(--c)); background: rgb(var(--c) / .12); border: 1px solid rgb(var(--c) / .35); }
+  h1 { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 650; }
+  .muted { color: var(--w-muted); }
+  .small { font-size: 12px; }
+  .clock { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; align-items: baseline;
+           padding: 10px 12px; border-radius: var(--w-radius); background: var(--w-raised); }
+  .clock .time { font: 650 26px/1 var(--w-mono); font-variant-numeric: tabular-nums; grid-row: span 2; }
+  .clock.warn .time { color: rgb(var(--ack)); }
+  .clock.over .time { color: rgb(var(--open)); }
+  .ladder { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .rung { padding: 8px; border-radius: 8px; border: 1px solid var(--w-line); text-align: center; }
+  .rung b { display: block; font-size: 13px; }
+  .rung.past { opacity: .75; border-color: rgb(var(--c) / .4); }
+  .rung.now { border: 2px solid rgb(var(--c)); background: rgb(var(--c) / .10); }
+  .rung.future { opacity: .45; border-style: dashed; }
+  section > h2 { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+                 color: var(--w-muted); }
+  dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; }
+  dt { color: var(--w-muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  .item { padding: 8px 10px; border: 1px solid var(--w-line); border-radius: 8px; display: grid; gap: 4px; }
+  .items { display: grid; gap: 6px; }
+  ol.timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--w-line); display: grid; gap: 7px; }
+  ol.timeline li { position: relative; }
+  ol.timeline li::before { content: ""; position: absolute; left: -20px; top: 6px; width: 10px; height: 10px;
+                           border-radius: 50%; background: var(--w-surface); border: 2px solid rgb(var(--accent)); }
+  .kind { font: 600 11px/1.2 var(--w-mono); color: var(--w-muted); }
+  .body { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3;
+          -webkit-box-orient: vertical; overflow: hidden; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: 600 13px/1 var(--w-sans); padding: 9px 12px; border-radius: 8px; cursor: pointer;
+           border: 1px solid var(--w-line); background: var(--w-surface); color: var(--w-ink); min-height: 36px; }
+  button.ask { border-color: rgb(var(--accent) / .6); color: rgb(var(--accent)); }
+  button:disabled { opacity: .5; cursor: default; }
+  .error { color: rgb(var(--open)); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="card" aria-live="polite"><p class="muted">Loading the case…</p></main>
+<script>
+(() => {
+  "use strict";
+  const PROTOCOL = "2026-01-26";
+  const card = document.getElementById("card");
+  let nextId = 1;
+  const pending = new Map();
+  let caseData = null;
+  let timer = null;
+
+  // --- JSON-RPC over postMessage to the host (MCP Apps) ---
+  function send(msg) { window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*"); }
+  function request(method, params) {
+    const id = nextId++;
+    send({ id, method, params });
+    return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+  }
+  function notify(method, params) { send({ method, params }); }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    if (msg.id !== undefined && pending.has(msg.id) && !msg.method) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      msg.error ? reject(msg.error) : resolve(msg.result);
+      return;
+    }
+    switch (msg.method) {
+      case "ui/notifications/tool-result": onResult(msg.params); break;
+      case "ui/notifications/host-context-changed": applyContext(msg.params || {}); break;
+      case "ui/resource-teardown": clearInterval(timer); send({ id: msg.id, result: {} }); break;
+      case "ping": if (msg.id !== undefined) send({ id: msg.id, result: {} }); break;
+    }
+  });
+
+  function applyContext(ctx) {
+    if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars) for (const [k, v] of Object.entries(vars)) if (k.startsWith("--") && v) document.documentElement.style.setProperty(k, v);
+  }
+
+  function onResult(result) {
+    const data = result && (result.structuredContent || parseText(result.content));
+    if (!data) return renderError("This result has no case data.");
+    if (result.isError || data.error) return renderError(data.error || "The case couldn't be loaded.");
+    caseData = data;
+    render(data);
+  }
+  function parseText(content) {
+    const text = (content || []).find((c) => c.type === "text");
+    try { return text ? JSON.parse(text.text) : null; } catch { return null; }
+  }
+
+  // --- drawing (textContent only) ---
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === "class") node.className = v;
+      else if (k === "style") for (const [p, val] of Object.entries(v)) node.style.setProperty(p, val);
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v);
+    }
+    appendAll(node, children);
+    return node;
+  }
+  function appendAll(node, children) {
+    for (const c of children.flat(Infinity)) {
+      if (c === null || c === undefined || c === false) continue;
+      node.append(c instanceof Node ? c : String(c));
+    }
+  }
+  const badge = (text, colour) => el("span", { class: "badge", style: { "--c": `var(--${colour})` } }, text);
+  const STAGE = { assessing: "monitoring", incident: "open", review: "review", closed: "resolved" };
+  const TIER = { T1: "t1", T2: "t2", T3: "t3" };
+
+  function when(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
+  function left(iso) {
+    const ms = new Date(iso) - Date.now();
+    const s = Math.abs(Math.round(ms / 1000));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    const text = (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(sec).padStart(2, "0")}`;
+    return { ms, text: ms < 0 ? `-${text}` : text };
+  }
+
+  function render(c) {
+    clearInterval(timer);
+    const live = [];
+    const tier = c.tier;
+    const header = el("div", { class: "row" },
+      el("span", { class: "num" }, c.number),
+      badge(c.stage, STAGE[c.stage] || "noissue"),
+      tier ? badge(tier, TIER[tier] || "t1") : null,
+      ackBadge(c),
+      c.needs_review ? badge("needs review", "review") : null,
+      c.outcome ? badge(c.outcome, "noissue") : null);
+
+    const parts = [header, el("h1", {}, c.title || "(untitled)")];
+
+    if (c.stage === "incident" && c.sla_deadline_at) {
+      const time = el("span", { class: "time" });
+      const box = el("div", { class: "clock" }, time,
+        el("span", {}, `${tier || ""} SLA`), el("span", { class: "muted small" }, `escalates at ${when(c.sla_deadline_at)}`));
+      live.push(() => {
+        const t = left(c.sla_deadline_at);
+        time.textContent = t.text;
+        box.classList.toggle("over", t.ms < 0);
+        box.classList.toggle("warn", t.ms >= 0 && t.ms < 5 * 60 * 1000);
+      });
+      parts.push(box);
+    }
+
+    if (tier) parts.push(ladder(c));
+    parts.push(facts(c));
+
+    const drafts = (c.communications || []).filter((m) => m.state === "review");
+    if (drafts.length) parts.push(el("section", {}, el("h2", {}, "Drafts in review"),
+      el("div", { class: "items" }, drafts.map((m) => draft(c, m, live)))));
+
+    const verification = c.customer_verification || [];
+    if (verification.length) parts.push(el("section", {}, el("h2", {}, "Customer verification"),
+      el("div", { class: "items" }, verification.map(verify))));
+
+    const history = (c.history || []).slice(0, 6);
+    if (history.length) parts.push(el("section", {}, el("h2", {}, "Recent history"),
+      el("ol", { class: "timeline" }, history.map((h) => el("li", {},
+        el("div", { class: "kind" }, `${h.kind} · ${when(h.at)}`),
+        h.body ? el("div", { class: "body" }, h.body) : null)))));
+
+    parts.push(actions(c));
+    card.replaceChildren(...parts);
+    const tick = () => live.forEach((f) => f());
+    tick();
+    if (live.length) timer = setInterval(tick, 1000);
+  }
+
+  function ackBadge(c) {
+    if (c.stage !== "incident") return null;
+    return c.acknowledged ? badge("acknowledged", "resolved") : badge("not acknowledged", "ack");
+  }
+
+  function rungState(t, c, reached) {
+    if (t === c.tier) return "now";
+    return reached.has(t) ? "past" : "future";
+  }
+
+  function rungNote(state, at) {
+    if (state === "now") return "now";
+    if (at) return when(at.at);
+    return state === "past" ? "passed" : "—";
+  }
+
+  function ladder(c) {
+    const reached = new Set(["T1"]);
+    for (const t of c.transitions || []) { const to = (t.to || "").split("/")[1]; if (to) reached.add(to); }
+    const rungs = ["T1", "T2", "T3"].map((t) => {
+      const state = rungState(t, c, reached);
+      const at = (c.transitions || []).find((x) => (x.to || "").endsWith(`/${t}`));
+      return el("div", { class: `rung ${state}`, style: { "--c": `var(--${TIER[t]})` } },
+        el("b", {}, t), el("span", { class: "muted small" }, rungNote(state, at)));
+    });
+    return el("section", {}, el("h2", {}, "Escalation"), el("div", { class: "ladder" }, rungs));
+  }
+
+  function facts(c) {
+    const rows = [["Customer", c.customer], ["Service", c.service], ["Assignee", c.assignee], ["Source", c.source],
+      ["Triage", c.triage && [c.triage.verdict, c.triage.fault_domain].filter(Boolean).join(" · ")],
+      ["Assessment", c.stage === "assessing" ? c.assessment_status : null], ["Opened", when(c.created_at)]]
+      .filter(([, v]) => v);
+    return el("dl", {}, rows.map(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
+  }
+
+  function draft(c, m, live) {
+    const countdown = el("span", { class: "small muted" });
+    if (m.review_deadline) live.push(() => {
+      const t = left(m.review_deadline);
+      const what = m.auto_send ? "sends" : "review window ends";
+      countdown.textContent = t.ms > 0 ? `${what} in ${t.text}` : "review window ended";
+    });
+    return el("div", { class: "item" },
+      el("div", {}, el("b", {}, m.subject || "(no subject)")),
+      el("div", { class: "small muted" }, draftTo(m)),
+      countdown,
+      el("div", { class: "actions" },
+        askButton("Review this draft", `Show me the draft "${m.subject}" on ${c.number} (communication ${m.id}) so I can edit or send it.`)));
+  }
+
+  function draftTo(m) {
+    const to = "to " + ((m.recipients || []).join(", ") || "—");
+    return m.verify ? to + " · asks to verify " + m.verify : to;
+  }
+
+  function say(answer) {
+    if (!answer) return "not asked";
+    if (typeof answer === "string") return answer;
+    return answer.details ? answer.verdict + " — " + answer.details : answer.verdict;
+  }
+
+  function verify(v) {
+    return el("div", { class: "item" }, el("b", {}, v.feed),
+      el("div", { class: "small" }, `impact: ${say(v.impact)}`), el("div", { class: "small" }, `recovery: ${say(v.recovery)}`));
+  }
+
+  function actions(c) {
+    const asks = [];
+    const at = c.tier ? ` (expected tier ${c.tier})` : "";
+    if (c.stage === "incident") {
+      if (!c.acknowledged) asks.push(["Acknowledge", `Acknowledge ${c.number}${at}.`]);
+      if (c.tier !== "T3") asks.push(["Escalate", `Escalate ${c.number}${at}. Ask me for the reason first.`]);
+      asks.push(["Resolve", `Resolve ${c.number}${at}. Ask me for the reason first.`]);
+    } else if (c.stage === "assessing") {
+      asks.push(["Conclude", `Help me conclude the assessment on ${c.number}.`]);
+    } else if (c.stage === "review") {
+      asks.push(["Draft the RCA", `Draft the RCA for ${c.number}.`]);
+    }
+    const refresh = el("button", { type: "button", onclick: () => reload(c.number, refresh) }, "Refresh");
+    const open = c.link ? el("button", { type: "button", onclick: () => request("ui/open-link", { url: c.link }).catch(() => {}) }, "Open in Watch") : null;
+    return el("div", { class: "actions" }, asks.map(([label, text]) => askButton(label, text)), refresh, open);
+  }
+
+  // An ask puts words in the chat as the person's message; the assistant confirms and acts.
+  function askButton(label, text) {
+    const b = el("button", { type: "button", class: "ask" }, label);
+    b.addEventListener("click", () => {
+      b.disabled = true;
+      request("ui/message", { role: "user", content: { type: "text", text } })
+        .catch(() => {}).finally(() => { b.disabled = false; });
+    });
+    return b;
+  }
+
+  // A tap only looks: get_case is the one tool this card calls itself.
+  function reload(number, button) {
+    button.disabled = true;
+    request("tools/call", { name: "get_case", arguments: { number } })
+      .then(onResult).catch(() => renderError("Couldn't refresh the case.", true))
+      .finally(() => { button.disabled = false; });
+  }
+
+  function renderError(text, keep) {
+    if (keep && caseData) { card.prepend(el("p", { class: "error small" }, text)); return; }
+    card.replaceChildren(el("p", { class: "error" }, text));
+  }
+
+  // Report our height so the host sizes the frame (ui/notifications/size-changed).
+  new ResizeObserver(() => {
+    notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth,
+                                              height: document.documentElement.scrollHeight });
+  }).observe(document.body);
+
+  request("ui/initialize", {
+    protocolVersion: PROTOCOL,
+    capabilities: {},
+    clientInfo: { name: "watch-case-card", version: "1.0.0" },
+    appCapabilities: { availableDisplayModes: ["inline"] },
+  }).then((result) => {
+    applyContext((result && result.hostContext) || {});
+    notify("ui/notifications/initialized", {});
+  }).catch(() => renderError("The chat app didn't start the card."));
+})();
+</script>
+</body>
+</html>
