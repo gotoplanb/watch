@@ -10,7 +10,7 @@ terminal, or a harness like Mobot until it renders them) gets the same text and 
 the model always sees the data, never only a picture. Cards hold no data of their own: the HTML is
 static, served to anyone who can list resources, and draws only what the host passes in.
 
-Rules the card code keeps (tested in test_mcp_apps.py):
+Rules the card keeps (tested in test_mcp_apps.py):
 - **Taps only look.** A card may call only READ_ONLY tools itself. Anything that changes a case goes
   into the chat as the person's message (`ui/message`), so the assistant still confirms, and the
   action still carries the tier the person saw (`expected_tier`, ADR-077).
@@ -26,15 +26,25 @@ from . import flags
 
 FLAG = "mcp_apps"
 
-CASE_CARD = "ui://watch/case.html"
+CARD = "ui://watch/card.html"
 
-# Tools a card may call itself (via the host's tools/call). Reads only; a test holds every card to it.
-READ_ONLY = frozenset({"get_case"})
+# One card draws every tool below, recognising the result's shape (a case, a list of cases, the review
+# queue, a draft, a customer's status feed), and taps between them (a list row opens its case, Back, Refresh).
+CARD_FOR = dict.fromkeys((
+    "get_case",             # case.detail: stage, tier, SLA clock, escalation ladder, drafts, verification, history
+    "list_cases",           # case.list: rows that open the case
+    "list_pending_reviews",  # communication.pending: the review queue with live countdowns
+    "get_communication",    # communication.detail: a draft in full, with send / edit / don't send as asks
+    "list_status_updates",  # feed.read: what a customer's assistant sees, verification requests first
+    "get_escalation_record",  # case.escalation_record: each tier exit against its limit, grading as asks
+    "get_report",           # reports: headline numbers, incidents per day, where they came from
+), CARD)
+
+# Tools the card may call itself (via the host's tools/call). Reads only: every tool here serves only read
+# capabilities in the surface registry, and a test holds the card's source to this set.
+READ_ONLY = frozenset(CARD_FOR)
 
 _CARDS = Path(__file__).with_name("mcp_cards")
-
-# tool name -> the card that draws its result
-CARD_FOR = {"get_case": CASE_CARD}
 
 
 def enabled() -> bool:
@@ -49,9 +59,10 @@ def card_html(name: str) -> str:
 
 def build() -> Apps:
     apps = Apps()
-    apps.add_html_resource(CASE_CARD, card_html("case.html"), name="case-card", title="Watch case",
-                           description="A Watch case: stage, tier and SLA clock, escalation, drafts in "
-                                       "review, customer verification and recent history.",
+    apps.add_html_resource(CARD, card_html("card.html"), name="watch-card", title="Watch",
+                           description="Watch's card: a case (stage, tier, SLA clock, escalation, drafts, "
+                                       "customer verification, history), a list of cases, the review queue, "
+                                       "a draft, or a customer's status feed.",
                            prefers_border=True)
     return apps
 

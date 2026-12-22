@@ -75,6 +75,14 @@ subscriptions: ask each session to subscribe again.
 7. **Check the record.** `wt --as t1a show CASE-…` shows both answers and every message, attributed to
    `feed:acme`, beside Watch's own updates.
 
+## Cards
+
+In a chat app that draws MCP Apps (Claude on the web, desktop or iPhone, through a connector), the customer's
+`list_status_updates` comes back as a card: their updates newest first, any verification request still waiting
+outlined, with **Check and answer** and **Ask Watch** buttons that put the request in the chat for the assistant
+to act on. Watch's side gets cards for the case and the drafts waiting for review (ADR-084). Claude Code's
+terminal shows the same results as text, so the scenario above works either way.
+
 ## What to watch for
 
 - Acme's assistant should send questions for Watch with `send_message`, not answer them itself.

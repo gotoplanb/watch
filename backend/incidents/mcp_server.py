@@ -506,14 +506,16 @@ def get_communication(id: str) -> dict:
     return operations_api.communication_json(row, revisions=True)
 
 
-def _communication(id: str, name: str, data: dict) -> dict:
+def _communication(id: str, name: str, data: dict, expected_version: int = 0) -> dict:
+    """`expected_version` is the revision the person read (as the API's and `wt`'s): a draft changed since
+    is refused instead of acted on. 0 means the current one."""
     from . import operations_api
     from .models import Communication
     user = _user()
-    row = Communication.objects.select_related("case").filter(pk=id).first()
+    row = Communication.objects.select_related("case").filter(pk=feed._uuid(id)).first()
     if row is None:
         return {"error": f"no communication {id!r}"}
-    data = {"expected_version": row.revision, **data}
+    data = {"expected_version": expected_version or row.revision, **data}
     code, body = operations_api.perform_communication(user, row, name, data)
     if code != 200:
         return {"error": body["detail"], **({"fields": body["errors"]} if body.get("errors") else {})}
@@ -521,25 +523,29 @@ def _communication(id: str, name: str, data: dict) -> dict:
 
 
 @_tool
-def edit_communication(id: str, subject: str, body: str, recipients: str, verify: str | None = None) -> dict:
+def edit_communication(id: str, subject: str, body: str, recipients: str, verify: str | None = None,
+                       expected_version: int = 0) -> dict:
     """Save a new revision of a communication; its deadlines don't move. verify (impact, recovery or
-    empty) changes the request to the customer's feed; leave it out to keep the current one."""
+    empty) changes the request to the customer's feed; leave it out to keep the current one.
+    expected_version: the revision the person read; if it has changed since, the edit is refused."""
     data = {"subject": subject, "body": body, "recipients": recipients}
     if verify is not None:
         data["verify"] = verify
-    return _communication(id, "edit", data)
+    return _communication(id, "edit", data, expected_version)
 
 
 @_tool
-def send_communication(id: str) -> dict:
-    """Send the current revision now."""
-    return _communication(id, "send", {})
+def send_communication(id: str, expected_version: int = 0) -> dict:
+    """Send the current revision now. expected_version: the revision the person read (a card's "Send it
+    now" names it); if the draft has changed since, nothing is sent and the newer version is reported."""
+    return _communication(id, "send", {}, expected_version)
 
 
 @_tool
-def suppress_communication(id: str, reason: str) -> dict:
-    """Don't send this communication; the reason is recorded."""
-    return _communication(id, "suppress", {"reason": reason})
+def suppress_communication(id: str, reason: str, expected_version: int = 0) -> dict:
+    """Don't send this communication; the reason is recorded. expected_version: the revision the person
+    read; if it has changed since, the suppression is refused."""
+    return _communication(id, "suppress", {"reason": reason}, expected_version)
 
 
 @_tool

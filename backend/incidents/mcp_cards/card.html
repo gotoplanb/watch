@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watch</title>
+<!--
+  Watch's card (ADR-084, F-087): one MCP Apps view (SEP-1865, spec 2026-01-26) for every tool that has a card.
+  The host draws it in a sandboxed iframe and passes the tool's result in; the card recognises what it was
+  given and draws a case, a list of cases, the review queue, a draft, or a customer's status feed.
+  Self-contained on purpose: no external scripts, styles, fonts or connections, so the default MCP Apps CSP
+  applies. Every value from Watch is set with textContent, never as HTML: titles, notes, drafts and customer
+  messages are untrusted text.
+  Taps only look: the card calls only the read tools in mcp_apps.READ_ONLY (to open, go back and refresh).
+  Anything that changes something is sent to the chat as the person's message, so the assistant confirms it.
+-->
+<style>
+  :root {
+    /* Instrument (ADR-072) semantic colours; host variables (MCP Apps hostContext.styles) win for surfaces and text. */
+    --w-surface: var(--color-background-primary, #ffffff);
+    --w-raised: var(--color-background-secondary, #eaeef3);
+    --w-ink: var(--color-text-primary, #111827);
+    --w-muted: var(--color-text-secondary, #4b5563);
+    --w-line: var(--color-border-primary, #d5dbe3);
+    --w-radius: var(--border-radius-lg, 10px);
+    --w-sans: var(--font-sans, Inter, ui-sans-serif, system-ui, sans-serif);
+    --w-mono: var(--font-mono, "JetBrains Mono", ui-monospace, SFMono-Regular, monospace);
+    --open: 198 40 40; --ack: 163 82 0; --monitoring: 11 101 168; --resolved: 21 128 61; --review: 126 34 206;
+    --noissue: 75 85 99; --t1: 29 78 216; --t2: 126 34 206; --t3: 190 24 93; --accent: 11 101 168; --ai: 109 40 217;
+    --bar: #0b65a8; --grid: var(--w-line);
+  }
+  [data-theme="dark"] {
+    --w-surface: var(--color-background-primary, #121821);
+    --w-raised: var(--color-background-secondary, #1a2230);
+    --w-ink: var(--color-text-primary, #e6ebf2);
+    --w-muted: var(--color-text-secondary, #97a3b6);
+    --w-line: var(--color-border-primary, #263041);
+    --open: 255 107 107; --ack: 255 181 71; --monitoring: 92 200 255; --resolved: 74 222 128; --review: 196 155 255;
+    --noissue: 151 163 182; --t1: 143 179 255; --t2: 196 155 255; --t3: 255 143 209; --accent: 92 200 255; --ai: 184 166 255;
+    --bar: #2f9bd8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; color: var(--w-ink); font: 14px/1.45 var(--w-sans); }
+  #card { padding: 14px 16px 16px; display: grid; gap: 14px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .num { font: 600 12px/1 var(--w-mono); color: var(--w-muted); letter-spacing: .02em; }
+  .badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+           color: rgb(var(--c)); background: rgb(var(--c) / .12); border: 1px solid rgb(var(--c) / .35); }
+  h1 { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 650; }
+  p { margin: 0; }
+  .muted { color: var(--w-muted); }
+  .small { font-size: 12px; }
+  .clock { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; align-items: baseline;
+           padding: 10px 12px; border-radius: var(--w-radius); background: var(--w-raised); }
+  .clock .time { font: 650 26px/1 var(--w-mono); font-variant-numeric: tabular-nums; grid-row: span 2; }
+  .warn { color: rgb(var(--ack)); }
+  .over { color: rgb(var(--open)); }
+  .ladder { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .rung { padding: 8px; border-radius: 8px; border: 1px solid var(--w-line); text-align: center; }
+  .rung b { display: block; font-size: 13px; }
+  .rung.past { opacity: .75; border-color: rgb(var(--c) / .4); }
+  .rung.now { border: 2px solid rgb(var(--c)); background: rgb(var(--c) / .10); }
+  .rung.future { opacity: .45; border-style: dashed; }
+  section > h2 { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+                 color: var(--w-muted); }
+  dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; }
+  dt { color: var(--w-muted); } dd { margin: 0; overflow-wrap: anywhere; }
+  .item { padding: 8px 10px; border: 1px solid var(--w-line); border-radius: 8px; display: grid; gap: 4px; }
+  .item.request { border: 2px solid rgb(var(--ack) / .7); }
+  .items { display: grid; gap: 6px; }
+  .tap { cursor: pointer; text-align: left; width: 100%; font: inherit; color: inherit; background: var(--w-surface); }
+  .tap:hover, .tap:focus-visible { border-color: rgb(var(--accent)); }
+  .line { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  ol.timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--w-line); display: grid; gap: 7px; }
+  ol.timeline li { position: relative; }
+  ol.timeline li::before { content: ""; position: absolute; left: -20px; top: 6px; width: 10px; height: 10px;
+                           border-radius: 50%; background: var(--w-surface); border: 2px solid rgb(var(--accent)); }
+  .kind { font: 600 11px/1.2 var(--w-mono); color: var(--w-muted); }
+  .clamp { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3;
+           -webkit-box-orient: vertical; overflow: hidden; }
+  .letter { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 8px;
+            background: var(--w-raised); max-height: 320px; overflow: auto; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: 600 13px/1 var(--w-sans); padding: 9px 12px; border-radius: 8px; cursor: pointer;
+           border: 1px solid var(--w-line); background: var(--w-surface); color: var(--w-ink); min-height: 36px; }
+  button.ask { border-color: rgb(var(--accent) / .6); color: rgb(var(--accent)); }
+  button.back { padding: 6px 10px; min-height: 30px; font-weight: 500; }
+  button:disabled { opacity: .5; cursor: default; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+  .tile { padding: 10px 12px; border-radius: 8px; background: var(--w-raised); display: grid; gap: 2px; }
+  .tile b { font: 650 22px/1.1 var(--w-mono); font-variant-numeric: tabular-nums; }
+  svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+  svg.chart .col { fill: var(--bar); }
+  svg.chart .col:hover, svg.chart .col:focus { fill-opacity: .75; outline: none; }
+  svg.chart .axis { stroke: var(--grid); stroke-width: 1; }
+  svg.chart text { fill: var(--w-muted); font: 14px var(--w-sans); }  /* the chart scales down on a phone */
+  .hbar { display: grid; grid-template-columns: minmax(70px, 34%) 1fr auto; gap: 8px; align-items: center; }
+  .hbar .track { height: 10px; }
+  .hbar .fill { height: 10px; border-radius: 0 4px 4px 0; background: var(--bar); min-width: 2px; }
+  .hbar .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hbar .value { font: 600 12px var(--w-mono); font-variant-numeric: tabular-nums; }
+  .meter { height: 8px; border-radius: 4px; background: var(--w-raised); overflow: hidden; }
+  .meter > span { display: block; height: 100%; border-radius: 0 4px 4px 0; background: rgb(var(--c)); }
+  .error { color: rgb(var(--open)); }
+  .empty { color: var(--w-muted); font-style: italic; }
+</style>
+</head>
+<body>
+<main id="card" aria-live="polite"><p class="muted">Loading…</p></main>
+<script>
+(() => {
+  "use strict";
+  const PROTOCOL = "2026-01-26";
+  const card = document.getElementById("card");
+  let nextId = 1;
+  const pending = new Map();
+  let timer = null;
+  // What's on screen and how to get it again: [{ tool, args, data }]. The first entry is the host's result.
+  const stack = [];
+  let firstArgs = {};
+
+  // --- JSON-RPC over postMessage to the host (MCP Apps) ---
+  function send(msg) { window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*"); }
+  function request(method, params) {
+    const id = nextId++;
+    send({ id, method, params });
+    return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+  }
+  function notify(method, params) { send({ method, params }); }
+
+  function settle(msg) {
+    const { resolve, reject } = pending.get(msg.id);
+    pending.delete(msg.id);
+    if (msg.error) reject(msg.error);
+    else resolve(msg.result);
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    if (msg.id !== undefined && !msg.method && pending.has(msg.id)) return settle(msg);
+    if (msg.method === "ui/notifications/tool-input") firstArgs = (msg.params && msg.params.arguments) || {};
+    else if (msg.method === "ui/notifications/tool-result") first(msg.params);
+    else if (msg.method === "ui/notifications/host-context-changed") applyContext(msg.params || {});
+    else if (msg.method === "ui/resource-teardown") { clearInterval(timer); send({ id: msg.id, result: {} }); }
+    else if (msg.method === "ping" && msg.id !== undefined) send({ id: msg.id, result: {} });
+  });
+
+  function applyContext(ctx) {
+    if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+    const vars = (ctx.styles && ctx.styles.variables) || {};
+    for (const [k, v] of Object.entries(vars)) {
+      if (k.startsWith("--") && v) document.documentElement.style.setProperty(k, v);
+    }
+  }
+
+  // --- results ---
+  function payload(result) {
+    if (!result) return null;
+    let data = result.structuredContent;
+    if (!data) data = parseText(result.content);
+    // a tool that returns a list arrives as {result: [...]} in structuredContent
+    if (data && !Array.isArray(data) && Array.isArray(data.result) && Object.keys(data).length === 1) data = data.result;
+    return data;
+  }
+  // Without structuredContent: one JSON text block is a result; several are a list's rows.
+  function parseText(content) {
+    const texts = (content || []).filter((c) => c.type === "text");
+    try {
+      const values = texts.map((c) => JSON.parse(c.text));
+      if (values.length === 0) return null;
+      return values.length === 1 ? values[0] : values;
+    } catch { return null; }
+  }
+  function problem(result, data) {
+    if (!data) return "This result has nothing to show.";
+    if (data.error) return data.error;
+    if (result && result.isError) return "Watch couldn't do that.";
+    return "";
+  }
+
+  function first(result) {
+    const data = payload(result);
+    const error = problem(result, data);
+    if (error) return renderError(error);
+    stack.length = 0;
+    const tool = toolFor(data);
+    stack.push({ tool, args: argsFor(tool, data, firstArgs), data });
+    show();
+  }
+
+  // Which tool produced this, from its shape (results fetched by the card come back without a name).
+  function toolFor(data) {
+    if (Array.isArray(data)) return listTool(data);
+    if (Array.isArray(data.updates)) return "list_status_updates";
+    if (Array.isArray(data.exits)) return "get_escalation_record";
+    if (data.daily_incidents) return "get_report";
+    if (Array.isArray(data.revisions)) return "get_communication";
+    return "get_case";
+  }
+  // How to ask for this again: the arguments the host passed, or, for one record, its own key.
+  function argsFor(tool, data, given) {
+    if (given && Object.keys(given).length) return given;
+    if (tool === "get_case") return { number: data.number };
+    if (tool === "get_communication") return { id: data.id };
+    if (tool === "get_escalation_record") return { number: data.case };
+    if (tool === "get_report") return { days: data.days };
+    return {};
+  }
+  function listTool(rows) {
+    const sample = rows[0] || {};
+    return "review_deadline" in sample ? "list_pending_reviews" : "list_cases";
+  }
+
+  // A tap only looks: it calls one of the read tools and draws the result on top, with Back.
+  function look(tool, args, replace) {
+    card.setAttribute("aria-busy", "true");
+    return request("tools/call", { name: tool, arguments: args })
+      .then((result) => {
+        const data = payload(result);
+        const error = problem(result, data);
+        if (error) return flash(error);
+        if (replace) stack.pop();
+        stack.push({ tool, args, data });
+        show();
+      })
+      .catch(() => flash("Couldn't reach Watch."))
+      .finally(() => card.removeAttribute("aria-busy"));
+  }
+  const refresh = () => { const top = stack.at(-1); return look(top.tool, top.args, true); };
+  function back() { stack.pop(); show(); }
+
+  // --- drawing (textContent only) ---
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) setAttr(node, k, v);
+    appendAll(node, children);
+    return node;
+  }
+  function setAttr(node, k, v) {
+    if (k === "class") node.className = v;
+    else if (k === "style") for (const [p, val] of Object.entries(v)) node.style.setProperty(p, val);
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  function appendAll(node, children) {
+    for (const c of children.flat(Infinity)) {
+      if (c === null || c === undefined || c === false) continue;
+      node.append(c instanceof Node ? c : String(c));
+    }
+  }
+  const badge = (text, colour) => el("span", { class: "badge", style: { "--c": "var(--" + colour + ")" } }, text);
+  const section = (title, ...body) => el("section", {}, el("h2", {}, title), body);
+  const STAGE = { assessing: "monitoring", incident: "open", review: "review", closed: "resolved" };
+  const TIER = { T1: "t1", T2: "t2", T3: "t3" };
+
+  function when(iso) {
+    if (!iso) return "";
+    return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
+  function left(iso) {
+    const ms = new Date(iso) - Date.now();
+    const s = Math.abs(Math.round(ms / 1000));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const pad = (n) => String(n).padStart(2, "0");
+    const clock = h ? h + ":" + pad(m) + ":" + pad(s % 60) : m + ":" + pad(s % 60);
+    return { ms, text: ms < 0 ? "-" + clock : clock };
+  }
+  // A live countdown: `say` turns {ms, text} into the words; the element is redrawn every second.
+  function countdown(iso, say, live, cls) {
+    const node = el("span", { class: cls || "small muted" });
+    live.push(() => {
+      const t = left(iso);
+      node.textContent = say(t);
+      node.classList.toggle("over", t.ms < 0);
+      node.classList.toggle("warn", t.ms >= 0 && t.ms < 5 * 60 * 1000);
+    });
+    return node;
+  }
+
+  const VIEWS = {
+    get_case: viewCase,
+    list_cases: viewCases,
+    list_pending_reviews: viewReviews,
+    get_communication: viewCommunication,
+    list_status_updates: viewFeed,
+    get_escalation_record: viewRecord,
+    get_report: viewReport,
+  };
+
+  function show() {
+    clearInterval(timer);
+    const live = [];
+    const top = stack.at(-1);
+    const parts = VIEWS[top.tool](top.data, live);
+    const nav = el("div", { class: "actions" },
+      stack.length > 1 ? el("button", { type: "button", class: "back", onclick: back }, "← Back") : null);
+    card.replaceChildren(stack.length > 1 ? nav : "", ...parts);
+    const tick = () => live.forEach((f) => f());
+    tick();
+    if (live.length) timer = setInterval(tick, 1000);
+  }
+
+  function buttons(...extra) {
+    const again = el("button", { type: "button" }, "Refresh");
+    again.addEventListener("click", () => { again.disabled = true; refresh().finally(() => { again.disabled = false; }); });
+    return el("div", { class: "actions" }, extra, again);
+  }
+  const openLink = (url) => url ? el("button", { type: "button", onclick: () => request("ui/open-link", { url }).catch(() => {}) }, "Open in Watch") : null;
+
+  // An ask puts words in the chat as the person's message; the assistant confirms and acts.
+  function ask(label, text) {
+    const b = el("button", { type: "button", class: "ask" }, label);
+    b.addEventListener("click", () => {
+      b.disabled = true;
+      request("ui/message", { role: "user", content: { type: "text", text } })
+        .catch(() => {}).finally(() => { b.disabled = false; });
+    });
+    return b;
+  }
+
+  // --- the case ---
+  function viewCase(c, live) {
+    const parts = [caseHeader(c), el("h1", {}, c.title || "(untitled)")];
+    if (c.stage === "incident" && c.sla_deadline_at) parts.push(slaClock(c, live));
+    if (c.tier) parts.push(ladder(c));
+    parts.push(facts(c));
+    const drafts = (c.communications || []).filter((m) => m.state === "review");
+    if (drafts.length) parts.push(section("Drafts in review", el("div", { class: "items" }, drafts.map((m) => draftRow(m, live)))));
+    const verification = c.customer_verification || [];
+    if (verification.length) parts.push(section("Customer verification", el("div", { class: "items" }, verification.map(verifyRow))));
+    const history = (c.history || []).slice(0, 6);
+    if (history.length) parts.push(section("Recent history", timeline(history)));
+    const record = ["review", "closed"].includes(c.stage) && c.tier
+      ? el("button", { type: "button", onclick: () => look("get_escalation_record", { number: c.number }) }, "Escalation record") : null;
+    parts.push(buttons(caseAsks(c), record, openLink(c.link)));
+    return parts;
+  }
+
+  function caseHeader(c) {
+    return el("div", { class: "row" },
+      el("span", { class: "num" }, c.number),
+      badge(c.stage, STAGE[c.stage] || "noissue"),
+      c.tier ? badge(c.tier, TIER[c.tier] || "t1") : null,
+      ackBadge(c),
+      c.needs_review ? badge("needs review", "review") : null,
+      c.outcome ? badge(c.outcome, "noissue") : null);
+  }
+  function ackBadge(c) {
+    if (c.stage !== "incident") return null;
+    return c.acknowledged ? badge("acknowledged", "resolved") : badge("not acknowledged", "ack");
+  }
+
+  function slaClock(c, live) {
+    const time = countdown(c.sla_deadline_at, (t) => t.text, live, "time");
+    return el("div", { class: "clock" }, time,
+      el("span", {}, (c.tier || "") + " SLA"), el("span", { class: "muted small" }, "escalates at " + when(c.sla_deadline_at)));
+  }
+
+  function rungState(t, c, reached) {
+    if (t === c.tier) return "now";
+    return reached.has(t) ? "past" : "future";
+  }
+  function rungNote(state, at) {
+    if (state === "now") return "now";
+    if (at) return when(at.at);
+    return state === "past" ? "passed" : "—";
+  }
+  function ladder(c) {
+    const transitions = c.transitions || [];
+    const reached = new Set(["T1"]);
+    for (const t of transitions) {
+      const to = (t.to || "").split("/")[1];
+      if (to) reached.add(to);
+    }
+    const rungs = ["T1", "T2", "T3"].map((t) => {
+      const state = rungState(t, c, reached);
+      const at = transitions.find((x) => (x.to || "").endsWith("/" + t));
+      return el("div", { class: "rung " + state, style: { "--c": "var(--" + TIER[t] + ")" } },
+        el("b", {}, t), el("span", { class: "muted small" }, rungNote(state, at)));
+    });
+    return section("Escalation", el("div", { class: "ladder" }, rungs));
+  }
+
+  function facts(c) {
+    const triage = c.triage ? [c.triage.verdict, c.triage.fault_domain].filter(Boolean).join(" · ") : "";
+    const rows = [["Customer", c.customer], ["Service", c.service], ["Assignee", c.assignee], ["Source", c.source],
+      ["Triage", triage], ["Assessment", c.stage === "assessing" ? c.assessment_status : ""], ["Opened", when(c.created_at)]]
+      .filter(([, v]) => v);
+    return el("dl", {}, rows.map(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
+  }
+
+  function timeline(history) {
+    return el("ol", { class: "timeline" }, history.map((h) => el("li", {},
+      el("div", { class: "kind" }, h.kind + " · " + when(h.at)),
+      h.body ? el("div", { class: "clamp" }, h.body) : null)));
+  }
+
+  function verifyRow(v) {
+    return el("div", { class: "item" }, el("b", {}, v.feed),
+      el("div", { class: "small" }, "impact: " + said(v.impact)), el("div", { class: "small" }, "recovery: " + said(v.recovery)));
+  }
+  function said(answer) {
+    if (!answer) return "not asked";
+    if (typeof answer === "string") return answer;
+    return answer.details ? answer.verdict + " — " + answer.details : answer.verdict;
+  }
+
+  function caseAsks(c) {
+    const at = c.tier ? " (expected tier " + c.tier + ")" : "";
+    if (c.stage === "assessing") return [ask("Conclude", "Help me conclude the assessment on " + c.number + ".")];
+    if (c.stage === "review") return [ask("Draft the RCA", "Draft the RCA for " + c.number + ".")];
+    if (c.stage !== "incident") return [];
+    const asks = [];
+    if (!c.acknowledged) asks.push(ask("Acknowledge", "Acknowledge " + c.number + at + "."));
+    if (c.tier !== "T3") asks.push(ask("Escalate", "Escalate " + c.number + at + ". Ask me for the reason first."));
+    asks.push(ask("Resolve", "Resolve " + c.number + at + ". Ask me for the reason first."));
+    return asks;
+  }
+
+  // --- drafts: in a case, in the queue, and one in full ---
+  function draftTo(m) {
+    const to = "to " + ((m.recipients || []).join(", ") || "—");
+    return m.verify ? to + " · asks to verify " + m.verify : to;
+  }
+  function windowWords(m) {
+    const what = m.auto_send ? "sends" : "review window ends";
+    return (t) => (t.ms > 0 ? what + " in " + t.text : "review window ended");
+  }
+  function draftRow(m, live) {
+    return el("button", { type: "button", class: "item tap", onclick: () => look("get_communication", { id: m.id }) },
+      el("div", { class: "line" }, el("b", {}, m.subject || "(no subject)"), m.ai_drafted ? badge("AI draft", "ai") : null),
+      el("span", { class: "small muted" }, (m.case ? m.case + " · " : "") + draftTo(m)),
+      m.review_deadline ? countdown(m.review_deadline, windowWords(m), live) : null);
+  }
+
+  function viewReviews(rows, live) {
+    const list = rows.length
+      ? el("div", { class: "items" }, rows.map((m) => draftRow(m, live)))
+      : el("p", { class: "empty" }, "Nothing is waiting for review.");
+    return [el("h1", {}, "Drafts waiting for review"),
+      el("p", { class: "small muted" }, "Soonest first. Watch sends or holds each one when its window ends."), list, buttons()];
+  }
+
+  function viewCommunication(m, live) {
+    const latest = (m.revisions || []).at(-1) || {};
+    const parts = [
+      el("div", { class: "row" }, el("span", { class: "num" }, m.case), badge(m.state, m.state === "review" ? "ack" : "noissue"),
+        m.auto_send ? badge("auto-send", "monitoring") : null, m.verify ? badge("asks to verify " + m.verify, "review") : null),
+      el("h1", {}, m.subject || "(no subject)"),
+      el("div", { class: "small muted" }, draftTo(m) + " · version " + m.revision + (latest.actor ? " by " + latest.actor : "")),
+    ];
+    if (m.state === "review" && m.review_deadline) {
+      parts.push(el("div", { class: "clock" }, countdown(m.review_deadline, (t) => t.text, live, "time"),
+        el("span", {}, m.auto_send ? "until it sends" : "left to review"),
+        el("span", { class: "muted small" }, when(m.review_deadline))));
+    }
+    parts.push(el("div", { class: "letter" }, m.body || "(empty)"));
+    if (m.sent_at) parts.push(el("p", { class: "small muted" }, "Sent " + when(m.sent_at) + (m.sent_by ? " by " + m.sent_by : "")));
+    parts.push(buttons(communicationAsks(m), el("button", { type: "button", onclick: () => look("get_case", { number: m.case }) }, "Open the case")));
+    return parts;
+  }
+  function communicationAsks(m) {
+    if (m.state !== "review") return [];
+    const which = "the draft \"" + m.subject + "\" on " + m.case + " (communication " + m.id + ", version " + m.revision + ")";
+    return [ask("Send it now", "Send " + which + " now."),
+      ask("Edit it", "Help me edit " + which + "."),
+      ask("Don't send", "Don't send " + which + ". Ask me for the reason first.")];
+  }
+
+  // --- the list of cases ---
+  function viewCases(rows) {
+    const list = rows.length
+      ? el("div", { class: "items" }, rows.map(caseRow))
+      : el("p", { class: "empty" }, "No cases match.");
+    return [el("h1", {}, rows.length + (rows.length === 1 ? " case" : " cases")), list, buttons()];
+  }
+  function caseRow(c) {
+    return el("button", { type: "button", class: "item tap", onclick: () => look("get_case", { number: c.number }) },
+      el("div", { class: "row" }, el("span", { class: "num" }, c.number), badge(c.stage, STAGE[c.stage] || "noissue"),
+        c.tier ? badge(c.tier, TIER[c.tier] || "t1") : null, ackBadge(c)),
+      el("b", {}, c.title || "(untitled)"),
+      el("span", { class: "small muted" }, [c.customer, c.service, c.assignee].filter(Boolean).join(" · ") || when(c.created_at)));
+  }
+
+  // --- a customer's status feed (what the subscriber's assistant sees) ---
+  function viewFeed(f) {
+    const updates = [...f.updates].reverse();  // newest first
+    const open = updates.filter((u) => u.request && !u.request.answered);
+    const waiting = open.length ? open.length + " waiting for your answer" : "Nothing waiting for an answer";
+    // the newest few, and every request still waiting for an answer however old
+    const shown = updates.filter((u, i) => i < FEED_SHOWN || open.includes(u));
+    const hidden = updates.length - shown.length;
+    const list = updates.length ? el("div", { class: "items" }, shown.map(feedRow)) : el("p", { class: "empty" }, "No updates yet.");
+    const noun = hidden === 1 ? " older update" : " older updates";
+    const older = hidden ? el("p", { class: "small muted" }, hidden + noun + " not shown") : null;
+    return [el("h1", {}, "Status updates for " + f.feed), el("p", { class: "small muted" }, waiting), list, older, buttons()];
+  }
+  const FEED_SHOWN = 8;
+  const KIND = { initial: "open", update: "ack", resolved: "resolved" };
+  function feedRow(u) {
+    const req = u.request;
+    return el("div", { class: req && !req.answered ? "item request" : "item" },
+      el("div", { class: "row" }, el("span", { class: "num" }, u.case), badge(u.kind, KIND[u.kind] || "noissue"),
+        u.service ? badge(u.service, "noissue") : null, el("span", { class: "small muted" }, when(u.sent_at))),
+      el("b", {}, u.subject || ""),
+      el("div", { class: "clamp" }, u.body || ""),
+      req ? requestLine(u, req) : null);
+  }
+  function requestLine(u, req) {
+    if (req.answered) return el("div", { class: "small muted" }, "You answered " + req.answered.verdict + " · " + when(req.answered.at));
+    return el("div", { class: "actions" },
+      ask("Check and answer", "Watch asks us to verify " + req.verify + " on " + u.case + " (request " + req.request_id +
+        "). Check our own systems, tell me what you find, then answer."),
+      ask("Ask Watch", "Help me ask Watch a question about " + u.case + "."));
+  }
+
+
+  // --- the escalation record, for grading a resolved incident (ADR-050) ---
+  const WHO = { person: "a person", clock: "the clock", "unanswered nudges": "unanswered nudges" };
+  const TIMING = { on_time: ["on time", "resolved"], late: ["late", "ack"], unattended: ["unattended", "open"] };
+  function duration(seconds) {
+    if (seconds === null || seconds === undefined) return "—";
+    if (seconds < 90) return Math.round(seconds) + " s";
+    if (seconds < 5400) return Math.round(seconds / 60) + " min";
+    return (seconds / 3600).toFixed(1) + " h";
+  }
+  function minutes(value) {
+    return value === null || value === undefined ? "—" : duration(value * 60);
+  }
+
+  function viewRecord(r) {
+    const parts = [
+      el("div", { class: "row" }, el("span", { class: "num" }, r.case), badge(r.stage, STAGE[r.stage] || "noissue"),
+        r.outcome ? badge(r.outcome, "noissue") : null, r.fixed_at_tier ? badge("fixed at " + r.fixed_at_tier, TIER[r.fixed_at_tier] || "t1") : null),
+      el("h1", {}, r.title || "(untitled)"),
+    ];
+    if (r.resolve_reason) parts.push(el("p", { class: "small" }, "Resolved " + when(r.resolved_at) + ": " + r.resolve_reason));
+    const exits = r.exits || [];
+    parts.push(section("Tier by tier", exits.length ? el("div", { class: "items" }, exits.map((x) => exitRow(r, x)))
+      : el("p", { class: "empty" }, "No tier exits yet.")));
+    const triage = r.triage_decisions || [];
+    if (triage.length) parts.push(section("Triage", el("div", { class: "items" }, triage.map((d) => triageRow(r, d)))));
+    parts.push(buttons(el("button", { type: "button", onclick: () => look("get_case", { number: r.case }) }, "Open the case")));
+    return parts;
+  }
+
+  function exitRow(r, x) {
+    const [timingLabel, timingColour] = TIMING[x.timing] || [x.timing, "noissue"];
+    const ratio = x.tier_limit_seconds ? x.seconds_in_tier / x.tier_limit_seconds : 0;
+    const share = Math.min(100, 100 * ratio);
+    const meterColour = ratio > 1 ? "ack" : timingColour;  // past the limit shows as such, whatever the verdict
+    const over = ratio > 1 ? ", " + duration(x.seconds_in_tier - x.tier_limit_seconds) + " over" : "";
+    const to = x.kind === "resolution" ? "resolved" : x.to_tier;
+    return el("div", { class: "item" },
+      el("div", { class: "row" }, badge(x.from_tier, TIER[x.from_tier] || "t1"), el("span", { class: "muted" }, "→"),
+        badge(to, x.kind === "resolution" ? "resolved" : TIER[x.to_tier] || "t1"), badge(timingLabel, timingColour),
+        el("span", { class: "small muted" }, "by " + (WHO[x.by] || x.by) + " · " + when(x.at))),
+      el("div", { class: "meter", role: "img", "aria-label": duration(x.seconds_in_tier) + " of " + duration(x.tier_limit_seconds) + " in " + x.from_tier },
+        el("span", { style: { width: share + "%", "--c": "var(--" + meterColour + ")" } })),
+      el("div", { class: "small muted" }, duration(x.seconds_in_tier) + " in " + x.from_tier + " of a " + duration(x.tier_limit_seconds) + " limit" + over),
+      x.reason ? el("div", { class: "clamp" }, x.reason) : null,
+      gradeLine(x.grade, x.needs_judgment, () => ask("Grade this escalation",
+        "Let's grade the " + x.from_tier + " → " + x.to_tier + " escalation on " + r.case + " (exit " + x.id + "). " +
+        "Show me the evidence, propose warranted, premature or undetermined with a one-line justification, and record it only when I agree.")));
+  }
+
+  function triageRow(r, d) {
+    return el("div", { class: "item" },
+      el("div", { class: "row" }, badge(d.verdict || "—", "monitoring"), d.confidence !== null && d.confidence !== undefined
+        ? el("span", { class: "small muted" }, "confidence " + Math.round(d.confidence * 100) + "%") : null,
+        el("span", { class: "small muted" }, d.actor)),
+      d.rationale ? el("div", { class: "clamp" }, d.rationale) : null,
+      gradeLine(d.grade, true, () => ask("Grade this triage",
+        "Let's grade the triage decision on " + r.case + " (decision " + d.id + "). " +
+        "Propose correct, missed or undetermined with a one-line justification, and record it only when I agree.")));
+  }
+
+  function gradeLine(grade, needed, makeAsk) {
+    if (grade) return el("div", { class: "small" }, badge(grade.grade, "review"), " " + grade.justification + (grade.by ? " (" + grade.by + ")" : ""));
+    return needed ? el("div", { class: "actions" }, makeAsk()) : null;
+  }
+
+  // --- the report ---
+  function viewReport(r) {
+    const tiles = [
+      ["Incidents", r.incidents], ["Assessments", r.assessments], ["Became incidents", percent(r.conversion_percent)],
+      ["Time to acknowledge", minutes(r.mtta_minutes)], ["Time to resolve", minutes(r.mttr_minutes)],
+      ["Closed automatically", percent(r.automation_percent)], ["Updates on time", percent(r.communication_sla_percent)],
+    ];
+    const parts = [el("h1", {}, "The last " + r.days + " days"),
+      el("div", { class: "tiles" }, tiles.map(([label, value]) => el("div", { class: "tile" }, el("span", { class: "small muted" }, label), el("b", {}, value)))),
+      section("Incidents per day", dailyChart(r.daily_incidents || {}, r.start, r.end))];
+    for (const [title, counts] of [["Where they came from", r.source_counts], ["Services", r.service_counts], ["Customers", r.customer_counts]]) {
+      const rows = topCounts(counts || {}, 5);
+      if (rows.length) parts.push(section(title, el("div", { class: "items" }, rows.map(hbar(rows[0][1])))));
+    }
+    parts.push(el("p", { class: "small muted" }, followUps(r)),
+      buttons(ask("What stands out?", "Help me read this report for the last " + r.days + " days: what stands out, and what should we look at?")));
+    return parts;
+  }
+  function percent(value) { return value === null || value === undefined ? "—" : Math.round(value) + "%"; }
+  function followUps(r) {
+    return r.communications_sent + " updates sent · " + r.final_rcas + " final RCAs · " + r.remediations + " corrective actions (" +
+      r.remediations_complete + " done, " + r.remediations_overdue + " overdue) · " + r.recurrences + (r.recurrences === 1 ? " recurrence" : " recurrences");
+  }
+  function topCounts(counts, n) {
+    const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    if (rows.length <= n) return rows;
+    const rest = rows.slice(n - 1).reduce((sum, [, v]) => sum + v, 0);
+    return [...rows.slice(0, n - 1), ["Other", rest]];
+  }
+  const hbar = (max) => ([label, value]) => el("div", { class: "hbar" },
+    el("span", { class: "label small", title: label }, label),
+    el("div", { class: "track" }, el("div", { class: "fill", style: { width: (max ? (100 * value) / max : 0) + "%" } })),
+    el("span", { class: "value" }, value));
+
+  // One series, one hue: a column per day across the whole window (empty days as gaps), the peak labelled.
+  const SVG = "http://www.w3.org/2000/svg";
+  function svg(tag, attrs, ...children) {
+    const node = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
+    appendAll(node, children);
+    return node;
+  }
+  const DAY = 86400000;
+  function days(start, end) {
+    const first = Date.parse(start.slice(0, 10) + "T00:00:00Z");
+    const count = Math.round((Date.parse(end.slice(0, 10) + "T00:00:00Z") - first) / DAY) + 1;
+    return Array.from({ length: Math.max(0, count) }, (_, i) => new Date(first + i * DAY).toISOString().slice(0, 10));
+  }
+  function dailyChart(counts, start, end) {
+    const keys = start && end ? days(start, end) : Object.keys(counts);
+    const values = keys.map((k) => counts[k] || 0);
+    const max = Math.max(1, ...values);
+    const W = 520, H = 120, base = H - 18, slot = W / keys.length, bar = Math.min(24, Math.max(2, slot - 2));
+    const peak = values.indexOf(max);
+    const cols = keys.map((k, i) => {
+      if (!values[i]) return null;
+      const h = Math.max(2, (values[i] / max) * (base - 14));
+      const x = i * slot + (slot - bar) / 2;
+      const r = Math.min(4, bar / 2, h);
+      const path = "M" + x + "," + base + "V" + (base - h + r) + "Q" + x + "," + (base - h) + " " + (x + r) + "," + (base - h) +
+        "H" + (x + bar - r) + "Q" + (x + bar) + "," + (base - h) + " " + (x + bar) + "," + (base - h + r) + "V" + base + "Z";
+      return svg("path", { class: "col", d: path, tabindex: "0", "aria-label": k + ": " + values[i] },
+        svg("title", {}, k + ": " + values[i] + (values[i] === 1 ? " incident" : " incidents")));
+    });
+    const peakLabel = svg("text", { x: Math.min(W - 40, peak * slot + slot / 2), y: Math.max(10, base - (base - 14) - 4), "text-anchor": "middle" }, String(max));
+    return svg("svg", { class: "chart", viewBox: "0 0 " + W + " " + H, role: "img",
+      "aria-label": "Incidents per day: " + values.reduce((a, b) => a + b, 0) + " over " + keys.length + " days, peak " + max },
+      svg("line", { class: "axis", x1: 0, x2: W, y1: base + 0.5, y2: base + 0.5 }), cols, peakLabel,
+      svg("text", { x: 0, y: H - 2 }, keys[0] || ""), svg("text", { x: W, y: H - 2, "text-anchor": "end" }, keys.at(-1) || ""));
+  }
+
+  function flash(text) {
+    const note = el("p", { class: "error small" }, text);
+    card.prepend(note);
+    setTimeout(() => note.remove(), 6000);
+  }
+  function renderError(text) { card.replaceChildren(el("p", { class: "error" }, text)); }
+
+  // Report our height so the host sizes the frame (ui/notifications/size-changed).
+  new ResizeObserver(() => {
+    notify("ui/notifications/size-changed", { width: document.documentElement.scrollWidth,
+                                              height: document.documentElement.scrollHeight });
+  }).observe(document.body);
+
+  request("ui/initialize", {
+    protocolVersion: PROTOCOL,
+    capabilities: {},
+    clientInfo: { name: "watch-card", version: "2.0.0" },
+    appCapabilities: { availableDisplayModes: ["inline"] },
+  }).then((result) => {
+    applyContext((result && result.hostContext) || {});
+    notify("ui/notifications/initialized", {});
+  }).catch(() => renderError("The chat app didn't start the card."));
+})();
+</script>
+</body>
+</html>
