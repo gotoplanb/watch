@@ -12,6 +12,10 @@ escalation.
 
 ## Understanding Watch (start here)
 
+Deciding whether to run Watch? [Adding Watch to Sumo Logic and Grafana IRM](docs/adding-watch.md)
+covers what it adds to that stack, what it costs, what happens without it, and the questions a CTO
+will ask.
+
 The `wt` CLI explains Watch as well as operates it. Its guide needs no server, database or install
 beyond [uv](https://docs.astral.sh/uv/):
 
