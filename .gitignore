@@ -62,3 +62,4 @@ docs/design/duo-latest/
 
 # Hypothesis example database (F-084)
 .hypothesis/
+local/jira-standin/issues.json

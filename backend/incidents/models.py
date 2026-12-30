@@ -169,6 +169,12 @@ class Case(models.Model):
     triage_responsibility = models.CharField(max_length=16, choices=Responsibility.choices, blank=True, default="")
     triage_fault_domain = models.CharField(max_length=16, choices=FaultDomain.choices, blank=True, default="")
     triage_verdict = models.CharField(max_length=16, choices=TriageVerdict.choices, blank=True, default="")
+    # The answer (ADR-085): whose problem, and what kind, beside `impact`. Triage or a person sets them;
+    # `answered_at` is the first moment all three were known (or impact was "none") and never moves.
+    responsibility = models.CharField(max_length=16, choices=Responsibility.choices, blank=True, default="")
+    fault_domain = models.CharField(max_length=16, choices=FaultDomain.choices, blank=True, default="")
+    answered_at = models.DateTimeField(null=True, blank=True)
+    answered_by = models.CharField(max_length=128, blank=True, default="")
 
     # Review (ADR-069 §4): chosen, not automatic. Escalation to T3 marks it; only T3 clears that mark.
     needs_review = models.BooleanField(default=False)
@@ -1459,7 +1465,7 @@ class EscalationGrade(models.Model):
     AI assistant over MCP and the stored grading prompt, grades one human escalation or one triage
     decision. Append-only: a later grade of the same subject supersedes, nothing is edited, and the
     Transition itself is never touched. Timing is never stored; it's computed from timestamps."""
-    SUBJECTS = [("escalation", "Escalation"), ("triage", "Triage decision")]
+    SUBJECTS = [("escalation", "Escalation"), ("triage", "Triage decision"), ("answer", "Answer")]
     GRADES = [("warranted", "Warranted"), ("premature", "Premature"), ("correct", "Correct"),
               ("missed", "Missed"), ("undetermined", "Undetermined")]
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -1467,6 +1473,7 @@ class EscalationGrade(models.Model):
     subject = models.CharField(max_length=12, choices=SUBJECTS)
     transition = models.ForeignKey("Transition", null=True, blank=True, related_name="grades", on_delete=models.CASCADE)
     triage = models.ForeignKey("TriageDecision", null=True, blank=True, related_name="grades", on_delete=models.CASCADE)
+    part = models.CharField(max_length=16, blank=True, default="")  # an answer's part (ADR-085): responsibility, impact, fault_domain
     grade = models.CharField(max_length=12, choices=GRADES)
     justification = models.TextField()
     graded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
@@ -1475,3 +1482,54 @@ class EscalationGrade(models.Model):
 
     class Meta:
         ordering = ["created_at"]
+
+
+class RouteContact(models.Model):
+    """Who to tell when an answer routes to a supplier or a client (ADR-086). `name` matches the case's
+    `supplier` or `customer`. A route only goes out at or above `min_impact`, so one client can be told
+    about everything while another hears only about high impact."""
+    KINDS = [("supplier", "Supplier"), ("client", "Client")]
+    IMPACTS = [("low", "Low"), ("moderate", "Moderate"), ("high", "High")]
+    kind = models.CharField(max_length=16, choices=KINDS)
+    name = models.CharField(max_length=128)
+    emails = models.JSONField(default=list, blank=True)
+    feeds = models.JSONField(default=list, blank=True)  # status-feed slugs (ADR-078) that also get the message
+    min_impact = models.CharField(max_length=16, choices=IMPACTS, default="low")
+    active = models.BooleanField(default=True)
+    note = models.CharField(max_length=512, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["kind", "name"], name="route_contact_unique")]
+
+    def recipients(self) -> list[str]:
+        return [*self.emails, *(f"feed:{slug}" for slug in self.feeds)]
+
+    def __str__(self):
+        return f"{self.kind} {self.name} (from {self.min_impact})"
+
+
+class RouteAction(models.Model):
+    """One action the answer routed to (ADR-086): a draft a person can edit, send or cancel while its
+    timer runs, done by the operations sweep when it runs out. Messages are handed to communications,
+    whose own review window then applies; bugs and on-call pages are done from here."""
+    KINDS = [("notify_supplier", "Tell the supplier"), ("notify_client", "Tell the client"),
+             ("open_bug", "Open a bug"), ("page_oncall", "Page the on-call engineer")]
+    STATES = [(s, s.capitalize()) for s in ("draft", "done", "cancelled", "failed", "skipped")]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    case = models.ForeignKey(Case, related_name="routes", on_delete=models.CASCADE)
+    kind = models.CharField(max_length=24, choices=KINDS)
+    state = models.CharField(max_length=16, choices=STATES, default="draft")
+    summary = models.CharField(max_length=255, blank=True)
+    body = models.TextField(blank=True)
+    deadline = models.DateTimeField(null=True, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+    ref = models.CharField(max_length=128, blank=True)  # the bug's key, or the communication's id
+    error = models.TextField(blank=True)
+    decided_by = models.CharField(max_length=128, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        indexes = [models.Index(fields=["state", "deadline"], name="route_due_idx")]
+

@@ -3,7 +3,7 @@ import logging
 from django.db import transaction
 from django.db.models import Q
 
-from . import assessments, communications, diagnostics, evidence_capture, timers
+from . import answers, assessments, communications, diagnostics, evidence_capture, timers
 from .models import OPEN_STAGES, AssessmentCorrelation, AssessmentPolicy, Case, CaseStage, ServiceDependency
 
 logger = logging.getLogger(__name__)
@@ -272,6 +272,7 @@ def _conclude(pk, assessment, policy, runs):
     assessment.automation_state = "complete"
     assessment.recurrence_key = f"policy:{policy.pk}:{assessment.customer}:{assessment.service}"[:128]
     assessment.save(update_fields=["impact", "severity", "automation_state", "recurrence_key"])
+    answers.after_change(assessment, AUTOMATION_ACTOR)  # ADR-085: impact may complete the answer
     if policy.recipients:
         subject, body = communications.draft_text(assessment)
         communications.draft(pk, actor=AUTOMATION_ACTOR, subject=subject, body=body,

@@ -95,8 +95,8 @@ The answer decides the action:
 | Ours, medium or high | Page the on-call engineer and open a bug; the fault domain says whether it's infrastructure or code |
 | The client's | Tell the client, with the evidence; it may be a defect in a release of their app. How, and at which impact levels, is set per client: email for some, a phone call for others, for example under a support plan |
 
-*Watch records all three parts on every case today. The thresholds, the quality grading per part,
-the three measures as reports and the supplier, bug and client actions are planned.*
+*Built: the three parts, the impact scale, grading each part, the three measures in reports
+(ADR-085), and the routes, each a draft with a timer (ADR-086). Not yet: phone calls for clients.*
 
 - **Assess before paging.** A signal opens an assessment, not an incident. Watch gathers evidence
   (your own traces, the supplier's status, matching signals from other sources) and promotes it only

@@ -39,6 +39,19 @@ ACTIONS = {
          "reason": "why"},
         [],
     ),
+    "answer": (
+        "Record the answer: whose problem, how many it touches, what kind. Blank leaves a part as it is.",
+        {"responsibility": "internal | vendor | client", "impact": "none | low | moderate | high (the scale is in `wt report`)",
+         "fault_domain": "software | environment", "reason": "why"},
+        ["The first complete answer is timed and later graded part by part; impact none is complete alone."],
+    ),
+    "route": (
+        "Decide one of the answer's routes (`wt show` lists them): send it now, cancel it, or edit it.",
+        {"route": "the route's id", "decision": "send | cancel | edit",
+         "summary": "new summary (edit)", "body": "new body (edit)",
+         "expected_version": "the version you saw (refused if it changed)"},
+        ["A draft nobody decides is done when its timer runs out; messages go to communications' review."],
+    ),
     "claim": (
         "Take ownership. If promoted, the incident is assigned to you too.",
         {"reason": "why you're taking it"},

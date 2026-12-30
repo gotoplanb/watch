@@ -80,3 +80,56 @@ test("assessment journey: no issue stays separate; promotion preserves evidence"
     await page.screenshot({ path: `${process.env.ASSESSMENT_SCREENSHOT_DIR}/assessment-mobile.png`, fullPage: true });
   }
 });
+
+test("the answer: recorded on the case, measured on the reports page (ADR-085)", { tag: "@local" }, async ({ page }) => {
+  await page.goto(`${BASE}/api-auth/login/?next=/ui/assessments/`);
+  await page.fill("#id_username", process.env.SMOKE_USER || "t1a");
+  await page.fill("#id_password", PASS);
+  await page.locator("form").filter({ has: page.locator("#id_username") }).evaluate((f: HTMLFormElement) => f.requestSubmit());
+  await page.waitForURL((u) => u.pathname === "/ui/assessments/");
+
+  await page.goto(`${BASE}/ui/assessments/new/`);
+  await page.getByLabel("What needs assessment?").fill(`Answer journey ${Date.now()}`);
+  await page.getByLabel("Customer / partner").fill("Example Customer");
+  await page.getByLabel("Service / line of business").fill("Checkout");
+  await page.getByLabel("Original signal").fill("Synthetic browser-test concern for the answer.");
+  await page.getByRole("button", { name: "Create assessment", exact: true }).click();
+  await page.waitForURL(/\/ui\/assessments\/[a-f0-9-]+\/$/);
+
+  await page.getByText("Answer", { exact: true }).click();
+  await expect(page.getByText(/Not answered yet/)).toBeVisible();
+  await page.locator("#answer-responsibility").selectOption("vendor");
+  await page.locator("#answer-impact").selectOption("moderate");
+  await page.locator("#answer-fault_domain").selectOption("environment");
+  await page.locator("#answer-reason").fill("The payment supplier's API is timing out for a fifth of checkouts.");
+  await page.getByRole("button", { name: "Save answer", exact: true }).click();
+  await expect(page.getByText("Answer · answered", { exact: true })).toBeVisible();
+  await page.getByText("Answer · answered", { exact: true }).click();
+  await expect(page.getByText(/a supplier's, moderate impact, environment/).first()).toBeVisible();
+  await page.screenshot({ path: "test-results/answer-panel.png", fullPage: false });
+
+  // ADR-086: a supplier's moderate problem routes to the supplier; with no contact on file it's skipped, visibly.
+  const routes = page.getByRole("region", { name: "Routes" });
+  await expect(routes.getByText(/Tell the supplier/)).toBeVisible();
+  // Change the answer to ours: a bug is drafted with a timer, and a person can cancel it.
+  // (The Answer panel is still open from the check above.)
+  await page.locator("#answer-responsibility").selectOption("internal");
+  await page.locator("#answer-impact").selectOption("low");
+  await page.locator("#answer-reason").fill("It's our retry loop after all.");
+  await page.getByRole("button", { name: "Save answer", exact: true }).click();
+  await expect(routes.getByText("Open a bug · draft")).toBeVisible();
+  await expect(routes.getByText(/unless someone changes or cancels it/)).toBeVisible();
+  await routes.screenshot({ path: "test-results/routes-panel.png" });
+  await routes.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("region", { name: "Routes" }).getByText("Open a bug · cancelled")).toBeVisible();
+
+  await page.goto(`${BASE}/ui/reports/`);
+  const section = page.getByRole("region", { name: "The answer" });
+  await expect(section.getByRole("heading", { name: "The answer" })).toBeVisible();
+  await expect(section.getByText("Time to answer · median")).toBeVisible();
+  await expect(section.getByText("Answer quality")).toBeVisible();
+  await expect(section.getByText("Time to act · median")).toBeVisible();
+  await section.screenshot({ path: "test-results/answer-report.png" });
+  const results = await new AxeBuilder({ page }).include('[aria-label="The answer"]').analyze();
+  expect(results.violations).toEqual([]);
+});

@@ -21,6 +21,12 @@ feedback loop for the team, not a scoreboard: be fair, specific and brief.
      - `correct`: its verdict matched what happened.
      - `missed`: it called a real problem a false positive, or the reverse.
      - `undetermined`: the outcome doesn't settle it.
+   - **Each part of the answer** (`answer.given`: responsibility, impact, fault_domain; subject
+     `answer`, the part as `subject_id`), judged against what the case showed in the end:
+     - `correct`: that part held up.
+     - `missed`: it didn't (a supplier's problem that was ours; low impact that reached a third of
+       users). Say what it turned out to be.
+     - `undetermined`: the evidence doesn't settle it.
 4. Propose a grade with a one-line justification that cites the record (the stated reason, the
    resolve reason, the tier that fixed it). Let the person agree, change it or skip it.
 5. Record each agreed grade with `record_escalation_grade(number, subject, subject_id, grade,

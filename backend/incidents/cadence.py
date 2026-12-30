@@ -21,6 +21,7 @@ from . import (
     heartbeats,
     hooks,
     irm_schedule,
+    routes,
     services,
     supplier_events,
     timers,
@@ -31,6 +32,7 @@ from .models import (
     Communication,
     DiagnosticRun,
     OperationsHeartbeat,
+    RouteAction,
     SmeEngagement,
     Tier,
 )
@@ -159,7 +161,7 @@ def _expire_assessment_sla(pk, now):
 def tick():
     counts = {"communications": 0, "handoffs": 0, "escalations": 0, "rechecks": 0, "silent": 0,
               "assessment_slas": 0, "nudges": 0, "update_drafts": 0, "digests": 0, "feed_replies": 0,
-              "errors": 0}
+              "routes": 0, "errors": 0}
     now = timezone.now()
     cutoff = now - timedelta(hours=1)
     _sweep(Case.objects.filter(automation_state="running", updated_at__lt=cutoff).values_list("pk", flat=True),
@@ -168,6 +170,8 @@ def tick():
            lambda pk: _expire_run(pk, cutoff, now), counts)
     _sweep(Communication.objects.filter(state="review", review_deadline__lte=now).values_list("pk", flat=True),
            lambda pk: communications.send(pk, actor=DEADLINE_ACTOR, automatic=True), counts, "communications")
+    _sweep(RouteAction.objects.filter(state="draft", deadline__lte=now).values_list("pk", flat=True),
+           lambda pk: routes.run_due(pk, now), counts, "routes")  # ADR-086: the answer's routes
     _sweep(Case.objects.filter(stage=CaseStage.ASSESSING, verdict="no_issue", automation_policy__auto_close_no_issue=True).exclude(assessment_status__in=["no_issue", "promoted"]).values_list("pk", flat=True),
            automation.finalize_no_issue, counts)
     _sweep(SmeEngagement.objects.filter(state="paged", ack_deadline__lte=now).values_list("pk", flat=True),

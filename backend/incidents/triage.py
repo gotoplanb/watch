@@ -180,6 +180,9 @@ def run_triage(incident, check: SessionCheck) -> TriageDecision | None:
             "triage_responsibility", "triage_fault_domain", "triage_verdict", "updated_at"
         ]
     )
+    from . import answers  # ADR-085: triage's classification fills the answer's empty parts
+    answers.from_triage(incident, verdict=result.verdict, responsibility=result.responsibility,
+                        fault_domain=result.fault_domain, actor=TriageDecision.ASSISTANT_ACTOR)
     services.post_ai_event(
         incident,
         body=(

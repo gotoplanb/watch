@@ -11,5 +11,6 @@
   "mcp_events": true,
   "feed_reply_drafts": true,
   "supplier_events": true,
-  "mcp_apps": true
+  "mcp_apps": true,
+  "answer_routing": true
 }

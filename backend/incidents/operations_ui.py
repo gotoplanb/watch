@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from . import assessments, automation, communications, operations, reporting, services, timers
+from . import answers, assessments, automation, routes, communications, operations, reporting, services, timers
 from .assessment_forms import ConclusionForm, EvidenceForm, PromotionForm, ReasonForm
 from .models import (
     AnnotationTag,
@@ -33,7 +33,9 @@ from .models import (
 from .operations_forms import (
     AttachmentForm,
     CommunicationForm,
+    AnswerForm,
     ContextForm,
+    RouteForm,
     CurateForm,
     DependencyForm,
     DiagnosticRuleForm,
@@ -71,7 +73,8 @@ def _forms(row, data=None, files=None, action=None):
                "no_issue": ReasonForm, "promote": PromotionForm, "comment": PhotoNoteForm,
                "retry_engine": ReasonForm, "retry_automation": ReasonForm, "email": CommunicationForm, "query": QueryForm,
                "attachment": AttachmentForm, "operation": OperationalActionForm, "engage": SmeForm,
-               "curate": CurateForm, "rca": RcaForm, "remediation": RemediationForm, "claim": ReasonForm, "context": ContextForm}
+               "curate": CurateForm, "rca": RcaForm, "remediation": RemediationForm, "claim": ReasonForm, "context": ContextForm,
+               "answer": AnswerForm, "route": RouteForm}
     subject, body = communications.draft_text(row)
     policy = row.automation_policy
     initial = {"context": {"severity": row.severity, "impact": row.impact},
@@ -203,6 +206,17 @@ def _handle_context(request, pk, row, data, actor):
         current.severity, current.impact = data["severity"], data["impact"]
         current.save(update_fields=["severity", "impact", "updated_at"])
         assessments.append(current, "impact_classified", data["reason"], actor, {"severity": current.severity, "impact": current.impact})
+        answers.after_change(current, actor)  # ADR-085: impact may complete the answer
+
+
+def _handle_route(request, pk, row, data, actor):
+    routes.decide(row, route_id=data["route"], decision=data["decision"], actor=actor,
+                  expected_version=data["expected_version"] or 0, summary=data["summary"], body=data["body"])
+
+
+def _handle_answer(request, pk, row, data, actor):
+    answers.record(row, actor=actor, reason=data["reason"], responsibility=data["responsibility"],
+                   impact=data["impact"], fault_domain=data["fault_domain"])
 
 
 def _handle_claim(request, pk, row, data, actor):
@@ -222,6 +236,7 @@ WORKSPACE_ACTIONS = {
     "email": _handle_email, "operation": _handle_operation, "attachment": _handle_attachment,
     "query": _handle_query, "engage": _handle_engage, "curate": _handle_curate, "rca": _handle_rca,
     "remediation": _handle_remediation, "context": _handle_context, "claim": _handle_claim,
+    "answer": _handle_answer, "route": _handle_route,
 }
 
 
@@ -276,7 +291,7 @@ def _workspace_context(request, row, forms, action, can_manage, can_participate,
     projection = getattr(row, "rca_projection", None)
     current_action = action or request.GET.get("compose", "comment")
     return {
-        "assessment": row, "case": row, "history": events, "forms": forms, "current_form": forms.get(current_action, forms["comment"]),
+        "assessment": row, "case": row, "answer_summary": answers.summary(row), "case_routes": list(row.routes.all()), "route_decisions": [("send", "Send now"), ("cancel", "Cancel")], "history": events, "forms": forms, "current_form": forms.get(current_action, forms["comment"]),
         "older_cursor": events[0].pk if len(events) == HISTORY_PAGE else None, "before": before,
         "history_version": row.history.order_by("-pk").values_list("pk", flat=True).first() or 0,
         "case_tabs": CASE_TABS,

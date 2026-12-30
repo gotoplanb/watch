@@ -5,6 +5,8 @@ from django.contrib.auth.models import User
 from . import irm_schedule, session_index
 
 from .models import (
+    RouteAction,
+    RouteContact,
     EmailRoute, EvidenceCapture, MaintenanceWindow, MonitoredSource, StatusPage,
     Annotation,
     ErrorSpan,
@@ -239,3 +241,23 @@ class TimerChangeAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False  # the audit trail is append-only
+
+
+@admin.register(RouteContact)
+class RouteContactAdmin(admin.ModelAdmin):
+    """Who the answer's routes tell (ADR-086): one row per supplier or client, matched by name."""
+    list_display = ["kind", "name", "min_impact", "active"]
+    list_filter = ["kind", "active"]
+    search_fields = ["name"]
+
+
+@admin.register(RouteAction)
+class RouteActionAdmin(admin.ModelAdmin):
+    """The answer's routes (ADR-086). Read-only here: people decide them on the case, over MCP or with wt."""
+    list_display = ["case", "kind", "state", "deadline", "ref"]
+    list_filter = ["kind", "state"]
+    readonly_fields = [f.name for f in RouteAction._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+

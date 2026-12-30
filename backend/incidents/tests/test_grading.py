@@ -82,7 +82,7 @@ def test_recording_grades_checks_who_what_and_when():
     clock = next(e for e in grading.record(case)["exits"] if e["by"] == "clock")
     with pytest.raises(PermissionError, match="T2 or T3"):
         grading.record_grade(case, user=t1, subject="escalation", subject_id=person["id"], grade="warranted", justification="x")
-    with pytest.raises(ValueError, match="escalation or triage"):
+    with pytest.raises(ValueError, match="escalation, triage or answer"):
         grading.record_grade(case, user=t2, subject="vibes", subject_id=1, grade="warranted", justification="x")
     with pytest.raises(ValueError, match="one of"):
         grading.record_grade(case, user=t2, subject="escalation", subject_id=person["id"], grade="missed", justification="x")

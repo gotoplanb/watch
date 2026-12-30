@@ -263,7 +263,7 @@ class CaseViewSet(NumberLookupMixin, viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="escalation-grades")
     def escalation_grades(self, request, pk=None):
-        """Record an agreed judgment grade: `{"subject": "escalation"|"triage", "subject_id", "grade",
+        """Record an agreed judgment grade: `{"subject": "escalation"|"triage"|"answer", "subject_id", "grade",
         "justification", "assisted_by"}`. T2 or T3, once resolved."""
         from . import grading
         case = self.get_object()

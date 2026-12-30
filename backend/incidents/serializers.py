@@ -46,6 +46,15 @@ class CaseSerializer(serializers.ModelSerializer):
     stage; `transitions` is the engine's audit trail."""
     transitions = TransitionSerializer(many=True, read_only=True)
     customer_verification = serializers.SerializerMethodField()
+    routes = serializers.SerializerMethodField()
+
+    def get_routes(self, case):
+        """The actions the answer routed to (ADR-086). Detail only, like customer_verification."""
+        view = self.context.get("view")
+        if view is not None and getattr(view, "action", None) == "list":
+            return None
+        from . import routes
+        return [routes.as_json(action) for action in case.routes.all()]
 
     def get_customer_verification(self, case):
         """What each customer's feed says about impact and recovery (ADR-079). Detail only: a list
@@ -62,10 +71,11 @@ class CaseSerializer(serializers.ModelSerializer):
             "id", "number", "stage", "outcome", "title", "source", "signal",
             "customer", "service", "supplier",
             "assessment_status", "verdict", "confidence", "conclusion", "severity", "impact",
+            "responsibility", "fault_domain", "answered_at", "answered_by",
             "automation_state", "automation_policy",
             "current_tier", "acknowledged_at", "assignee", "sla_deadline_at", "escalation_execution_arn",
             "needs_review", "signal_at", "promoted_at", "resolved_at", "closed_at",
-            "created_at", "updated_at", "transitions", "customer_verification",
+            "created_at", "updated_at", "transitions", "customer_verification", "routes",
         ]
         read_only_fields = fields  # state changes go through the action endpoints only
 

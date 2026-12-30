@@ -1927,3 +1927,58 @@ Gaps closed: `GET/POST /api/cases/<n>/links/` and `wt link`; `POST /api/checks/s
 - A new view is a function in `card.html` plus one entry in `CARD_FOR`; the tool doesn't change. Every tool with a card is one the card may call, so it must only read (the test checks the registry).
 - `test_mcp_apps.py` holds the rules (taps only look, no external URLs, no HTML sinks, structured content present); `e2e/mcp-card.spec.ts` drives the real card in a stand-in host with no server: every view, the taps between them and Back, refreshes, asks, open-link, the dark theme and an error result.
 - The cards are only seen in a host that draws them: Claude on the web, desktop or iPhone through a connector. Claude Code remains the harness for testing behaviour.
+
+## ADR-085 — The answer, and three measures side by side: time to answer, answer quality, time to act
+**Status:** Accepted and built 2026-12-29 · *F-090. Refines ADR-036 (the triage taxonomy becomes the case's answer), ADR-050 (grading gains a subject) and ADR-054 (what the assessment stage is for). Written up for adopters in `docs/adding-watch.md`.*
+
+**Context.** Watch's reports measured acknowledgement and resolution, but the question responders are asked first is "is anything wrong, and for whom?", and today the honest reply is often "checking". Timing that alone would teach people to answer fast and wrong, so speed needs a quality measure beside it. Dave, 2026-12-29: the answer is three parts, and speed and quality are optimised together, not as one score.
+
+**Decision.**
+1. **An answer is three parts on the case:** `responsibility` (internal = ours, vendor = a supplier's, client = a customer's own app or integration), `impact` (low, moderate or high) and `fault_domain` (software or environment). Impact `none` is a complete answer on its own: nothing is wrong, so there is nobody to route it to. The case gains `responsibility`, `fault_domain`, `answered_at` and `answered_by`; `impact` already existed.
+2. **What impact means is configured,** not coded: `settings.IMPACT_SCALE` (env `IMPACT_LOW`, `IMPACT_MODERATE`, `IMPACT_HIGH`; defaults under 5%, 5–20% and over 20% of users). It is shown where impact is chosen and in the report.
+3. **Who sets it.** A person or assistant with the new workspace action `answer` (API `case-actions:answer`, MCP `answer_case`, `wt do answer`); a blank part is left as it is. Triage (ADR-036) fills parts nobody has set: a real verdict gives responsibility and fault domain, a false positive gives impact none, undetermined gives nothing. Impact set through `context` or by an assessment policy counts too. `triage_*` stay as triage's own record.
+4. **`answered_at` is the first moment the answer was complete, and never moves.** A later change is history, not a new answer. The first answer is the one graded, so a fast wrong answer shows as a quality miss rather than as speed. An `answered` history entry keeps the parts as they were.
+5. **Three measures, never blended:**
+   - *Time to answer:* case opened → `answered_at`.
+   - *Answer quality:* each part of the first answer graded correct, missed or undetermined in the review (ADR-050, subject `answer`, the part as the subject id), once the case is closed or in review. An answer held up when nothing graded was missed.
+   - *Time to act:* `answered_at` → the first action that put the case in front of people: a page that went out, a sent communication, or a specialist engaged (`answers.ACT_KINDS`). An action before the answer counts as zero; an impact-none answer needs none. F-091's routing actions add their kinds.
+   Reports give each as a median and 90th percentile with its sample, per-part accuracy, how many triage answered, and the impact scale (`answers` in `get_report`, `/api/reports/`, `wt report`, and a section on the reports page).
+
+**Consequences.**
+- *Gain:* the measure Watch exists to move is measured, and gaming it is visible.
+- *Gain:* the three parts are F-091's routing key; routing by the answer needs no new classification.
+- *Cost:* quality is a lagging measure that depends on people grading; ungraded answers show as ungraded, never as right.
+- *Cost:* time to act counts only the actions Watch records; work done outside Watch doesn't count until F-091 brings it in.
+
+**As built.** `incidents/answers.py` (`record`, `from_triage`, `note_if_answered`, `measures`), `AnswerForm` and the workspace's Answer panel, `answer_case`, the `answer` grading subject and `EscalationGrade.part`, `reporting._answers`, migration `0015_answer`. Tests: `test_answers.py`.
+
+## ADR-086 — Route by the answer: every action a draft with a timer; a local Jira stand-in
+**Status:** Accepted and built 2026-12-30 · *F-091. Builds on ADR-085 (the answer is the routing key). Adds the actions ADR-036 §4 deferred and ADR-076 §1 said need their own ADR. Uses ADR-051's review countdown and the timer catalog (ADR-070).*
+
+**Context.** Once the answer is known, what to do with it is mostly mechanical, and today it's done by hand: an email to the supplier, a ticket for engineering, a page, a note to the client. Dave, 2026-12-29: route by the answer, and as a general principle, "for anything that we can, we should make things as drafts that can have a human review if they're actively engaged, but with configurable timers for these routes so that we're not reliant on the human."
+
+**Decision.**
+1. **The routing table** (`routes.wanted`, pure):
+
+   | Answer | Action |
+   |---|---|
+   | a supplier's, at or above the supplier's threshold (default moderate) | tell the supplier |
+   | ours, any impact | open a bug |
+   | ours, moderate or high, still being assessed | page the on-call engineer (promote; T1 is paged) |
+   | the client's, at or above that client's threshold (default low) | tell the client |
+   | impact none, or no answer | nothing |
+
+2. **Every action is a draft with a timer.** A `RouteAction` is drafted when the answer completes or changes. A person can send it now, cancel it, or edit its summary and body (versioned, so a stale decision is refused) through the workspace action `route` (API `case-actions:route`, MCP `decide_route`, `wt do route`) or the case page's Routes panel. When nobody does, the operations sweep does it when its timer runs out. Each kind has its own timer in the catalog (`route_notify_supplier`, `route_notify_client`, `route_open_bug`, `route_page_oncall`; minutes by default, shorter in race mode), changed like any timer. This is now the rule for automatic actions generally: a draft, a reviewer if one is engaged, and a timer so nothing waits on them.
+3. **Messages go through communications.** A message route becomes a communication draft with the route's timer as its review window and auto-send on, so it is reviewed like every other message and keeps that machinery (recipients, feeds, the auto-send kill switch). Who to tell is a `RouteContact` per supplier or client: emails, status-feed slugs and the impact threshold (admin). No contact means the route is skipped with a reason on the case, so a person knows to tell them.
+4. **A changed answer re-plans.** Drafts the new answer doesn't want are cancelled; what it now wants is drafted. Done, skipped and failed actions stay as history.
+5. **Bugs go to a tracker behind a seam:** Jira's REST API v2, creating an issue with the case number and `watch` as labels and the impact as priority. Locally, `local/jira-standin/standin.py` (`make jira-standin`, :8014) speaks the same subset (create, read, update, delete, comment, a small search), so the route runs end to end with no Jira account. Without `JIRA_URL` a bug route fails with that reason rather than silently. Credentials (`JIRA_USER`, `JIRA_TOKEN`) are set by the person deploying, never by an assistant.
+6. **Opening a bug is an act** for ADR-085's time to act (`bug_opened`). Messages count when they are sent, pages when T1 is paged.
+7. **Behind `answer_routing`,** default off, on in `local/flags`; both branches tested.
+
+**Consequences.**
+- *Gain:* the routine "tell the right people" work happens within minutes of an answer, with a person able to steer it and nobody required to.
+- *Gain:* time to act now measures something Watch does itself.
+- *Cost:* a wrong answer routes wrongly until someone notices; the draft window and the answer's quality grading (ADR-085) are the guards.
+- *Not built:* phone calls for clients who pay for them (a contact preference that would page through IRM), and updating or closing the bug when the case resolves.
+
+**As built.** `incidents/routes.py`, `incidents/tracker.py`, `RouteContact` and `RouteAction` (migration `0016_routes`), the four `route_*` timers, `RouteForm` and the Routes panel, `decide_route`, routes in the case detail (detail only), the sweep step in `cadence.tick`, `make jira-standin` and `make serve`. Tests: `test_routes.py` (the table, drafting, re-planning, communications, the tracker through the stand-in, paging by promotion, decisions, the sweep, the surfaces, the stand-in's CRUD).

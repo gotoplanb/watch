@@ -3,6 +3,7 @@ import uuid
 from types import SimpleNamespace
 
 from django import forms
+from django.conf import settings
 from django.contrib.auth.models import User
 
 from . import feed
@@ -192,6 +193,40 @@ class ContextForm(StyledForm):
     severity = forms.ChoiceField(choices=[(f"P{n}", f"P{n}") for n in range(1, 5)])
     impact = forms.ChoiceField(choices=[(s, s.capitalize()) for s in ("unknown", "none", "low", "moderate", "high")])
     reason = forms.CharField(max_length=2000, widget=forms.Textarea(attrs={"rows": 2}))
+
+
+LEAVE = "Leave as it is"
+
+
+def _impact_choices():
+    scale = settings.IMPACT_SCALE
+    return [("", LEAVE), ("none", "None: nothing is wrong")] + [
+        (level, f"{level.capitalize()}: {scale[level]}") for level in ("low", "moderate", "high")]
+
+
+class AnswerForm(StyledForm):
+    """The answer (ADR-085): whose problem, how many it touches, what kind. Blank leaves a part as it is."""
+    responsibility = forms.ChoiceField(required=False, choices=[("", LEAVE), ("internal", "Ours"),
+                                                                ("vendor", "A supplier's"), ("client", "The client's")])
+    impact = forms.ChoiceField(required=False, choices=_impact_choices)
+    fault_domain = forms.ChoiceField(required=False, choices=[("", LEAVE), ("software", "Software"),
+                                                              ("environment", "Environment")])
+    reason = forms.CharField(max_length=2000, widget=forms.Textarea(attrs={"rows": 2}))
+
+    def clean(self):
+        data = super().clean()
+        if not (data.get("responsibility") or data.get("impact") or data.get("fault_domain")):
+            raise forms.ValidationError("Give at least one of responsibility, impact or fault domain.")
+        return data
+
+
+class RouteForm(StyledForm):
+    """A person's say on one of the answer's routes (ADR-086): send it now, cancel it, or edit its text."""
+    route = forms.UUIDField()
+    decision = forms.ChoiceField(choices=[("send", "Send now"), ("cancel", "Cancel"), ("edit", "Edit")])
+    summary = forms.CharField(required=False, max_length=255)
+    body = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 4}))
+    expected_version = forms.IntegerField(required=False, min_value=0)
 
 
 class MultiplePhotoInput(forms.ClearableFileInput):

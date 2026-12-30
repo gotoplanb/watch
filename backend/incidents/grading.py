@@ -10,14 +10,15 @@ import uuid
 from collections import Counter
 from pathlib import Path
 
-from . import handoff_ai, permissions, timers
+from . import answers, handoff_ai, permissions, timers
 from .assessments import append
 from .models import Case, EscalationGrade, OperatingModeWindow, Status
 
 LATE_RATIO = 0.8
 PROMPT_PATH = Path(__file__).parent / "prompts" / "grade_escalations.md"
 JUDGMENT = {"escalation": {"warranted", "premature", "undetermined"},
-            "triage": {"correct", "missed", "undetermined"}}
+            "triage": {"correct", "missed", "undetermined"},
+            "answer": {"correct", "missed", "undetermined"}}  # ADR-085: one grade per part of the first answer
 
 
 def prompt() -> str:
@@ -60,7 +61,8 @@ def _timing(who, kind, seconds, limit):
 
 def _latest_grades(case) -> dict:
     """The latest grade of each subject: a later grade supersedes (append-only, ADR-050 §2)."""
-    return {(g.subject, g.transition_id or str(g.triage_id)): g for g in case.escalation_grades.all()}
+    return {(g.subject, g.part if g.subject == "answer" else g.transition_id or str(g.triage_id)): g
+            for g in case.escalation_grades.all()}
 
 
 def _grade_dict(grade):
@@ -88,6 +90,21 @@ def _triage_row(d, grade) -> dict:
             "confidence": d.confidence, "rationale": d.rationale, "grade": _grade_dict(grade)}
 
 
+def first_answer(case: Case) -> dict:
+    """The answer as it was when first complete (the one graded), from its history entry."""
+    event = case.history.filter(kind="answered").order_by("pk").first()
+    return {part: (event.data.get(part) or "") for part in answers.PARTS} if event else {}
+
+
+def _answer_row(case, latest) -> dict | None:
+    if not case.answered_at:
+        return None
+    given = first_answer(case)
+    return {"given": given, "now": answers.parts(case), "answered_at": case.answered_at.isoformat(),
+            "answered_by": case.answered_by, **answers.measures(case),
+            "grades": {part: _grade_dict(latest.get(("answer", part))) for part in answers.PARTS if given.get(part)}}
+
+
 def record(case: Case) -> dict:
     """Everything a grading conversation needs, with timing already measured."""
     latest = _latest_grades(case)
@@ -99,11 +116,25 @@ def record(case: Case) -> dict:
             "resolved_at": case.resolved_at.isoformat() if case.resolved_at else None,
             "fixed_at_tier": resolve.from_tier if resolve else None,
             "resolve_reason": resolve.reason if resolve else "",
-            "tier_roles": handoff_ai.TIER_ROLES, "exits": exits, "triage_decisions": triage}
+            "tier_roles": handoff_ai.TIER_ROLES, "exits": exits, "triage_decisions": triage,
+            "answer": _answer_row(case, latest)}
+
+
+def _answer_target(case, part) -> dict:
+    given = first_answer(case)
+    if not given:
+        raise ValueError("This case has no answer to grade yet.")
+    if part not in answers.PARTS:
+        raise ValueError(f"Grade one part of the answer: {', '.join(answers.PARTS)}.")
+    if not given[part]:
+        raise ValueError(f"The answer didn't include {part} (impact none needs no owner or kind).")
+    return {"part": part}
 
 
 def _target(case, subject, subject_id) -> dict:
-    """The graded thing: a person's escalation (a Transition) or a triage decision."""
+    """The graded thing: a person's escalation (a Transition), a triage decision, or one part of the answer."""
+    if subject == "answer":
+        return _answer_target(case, subject_id)
     if subject == "escalation":
         transition = case.transitions.filter(pk=subject_id).first() if str(subject_id).isdigit() else None
         if transition is None or transition.from_tier == transition.to_tier or transition.to_status != Status.OPEN:
@@ -117,24 +148,32 @@ def _target(case, subject, subject_id) -> dict:
     return {"triage": decision}
 
 
-def record_grade(case: Case, *, user, subject: str, subject_id, grade: str, justification: str,
-                 assisted_by: str = "") -> EscalationGrade:
-    """Record an agreed judgment grade. T2 or T3; the incident must be resolved."""
+def _check(case, user, subject, grade, justification) -> None:
     if permissions.user_tier_rank(user) < 1:
         raise PermissionError("Grading needs T2 or T3.")
-    if not case.resolved_at:
-        raise ValueError("Grade once the incident is resolved.")
     if subject not in JUDGMENT:
-        raise ValueError("The subject is escalation or triage.")
+        raise ValueError("The subject is escalation, triage or answer.")
+    if subject == "answer" and case.stage not in ("review", "closed"):
+        raise ValueError("Grade the answer once the case is closed or in review.")
+    if subject != "answer" and not case.resolved_at:
+        raise ValueError("Grade once the incident is resolved.")
     if grade not in JUDGMENT[subject]:
         raise ValueError(f"Grade a {subject} as one of: {', '.join(sorted(JUDGMENT[subject]))}.")
     if not justification.strip():
         raise ValueError("Give a one-line justification.")
+
+
+def record_grade(case: Case, *, user, subject: str, subject_id, grade: str, justification: str,
+                 assisted_by: str = "") -> EscalationGrade:
+    """Record an agreed judgment grade. T2 or T3; escalations and triage once resolved, the answer once
+    the case is closed or in review."""
+    _check(case, user, subject, grade, justification)
     row = EscalationGrade.objects.create(case=case, subject=subject, grade=grade, justification=justification.strip(),
                                          graded_by=user, assisted_by=assisted_by.strip()[:128],
                                          **_target(case, subject, subject_id))
-    append(case, "escalation_graded", f"{subject.capitalize()} graded {grade}: {row.justification}", user.username,
-           {"grade_id": str(row.id), "subject": subject, "grade": grade, "assisted_by": row.assisted_by})
+    what = f"Answer's {row.part.replace('_', ' ')}" if row.part else subject.capitalize()
+    append(case, "escalation_graded", f"{what} graded {grade}: {row.justification}", user.username,
+           {"grade_id": str(row.id), "subject": subject, "part": row.part, "grade": grade, "assisted_by": row.assisted_by})
     if subject == "triage":
         from . import autonomy  # lazy: autonomy reaches triage, which reaches services
         autonomy.on_grade(row)  # ADR-076: a costly miss or a slip narrows the entry at once

@@ -437,13 +437,15 @@ def _grade(sub):
                      "(the clock or unanswered nudges escalated it). Judgment is a conversation, usually with "
                      "an AI assistant following the `grade_escalations` MCP prompt: a person's escalation is "
                      "warranted, premature or undetermined; a triage decision is correct, missed or "
-                     "undetermined. Grades are append-only; T2 or T3 records them. Reports show per-tier rates; "
+                     "undetermined; each part of the first answer (responsibility, impact, fault_domain) is "
+                     "correct, missed or undetermined, once the case is closed. Grades are append-only; T2 or T3 records them. Reports show per-tier rates; "
                      "you see your own grades on your settings page.",
                      ["wt --as t2a grade CASE-0000-0042",
                       "wt --as t2a grade CASE-0000-0042 escalation 381 warranted \"the fix needed a DB failover T1 can't run\"",
-                      "wt --as t2a grade CASE-0000-0042 triage <id> missed \"called real impact a false positive\" --assisted-by claude"])
+                      "wt --as t2a grade CASE-0000-0042 triage <id> missed \"called real impact a false positive\" --assisted-by claude",
+                      "wt --as t2a grade CASE-0000-0042 answer impact missed \"said low; a third of users were affected\""])
     grade.add_argument("number")
-    grade.add_argument("subject", nargs="?", choices=["escalation", "triage"])
+    grade.add_argument("subject", nargs="?", choices=["escalation", "triage", "answer"])
     grade.add_argument("id", nargs="?")
     grade.add_argument("grade", nargs="?")
     grade.add_argument("justification", nargs="?")

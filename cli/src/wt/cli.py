@@ -595,6 +595,14 @@ def _grade_lines(record) -> str:
     for d in record["triage_decisions"]:
         grade = f" · graded {d['grade']['grade']}" if d.get("grade") else ""
         lines.append(f"  triage {d['id']}: {d['verdict']} / {d['responsibility']} by {d['actor']}{grade}")
+    if answer := record.get("answer"):
+        mins = answer["seconds_to_answer"] // 60
+        act = f", acted {answer['seconds_to_act'] // 60}m later" if answer["seconds_to_act"] is not None else ""
+        lines.append(f"  answer by {answer['answered_by']} after {mins}m{act}:")
+        for part, value in answer["given"].items():
+            if value:
+                graded = answer["grades"].get(part)
+                lines.append(f"    {part} {value}" + (f" · graded {graded['grade']}" if graded else " · needs a grade"))
     return "\n".join(lines)
 
 

@@ -206,6 +206,20 @@ TRIAGE_AI_PROVIDER = _env("TRIAGE_AI_PROVIDER", "stub")
 # Tier handoff briefs (ADR-040) — same provider discipline; the stub is a real deterministic
 # brief from incident data, so the feature needs no model to be useful.
 HANDOFF_AI_PROVIDER = _env("HANDOFF_AI_PROVIDER", "stub")
+# The issue tracker the answer's "open a bug" route uses (ADR-086): Jira's REST API v2, or the local
+# stand-in (`make jira-standin`). Unset URL = no tracker: a bug route fails visibly instead of opening.
+JIRA_URL = _env("JIRA_URL", "").rstrip("/")
+JIRA_PROJECT = _env("JIRA_PROJECT", "WATCH")
+JIRA_ISSUE_TYPE = _env("JIRA_ISSUE_TYPE", "Bug")
+JIRA_USER = _env("JIRA_USER", "")
+JIRA_TOKEN = _env("JIRA_TOKEN", "")
+# What each impact level means here (ADR-085): shown wherever impact is chosen, and in reports.
+# Override with IMPACT_LOW / IMPACT_MODERATE / IMPACT_HIGH.
+IMPACT_SCALE = {
+    "low": _env("IMPACT_LOW", "under 5% of users affected"),
+    "moderate": _env("IMPACT_MODERATE", "5% to 20% of users affected"),
+    "high": _env("IMPACT_HIGH", "more than 20% of users affected"),
+}
 # The declarative triage policy document (ADR-037) — human-readable AND machine-loaded.
 TRIAGE_MATRIX_PATH = _env("TRIAGE_MATRIX_PATH", str(BASE_DIR / "triage-matrix.yaml"))
 

@@ -1,11 +1,13 @@
 """Separate signal/assessment cohorts from confirmed incident timing and communication SLAs."""
 from collections import Counter, defaultdict
 from datetime import timedelta
-from statistics import mean
+from statistics import mean, median, quantiles
 
+from django.conf import settings
 from django.utils import timezone
 
-from .models import Case, Communication, RemediationTask, Transition
+from . import answers
+from .models import Case, CaseEvent, Communication, EscalationGrade, RemediationTask, Transition
 
 
 def _average(values):
@@ -90,6 +92,55 @@ def _records(assessment_cohort, incident_cohort):
              "status": row.assessment_status} for row in rows]
 
 
+def _minutes(values, how):
+    if not values:
+        return None
+    if how == "p90":
+        return round((quantiles(values, n=10)[-1] if len(values) > 1 else values[0]) / 60, 1)
+    return round(median(values) / 60, 1)
+
+
+def _first_acts(ids):
+    """The first act per case (ADR-085): a page that went out, a sent communication, a specialist engaged."""
+    first = {}
+    for event in CaseEvent.objects.filter(case_id__in=ids, kind__in=answers.ACT_KINDS).order_by("occurred_at", "pk"):
+        if event.kind == "tier_paged" and event.data.get("ok") is False:
+            continue
+        first.setdefault(event.case_id, event.occurred_at)
+    return first
+
+
+def _answer_quality(ids):
+    """Latest grade per case and part; a case's answer is right when nothing graded was missed and at
+    least one part was graded correct."""
+    latest = {(g.case_id, g.part): g.grade for g in EscalationGrade.objects.filter(case_id__in=ids, subject="answer")
+              .order_by("created_at")}
+    parts = {part: Counter() for part in answers.PARTS}
+    by_case = defaultdict(list)
+    for (case_id, part), grade in latest.items():
+        parts[part][grade] += 1
+        by_case[case_id].append(grade)
+    right = sum("missed" not in grades and "correct" in grades for grades in by_case.values())
+    return {"graded": len(by_case), "right": right, "right_percent": _percent(right, len(by_case)),
+            "parts": {part: {**{g: c[g] for g in ("correct", "missed", "undetermined")},
+                             "percent": _percent(c["correct"], c["correct"] + c["missed"])} for part, c in parts.items()}}
+
+
+def _answers(cohort):
+    """The three measures side by side (ADR-085), never blended: time to answer, answer quality, time to act."""
+    answered = [row for row in cohort if row.answered_at]
+    acts = _first_acts([row.pk for row in answered])
+    to_answer = [(row.answered_at - row.created_at).total_seconds() for row in answered]
+    to_act = [max(0.0, (acts[row.pk] - row.answered_at).total_seconds())
+              for row in answered if row.impact != "none" and row.pk in acts]
+    return {"cases": len(cohort), "answered": len(answered), "unanswered": len(cohort) - len(answered),
+            "answered_by_triage": sum(row.answered_by.startswith("system") for row in answered),
+            "median_minutes_to_answer": _minutes(to_answer, "median"), "p90_minutes_to_answer": _minutes(to_answer, "p90"),
+            "acted": len(to_act), "median_minutes_to_act": _minutes(to_act, "median"),
+            "p90_minutes_to_act": _minutes(to_act, "p90"),
+            "quality": _answer_quality([row.pk for row in answered]), "impact_scale": settings.IMPACT_SCALE}
+
+
 def summarize(*, days=30, customer="", service="", supplier="", severity="", include_examples=False):
     start, end = timezone.now() - timedelta(days=days), timezone.now()
     scope = _scope(customer=customer, service=service, supplier=supplier, severity=severity,
@@ -137,4 +188,5 @@ def summarize(*, days=30, customer="", service="", supplier="", severity="", inc
         "records": _records(assessment_cohort, incident_cohort),
         "bridge_cases": scope.filter(pk__in=incident_pks, history__kind="bridge_opened").distinct().count(),
         "include_examples": include_examples,
+        "answers": _answers(list(scope.filter(created_at__gte=start, created_at__lte=end))),
     }

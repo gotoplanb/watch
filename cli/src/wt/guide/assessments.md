@@ -29,6 +29,21 @@ The ways it can end:
 The server enforces the order. Promotion needs evidence of degradation (or an explicit
 immediate-incident policy reason). Closing as "no issue" needs a "no issue" conclusion.
 
+## The answer, and where it routes
+
+Whichever way it ends, an assessment is there to produce an answer (ADR-085): whose problem
+(`internal`, `vendor` or `client`), how many it touches (`none`, `low`, `moderate`, `high`; the scale
+is in `wt report`) and what kind (`software` or `environment`). The first complete answer is timed,
+and graded part by part afterwards.
+
+    wt --as t1a do CASE-0000-0007 answer responsibility=internal impact=low fault_domain=software reason="our retry loop"
+
+The answer drafts its routes (ADR-086): a message to the supplier or client, a bug, or a page for the
+on-call engineer. Each is a draft with a timer; `wt show` lists them under `routes`. Send one now,
+edit it or cancel it, or let its timer do it:
+
+    wt --as t1a do CASE-0000-0007 route route=<id> decision=send expected_version=1
+
 ## Automation (policies)
 
 A **policy** matches assessments by customer, service and supplier, and runs **diagnostic checks**:

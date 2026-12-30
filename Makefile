@@ -69,6 +69,9 @@ infra: ## Start only Postgres/Valkey/AppConfig in Docker
 	docker compose up -d postgres valkey appconfig-agent
 
 # Serve the plain-HTML status page (ADR-011). Expects the API on :8010.
+jira-standin: ## A local stand-in for Jira's REST API v2 on :8014 for the answer's "open a bug" route (ADR-086; set JIRA_URL=http://localhost:8014)
+	python3 local/jira-standin/standin.py --port 8014 --data local/jira-standin/issues.json
+
 status-page: ## Serve the status page (plain HTML/JS, no CDN) on :5173 (API on :8010)
 	@echo "status page -> http://localhost:5173  (API at http://localhost:8010)"
 	cd frontend && python3 -m http.server 5173
@@ -121,6 +124,9 @@ dev: venv infra ## PRIMARY local loop — infra in Docker + backend on host (:80
 	@for i in $$(seq 1 30); do nc -z localhost 5433 && break; sleep 1; done
 	cd backend && $(HOSTENV) .venv/bin/python manage.py migrate
 	$(SEED_CMD)
+	cd backend && { set -a; test -f ../.env && . ../.env; set +a; } && $(HOSTENV) .venv/bin/python manage.py runserver 0.0.0.0:8010
+
+serve: ## Restart only the backend's runserver (:8010) with .env, after `make dev` has set things up
 	cd backend && { set -a; test -f ../.env && . ../.env; set +a; } && $(HOSTENV) .venv/bin/python manage.py runserver 0.0.0.0:8010
 
 mcp-dev: venv infra ## Run the MCP server (:8011) against the make-dev DB; wm_ keys from `make cli-keys` work (ADR-038/068)
@@ -188,7 +194,9 @@ coverage: venv ## Run units under coverage; fails if < 90% (the gate)
 sonar-scan: coverage sonar-scan-only ## Coverage + SonarQube scan (local Watchtower :9000, project watch)
 
 # Scan using the already-generated backend/coverage.xml (used by the pre-commit hook,
-# which runs coverage itself first).
+# which runs coverage itself first). Memory caps: with SonarQube and the other local stacks sharing
+# Docker's 8 GB, an uncapped scanner (JVM + a 2.2 GB Node worker) was OOM-killed (exit 137) and took
+# the SonarQube server down with it (2026-12-30).
 sonar-scan-only:
 	@if [ -z "$$SONAR_TOKEN" ] && ! grep -q '^SONAR_TOKEN=' .env 2>/dev/null; then \
 		echo "Set SONAR_TOKEN in .env (generate at http://localhost:9000)"; exit 1; \
@@ -197,8 +205,9 @@ sonar-scan-only:
 	cd backend && docker run --rm \
 		-e SONAR_HOST_URL=http://host.docker.internal:9000 \
 		-e SONAR_TOKEN=$$SONAR_TOKEN \
+		-e SONAR_SCANNER_JAVA_OPTS=-Xmx768m \
 		-v "$$(pwd):/usr/src" \
-		sonarsource/sonar-scanner-cli:latest
+		sonarsource/sonar-scanner-cli:latest -Dsonar.javascript.node.maxspace=1024
 
 # Install the versioned git hooks (coverage + Sonar gates on commit).
 install-hooks: ## Install the pre-commit quality gates (coverage + Sonar)

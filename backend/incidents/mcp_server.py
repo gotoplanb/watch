@@ -449,6 +449,27 @@ def set_severity(number: str, severity: str, impact: str, reason: str) -> dict:
 
 
 @_tool
+def answer_case(number: str, reason: str, responsibility: str = "", impact: str = "", fault_domain: str = "") -> dict:
+    """Record the answer (ADR-085): whose problem it is (responsibility: internal | vendor | client), how
+    many it touches (impact: none | low | moderate | high, on this deployment's scale, see get_report's
+    impact_scale) and what kind (fault_domain: software | environment). Blank leaves a part as it is.
+    Impact none is a complete answer alone. The first complete answer is timed and later graded part by part."""
+    return _workspace(number, "answer", {"responsibility": responsibility, "impact": impact,
+                                         "fault_domain": fault_domain, "reason": reason})
+
+
+@_tool
+def decide_route(number: str, route_id: str, decision: str, summary: str = "", body: str = "",
+                 expected_version: int = 0) -> dict:
+    """Decide one of the answer's routes (ADR-086; get_case lists them under `routes`): decision=send does
+    it now, cancel drops it, edit changes its summary or body while its timer keeps running. A draft
+    nobody decides is done when its timer runs out. expected_version is the version you saw; a route
+    changed since is refused."""
+    return _workspace(number, "route", {"route": route_id, "decision": decision, "summary": summary, "body": body,
+                                        "expected_version": expected_version or ""})
+
+
+@_tool
 def take_ownership(number: str, reason: str) -> dict:
     """Make yourself the case's owner."""
     return _workspace(number, "claim", {"reason": reason})
@@ -902,7 +923,7 @@ LIFECYCLE_TOOLS = {
         "retry_engine": "retry", "email": "draft_communication", "operation": "record_action",
         "attachment": "attach_evidence", "query": "run_check", "engage": "engage_specialist",
         "curate": "curate_rca", "rca": "update_rca", "remediation": "add_corrective_action",
-        "context": "set_severity", "claim": "take_ownership",
+        "context": "set_severity", "claim": "take_ownership", "answer": "answer_case", "route": "decide_route",
     },
     "case": {"create": "open_case", "ack": "acknowledge", "escalate": "escalate", "resolve": "resolve",
              "review": "mark_for_review", "rca": "get_rca", "communications": "list_communications",
@@ -950,9 +971,11 @@ def get_escalation_record(number: str) -> dict:
 def record_escalation_grade(number: str, subject: str, subject_id: str, grade: str, justification: str,
                             assisted_by: str = "") -> dict:
     """Record a judgment grade the person agreed to. subject=escalation (subject_id = the exit's id;
-    grade warranted | premature | undetermined) or triage (subject_id = the decision's id; grade
-    correct | missed | undetermined). One-line justification citing the record. assisted_by names the
-    AI model in the session. T2 or T3, once resolved. Append-only: a new grade replaces the old in reports."""
+    grade warranted | premature | undetermined), triage (subject_id = the decision's id; grade
+    correct | missed | undetermined) or answer (subject_id = responsibility | impact | fault_domain, one
+    part of the first answer; grade correct | missed | undetermined). One-line justification citing the
+    record. assisted_by names the AI model in the session. T2 or T3; escalations and triage once resolved,
+    the answer once the case is closed or in review. Append-only: a new grade replaces the old in reports."""
     from . import grading
     user = _user()
     case = _get(number)

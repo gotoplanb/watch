@@ -139,6 +139,22 @@ inconclusive, or a supplier is still unstable, so the case stays open and rechec
 timer, thirty minutes on the highway, fifteen in race mode, without paging anyone. Or
 **promotion**: impact is confirmed, and the case becomes an incident.
 
+Whichever way it ends, the assessment is there to produce **an answer**: whose problem it is (ours,
+a supplier's, or the client's, meaning a customer's own app or integration), how many it touches
+(low, moderate or high impact, on the scale your deployment sets) and what kind it is (software or
+environment). "Still checking" is not an answer. Impact none is one on its own: nothing is wrong.
+Record it in the case's Answer panel, with `wt do answer`, or through the assistant; triage fills in
+any part nobody has set. Watch times the first complete answer, and later the review grades each
+part of it, so a quick answer only counts if it held up. The reports page shows time to answer,
+answer quality and time to act side by side, never blended into one number.
+
+The answer also decides what happens next. A supplier's problem drafts a message to the supplier,
+ours drafts a bug (and, at moderate or high impact, pages the on-call engineer), and the client's
+drafts a message to the client, each at the impact level that supplier or client asked for. Every
+one is a draft with a short timer: the Routes panel on the case shows it counting down, and you can
+send it now, edit it or cancel it. If nobody does, it goes when the timer runs out, so the right
+people hear even when everyone is busy. Messages wait in the usual communications review.
+
 There's one deliberate exception to automatic promotion: **maintenance windows**. A maintenance
 window is someone else's planned work: a supplier's scheduled upgrade, or a customer's. During the
 window, signals about it still arrive and are still recorded, but automatic promotion holds,
