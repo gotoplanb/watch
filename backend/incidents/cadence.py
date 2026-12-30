@@ -21,6 +21,7 @@ from . import (
     heartbeats,
     hooks,
     irm_schedule,
+    quiet,
     routes,
     services,
     supplier_events,
@@ -190,6 +191,7 @@ def tick():
                                assessment_due_at__lte=now).values_list("pk", flat=True),
            lambda pk: _expire_assessment_sla(pk, now), counts, "assessment_slas")
     assistant.run(now, counts)  # ADR-051: T1 nudges, update drafts, the T2 digest (each flag-gated)
+    quiet.run(now, counts)  # ADR-088: lift telemetry quiet mode for open cases, restore it after
     supplier_events.run(now, counts)  # ADR-082: follow suppliers' MCP Events (flag-gated, beta)
     feed_webhooks.run(now, counts)  # ADR-083: webhook delivery for status feeds (flag-gated, beta)
     try:

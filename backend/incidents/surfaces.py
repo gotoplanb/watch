@@ -74,6 +74,7 @@ CAPABILITIES = [
     _workspace("claim", "take_ownership"),
     _workspace("answer", "answer_case"),
     _workspace("route", "decide_route"),
+    _workspace("telemetry", "lift_telemetry"),
     # --- communications, engagements, corrective actions ---
     Capability("communication.detail", api="api-communication", mcp="get_communication", wt="comm"),
     Capability("communication.edit", api="api-communication-action:edit", mcp="edit_communication", wt="comm edit"),

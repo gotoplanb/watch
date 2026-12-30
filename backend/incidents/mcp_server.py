@@ -470,6 +470,16 @@ def decide_route(number: str, route_id: str, decision: str, summary: str = "", b
 
 
 @_tool
+def lift_telemetry(number: str, service: str, decision: str = "lift", reason: str = "") -> dict:
+    """Lift or restore a service's telemetry quiet mode for the case (ADR-088; get_case lists the lifts
+    under `telemetry_lifts`). decision=lift switches the service's quiet-mode flag to its lifted value
+    (say, debug logs) now, while the case is open, up to a time limit; decision=restore puts it back.
+    Watch also does both on its own for the case's services. This is safe and reversible, so it needs
+    no draft (ADR-087)."""
+    return _workspace(number, "telemetry", {"service": service, "decision": decision, "reason": reason})
+
+
+@_tool
 def take_ownership(number: str, reason: str) -> dict:
     """Make yourself the case's owner."""
     return _workspace(number, "claim", {"reason": reason})
@@ -923,7 +933,7 @@ LIFECYCLE_TOOLS = {
         "retry_engine": "retry", "email": "draft_communication", "operation": "record_action",
         "attachment": "attach_evidence", "query": "run_check", "engage": "engage_specialist",
         "curate": "curate_rca", "rca": "update_rca", "remediation": "add_corrective_action",
-        "context": "set_severity", "claim": "take_ownership", "answer": "answer_case", "route": "decide_route",
+        "context": "set_severity", "claim": "take_ownership", "answer": "answer_case", "route": "decide_route", "telemetry": "lift_telemetry",
     },
     "case": {"create": "open_case", "ack": "acknowledge", "escalate": "escalate", "resolve": "resolve",
              "review": "mark_for_review", "rca": "get_rca", "communications": "list_communications",

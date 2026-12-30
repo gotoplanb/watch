@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from . import answers, assessments, automation, routes, communications, operations, reporting, services, timers
+from . import answers, assessments, automation, quiet, routes, communications, operations, reporting, services, timers
 from .assessment_forms import ConclusionForm, EvidenceForm, PromotionForm, ReasonForm
 from .models import (
     AnnotationTag,
@@ -24,6 +24,7 @@ from .models import (
     LinkKind,
     OperationsHeartbeat,
     OutboxMessage,
+    QuietFlag,
     RemediationTask,
     ServiceDependency,
     SmeEngagement,
@@ -36,6 +37,7 @@ from .operations_forms import (
     AnswerForm,
     ContextForm,
     RouteForm,
+    TelemetryForm,
     CurateForm,
     DependencyForm,
     DiagnosticRuleForm,
@@ -74,7 +76,7 @@ def _forms(row, data=None, files=None, action=None):
                "retry_engine": ReasonForm, "retry_automation": ReasonForm, "email": CommunicationForm, "query": QueryForm,
                "attachment": AttachmentForm, "operation": OperationalActionForm, "engage": SmeForm,
                "curate": CurateForm, "rca": RcaForm, "remediation": RemediationForm, "claim": ReasonForm, "context": ContextForm,
-               "answer": AnswerForm, "route": RouteForm}
+               "answer": AnswerForm, "route": RouteForm, "telemetry": TelemetryForm}
     subject, body = communications.draft_text(row)
     policy = row.automation_policy
     initial = {"context": {"severity": row.severity, "impact": row.impact},
@@ -214,6 +216,10 @@ def _handle_route(request, pk, row, data, actor):
                   expected_version=data["expected_version"] or 0, summary=data["summary"], body=data["body"])
 
 
+def _handle_telemetry(request, pk, row, data, actor):
+    quiet.decide(row, service=data["service"].strip(), decision=data["decision"], actor=actor, reason=data["reason"])
+
+
 def _handle_answer(request, pk, row, data, actor):
     answers.record(row, actor=actor, reason=data["reason"], responsibility=data["responsibility"],
                    impact=data["impact"], fault_domain=data["fault_domain"])
@@ -236,7 +242,7 @@ WORKSPACE_ACTIONS = {
     "email": _handle_email, "operation": _handle_operation, "attachment": _handle_attachment,
     "query": _handle_query, "engage": _handle_engage, "curate": _handle_curate, "rca": _handle_rca,
     "remediation": _handle_remediation, "context": _handle_context, "claim": _handle_claim,
-    "answer": _handle_answer, "route": _handle_route,
+    "answer": _handle_answer, "route": _handle_route, "telemetry": _handle_telemetry,
 }
 
 
@@ -291,7 +297,7 @@ def _workspace_context(request, row, forms, action, can_manage, can_participate,
     projection = getattr(row, "rca_projection", None)
     current_action = action or request.GET.get("compose", "comment")
     return {
-        "assessment": row, "case": row, "answer_summary": answers.summary(row), "case_routes": list(row.routes.all()), "route_decisions": [("send", "Send now"), ("cancel", "Cancel")], "history": events, "forms": forms, "current_form": forms.get(current_action, forms["comment"]),
+        "assessment": row, "case": row, "answer_summary": answers.summary(row), "case_routes": list(row.routes.all()), "telemetry_lifts": list(row.telemetry_lifts.select_related("quiet_flag")), "quiet_services": sorted(QuietFlag.objects.filter(active=True).values_list("service", flat=True)), "case_open": row.stage in ("assessing", "incident"), "route_decisions": [("send", "Send now"), ("cancel", "Cancel")], "history": events, "forms": forms, "current_form": forms.get(current_action, forms["comment"]),
         "older_cursor": events[0].pk if len(events) == HISTORY_PAGE else None, "before": before,
         "history_version": row.history.order_by("-pk").values_list("pk", flat=True).first() or 0,
         "case_tabs": CASE_TABS,

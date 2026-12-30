@@ -229,6 +229,13 @@ class RouteForm(StyledForm):
     expected_version = forms.IntegerField(required=False, min_value=0)
 
 
+class TelemetryForm(StyledForm):
+    """Lift or restore a service's telemetry quiet mode for the case (ADR-088)."""
+    service = forms.CharField(max_length=128)
+    decision = forms.ChoiceField(choices=[("lift", "Lift quiet mode"), ("restore", "Restore quiet mode")])
+    reason = forms.CharField(required=False, max_length=500)
+
+
 class MultiplePhotoInput(forms.ClearableFileInput):
     allow_multiple_selected = True
 

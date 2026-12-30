@@ -213,6 +213,23 @@ JIRA_PROJECT = _env("JIRA_PROJECT", "WATCH")
 JIRA_ISSUE_TYPE = _env("JIRA_ISSUE_TYPE", "Bug")
 JIRA_USER = _env("JIRA_USER", "")
 JIRA_TOKEN = _env("JIRA_TOKEN", "")
+
+# Telemetry quiet mode (ADR-088): Watch lifts a service's quiet-mode flag while a case is open and
+# restores it after. AppConfig (Watch's own flags) writes the local agent file in dev, or deploys a new
+# version in AWS; LaunchDarkly (watched services) needs a token whose role can only change those flags.
+QUIET_MAX_LIFTS = int(_env("QUIET_MAX_LIFTS", "5"))  # services lifted at once, across all cases
+QUIET_APPCONFIG_MODE = _env("QUIET_APPCONFIG_MODE", "file")  # file | aws
+QUIET_APPCONFIG_FILE = _env("QUIET_APPCONFIG_FILE", str(BASE_DIR.parent / "local" / "flags" / "watch:local:flags"))
+QUIET_APPCONFIG_APPLICATION_ID = _env("QUIET_APPCONFIG_APPLICATION_ID", "")
+QUIET_APPCONFIG_ENVIRONMENT_ID = _env("QUIET_APPCONFIG_ENVIRONMENT_ID", "")
+QUIET_APPCONFIG_PROFILE_ID = _env("QUIET_APPCONFIG_PROFILE_ID", "")
+QUIET_APPCONFIG_STRATEGY_ID = _env("QUIET_APPCONFIG_STRATEGY_ID", "AppConfig.AllAtOnce")
+LAUNCHDARKLY_URL = _env("LAUNCHDARKLY_URL", "https://app.launchdarkly.com")
+LAUNCHDARKLY_PROJECT = _env("LAUNCHDARKLY_PROJECT", "")
+LAUNCHDARKLY_TOKEN = _env("LAUNCHDARKLY_TOKEN", "")
+# Watch follows its own quiet-mode flag: the lowest level its logs emit, read from AppConfig.
+QUIET_LOGGING = _bool("QUIET_LOGGING", False)
+QUIET_LOGGING_FLAG = _env("QUIET_LOGGING_FLAG", "telemetry-quiet-mode-watch")
 # What each impact level means here (ADR-085): shown wherever impact is chosen, and in reports.
 # Override with IMPACT_LOW / IMPACT_MODERATE / IMPACT_HIGH.
 IMPACT_SCALE = {
@@ -376,6 +393,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "root": {"handlers": ["console"], "level": _env("LOG_LEVEL", "INFO")},
+    "filters": {"quiet_mode": {"()": "incidents.quiet_logging.QuietModeFilter"}},
+    "handlers": {"console": {"class": "logging.StreamHandler",
+                             "filters": ["quiet_mode"] if QUIET_LOGGING else []}},
+    # With quiet logging on, every record reaches the filter, which applies the flag's level (ADR-088).
+    "root": {"handlers": ["console"], "level": "DEBUG" if QUIET_LOGGING else _env("LOG_LEVEL", "INFO")},
 }

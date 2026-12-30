@@ -155,6 +155,15 @@ one is a draft with a short timer: the Routes panel on the case shows it countin
 send it now, edit it or cancel it. If nobody does, it goes when the timer runs out, so the right
 people hear even when everyone is busy. Messages wait in the usual communications review.
 
+While a case is open, Watch can also turn up the detail of the telemetry it's looking at. To save
+cost, services usually run in **quiet mode**: a feature flag per service sets the lowest log level they
+emit, so debug logs stay off. For each of the case's services that has a quiet-mode flag, Watch lifts
+it (to debug, say) as soon as the case opens, and puts it back when the case closes, or after a time
+limit if the case runs long. This is one of the few things Watch does without a draft: it changes only
+what you can see, not what customers get, and it undoes itself. The Telemetry quiet mode panel on the
+case lists each lift; you can restore one early or lift another service. If someone changes a flag by
+hand while it's lifted, Watch leaves their change alone.
+
 There's one deliberate exception to automatic promotion: **maintenance windows**. A maintenance
 window is someone else's planned work: a supplier's scheduled upgrade, or a customer's. During the
 window, signals about it still arrive and are still recorded, but automatic promotion holds,

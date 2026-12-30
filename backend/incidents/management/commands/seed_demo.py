@@ -3,6 +3,7 @@ Seed a usable local environment (manual use):
 - Tier groups T1 / T2 / T3 (ADR-008)
 - Two users per tier (t1a/t1b, t2a/t2b, t3a/t3b) plus an admin superuser — two per tier
   so on-call scheduling (rotations/handoffs, ADR-012) can be exercised
+- Watch's own telemetry quiet-mode flag (ADR-088)
 - An optional demo incident pushed through the real intake path
 
     python manage.py seed_demo
@@ -15,7 +16,7 @@ from django.contrib.auth.models import Group, User
 from django.core.management.base import BaseCommand
 
 from incidents.intake import open_incident
-from incidents.models import DiagnosticRule
+from incidents.models import DiagnosticRule, QuietFlag
 
 # Two users per tier so scheduling has someone to rotate between (ADR-012).
 TIER_USERS = {
@@ -69,6 +70,12 @@ class Command(BaseCommand):
 
         if seed_status_page_check():
             self.stdout.write(f"  saved check: {STATUS_PAGE_CHECK}")
+
+        # ADR-088: Watch's own quiet-mode flag, in AppConfig (locally, the agent's flags file).
+        QuietFlag.objects.get_or_create(service="watch", defaults={
+            "provider": "appconfig", "flag_key": "telemetry-quiet-mode-watch",
+            "note": "Watch's own logs (QUIET_LOGGING=1); seeded by seed_demo"})
+        self.stdout.write("  quiet-mode flag for watch (AppConfig)")
 
         if not opts["no_incident"]:
             incident, _ = open_incident(

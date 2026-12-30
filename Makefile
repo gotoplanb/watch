@@ -72,6 +72,9 @@ infra: ## Start only Postgres/Valkey/AppConfig in Docker
 jira-standin: ## A local stand-in for Jira's REST API v2 on :8014 for the answer's "open a bug" route (ADR-086; set JIRA_URL=http://localhost:8014)
 	python3 local/jira-standin/standin.py --port 8014 --data local/jira-standin/issues.json
 
+launchdarkly-standin: ## A local stand-in for LaunchDarkly's flag API on :8015 for telemetry quiet mode (ADR-088; set LAUNCHDARKLY_URL=http://localhost:8015)
+	python3 local/launchdarkly-standin/standin.py --port 8015 --data local/launchdarkly-standin/flags.json
+
 status-page: ## Serve the status page (plain HTML/JS, no CDN) on :5173 (API on :8010)
 	@echo "status page -> http://localhost:5173  (API at http://localhost:8010)"
 	cd frontend && python3 -m http.server 5173

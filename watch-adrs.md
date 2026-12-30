@@ -1982,3 +1982,47 @@ Gaps closed: `GET/POST /api/cases/<n>/links/` and `wt link`; `POST /api/checks/s
 - *Not built:* phone calls for clients who pay for them (a contact preference that would page through IRM), and updating or closing the bug when the case resolves.
 
 **As built.** `incidents/routes.py`, `incidents/tracker.py`, `RouteContact` and `RouteAction` (migration `0016_routes`), the four `route_*` timers, `RouteForm` and the Routes panel, `decide_route`, routes in the case detail (detail only), the sweep step in `cadence.tick`, `make jira-standin` and `make serve`. Tests: `test_routes.py` (the table, drafting, re-planning, communications, the tracker through the stand-in, paging by promotion, decisions, the sweep, the surfaces, the stand-in's CRUD).
+
+## ADR-087 — Autonomy classes: what Watch may do alone, what it drafts, what only a person does
+**Status:** Accepted 2026-12-30 · *F-092. Generalizes ADR-086 §2 (drafts with timers). Sits beside ADR-076 (triage earns autonomy from grades), which governs how a decision is made; this governs what kind of action may follow without a person.*
+
+**Context.** Watch acts on its own more and more: it triages, drafts messages, routes the answer and now changes telemetry flags. Dave, 2026-12-30: turning on verbose telemetry for a case is "a reasonable thing for an AI to do autonomously," while killing and restarting an ECS task is "something we wouldn't be ready yet to hand over to an AI unsupervised." Watch needs one rule for where each action falls.
+
+**Decision.** Every action Watch can take belongs to one class, chosen when the action is built and recorded in its ADR:
+1. **Observational and reversible: act and record.** The action changes what Watch can see, not what customers experience. It is bounded (it ends on its own, at the latest by a time limit) and Watch can undo it. Watch does it immediately, writes it to the case history, and undoes it when it ends. Example: lifting telemetry quiet mode (ADR-088).
+2. **Reaches people or systems outside the team: a draft with a timer.** A person who is engaged can edit, send or cancel it; a timer from the catalog sends it if nobody does, so nothing waits on a human (ADR-086). Examples: messages to suppliers and clients, bugs, pages.
+3. **Changes production state: a person only.** Restarts, rollbacks, scaling, configuration that changes behaviour for users. Watch may suggest it, gather evidence for it and record it, but never does it. Moving an action out of this class needs its own ADR and a graded record behind it (as ADR-076 does for triage).
+
+When in doubt an action goes in the stricter class.
+
+**Consequences.**
+- *Gain:* one test for every new automatic action, and a clear answer for adopters asking what the AI may do alone.
+- *Gain:* class 1 shows the value of autonomy at no risk to users, which builds trust for later steps.
+- *Cost:* some useful actions (a restart of a stuck worker) stay manual until a later ADR moves them.
+
+## ADR-088 — Telemetry quiet mode, lifted while a case is open (AppConfig and LaunchDarkly)
+**Status:** Accepted and built 2026-12-30 · *F-092. The first class-1 action under ADR-087. Uses the flag seam (ADR-003), the timer catalog (ADR-070) and the operations sweep.*
+
+**Context.** To control cost, services emit little telemetry by default: no debug logs, fewer traces for third-party beacons. Telemetry changes need feature flags like any other change, which gives a natural pattern (Dave, 2026-12-30): a master flag `telemetry-quiet-mode`, and one per service, `telemetry-quiet-mode-<service>`. That makes quiet mode a switch Watch can flip while it investigates, so a case gets detailed evidence and the cost lasts only as long as the case.
+
+**Decision.**
+1. **The flag holds a level.** A per-service quiet-mode flag's value is the lowest log level the service emits (`debug`, `info`, `warn`, `error`, `fatal`). Each service's `QuietFlag` (admin) names its provider, the flag key, the LaunchDarkly environment if any, and the lifted value (default `debug`). Watch changes per-service flags only, never the master.
+2. **Lifts happen at once and are recorded** (ADR-087 class 1; Dave, 2026-12-30). A `TelemetryLift` holds the case, the flag, the earlier value and why it was lifted. The history gets `telemetry_lifted`, and `telemetry_restored` or `telemetry_lift_failed` / `telemetry_restore_failed`.
+3. **A case's services** are its own `service`, its policy's service, any service its history names (`service` or `services` in an event's data), and any a person adds (Dave, 2026-12-30). The operations sweep lifts each mapped one once per case.
+4. **A lift lasts while the case is open, up to a limit.** The sweep restores the earlier value when the case leaves assessing and incident, or when the `telemetry_lift_max` timer (2 h; 1 h in race mode) runs out, whichever comes first. A lift ended by its limit isn't lifted again for that case automatically; a person can lift it again. (The brief's renewing lease added nothing over this, since only the sweep restores either way.)
+5. **Shared and hand-changed flags.** Several cases can lift the same flag; only the last to end restores it, to the value from before the first lift. If the flag no longer reads the lifted value at restore time, someone changed it: Watch leaves it as it is and says so. A failed restore stays active and is retried every sweep, with one history event per new error.
+6. **Cost guard.** At most `QUIET_MAX_LIFTS` flags (default 5) are lifted at once across all cases; beyond that a lift is refused and the sweep counts it.
+7. **Two providers** (Dave, 2026-12-30), `incidents/quiet_providers.py`:
+   - **AWS AppConfig**, where Watch keeps its own flags. Locally (`QUIET_APPCONFIG_MODE=file`) a write edits the AppConfig Agent's local flags file. In AWS (`aws`) a write creates a hosted configuration version, guarded by the latest version number, and deploys it with `QUIET_APPCONFIG_STRATEGY_ID` (default `AppConfig.AllAtOnce`). The profile is freeform JSON. The platform's Terraform also writes that profile, so an apply during a lift reverts it; Watch then finds the flag changed and leaves it.
+   - **LaunchDarkly**, which watched services are likely to use. A write is a semantic patch that changes the fallthrough variation in one environment; a flag that is off or serving a rollout is refused. Use a token whose custom role can only update `telemetry-quiet-mode-*` flags. Locally, `local/launchdarkly-standin/standin.py` (`make launchdarkly-standin`, :8015) speaks the subset Watch uses plus flag create, list and delete. Credentials are set by the person deploying, never by an assistant.
+8. **Watch follows its own flag.** With `QUIET_LOGGING=1`, a logging filter drops records below the level in `telemetry-quiet-mode-watch`, read through the flag seam at most every 30 seconds.
+9. **Surfaces.** Workspace action `telemetry` (lift or restore a service): API `case-actions:telemetry`, MCP `lift_telemetry`, `wt do telemetry`, and a Telemetry quiet mode panel on the case page. Lifts appear in the case detail (`telemetry_lifts`, detail only) and in `wt show`.
+10. **Behind `telemetry_lifts`,** default off, on in `local/flags`. With it off nothing new is lifted, but existing lifts still end and restore.
+
+**Consequences.**
+- *Gain:* detailed telemetry exactly when a case needs it, without paying for it the rest of the time.
+- *Gain:* a safe, visible example of the AI acting alone (ADR-087).
+- *Cost:* the extra telemetry arrives only after the lift, so the first minutes of a case stay quiet.
+- *Not built:* grading whether the extra telemetry helped the answer (proposed in the brief); trace sampling rates as a second flag value; collector-side drops.
+
+**As built.** `incidents/quiet.py`, `incidents/quiet_providers.py`, `incidents/quiet_logging.py`, `QuietFlag` and `TelemetryLift` (migration `0017_quiet_mode`), the `telemetry_lift_max` timer, `flags.value`, `TelemetryForm` and the case page panel, `lift_telemetry`, the sweep step in `cadence.tick`, `make launchdarkly-standin`. Tests: `test_quiet.py`.

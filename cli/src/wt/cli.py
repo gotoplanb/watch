@@ -315,6 +315,12 @@ def _show(args, client):
     for row in case.get("customer_verification") or []:
         checks = "; ".join(f"{kind} {_verdict(row[kind])}" for kind in ("impact", "recovery") if row.get(kind))
         print(f"  {'feed:' + row['feed']:16} {checks}")
+    for route in case.get("routes") or []:
+        print(f"  {'route:' + route['kind']:16} {route['state']} v{route['revision']}  {route['id']}  {route['summary']}")
+    for lift in case.get("telemetry_lifts") or []:
+        until = lift["ended_at"] or lift["hard_limit_at"]
+        print(f"  {'quiet:' + lift['service']:16} {lift['state']} {lift['flag']} "
+              f"{lift['previous'] or '(unset)'} -> {lift['lifted']} until {until[:16]}")
     for t in case.get("transitions", []):
         who = t.get("actor_name") or t["actor"]
         print(f"  {t['at'][:19]}  {t['from_status']}/{t['from_tier']} -> "

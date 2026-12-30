@@ -52,6 +52,12 @@ ACTIONS = {
          "expected_version": "the version you saw (refused if it changed)"},
         ["A draft nobody decides is done when its timer runs out; messages go to communications' review."],
     ),
+    "telemetry": (
+        "Lift or restore a service's telemetry quiet mode for this case (`wt show` lists the lifts).",
+        {"service": "the service (it needs a quiet-mode flag in admin)", "decision": "lift | restore",
+         "reason": "why (optional)"},
+        ["A lift lasts while the case is open, up to a time limit; Watch lifts the case's services on its own too."],
+    ),
     "claim": (
         "Take ownership. If promoted, the incident is assigned to you too.",
         {"reason": "why you're taking it"},

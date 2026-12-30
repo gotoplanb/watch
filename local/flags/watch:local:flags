@@ -12,5 +12,7 @@
   "feed_reply_drafts": true,
   "supplier_events": true,
   "mcp_apps": true,
-  "answer_routing": true
+  "answer_routing": true,
+  "telemetry_lifts": true,
+  "telemetry-quiet-mode-watch": "info"
 }

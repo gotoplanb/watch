@@ -44,6 +44,12 @@ edit it or cancel it, or let its timer do it:
 
     wt --as t1a do CASE-0000-0007 route route=<id> decision=send expected_version=1
 
+While the case is open, Watch lifts telemetry quiet mode for the case's services that have a
+quiet-mode flag (ADR-088), so their debug logs flow, and restores it when the case closes or after a
+time limit. `wt show` lists the lifts under `quiet:`. Lift another service, or restore one early:
+
+    wt --as t1a do CASE-0000-0007 telemetry service=acme decision=lift reason="need the debug logs"
+
 ## Automation (policies)
 
 A **policy** matches assessments by customer, service and supplier, and runs **diagnostic checks**:

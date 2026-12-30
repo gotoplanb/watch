@@ -47,6 +47,7 @@ class CaseSerializer(serializers.ModelSerializer):
     transitions = TransitionSerializer(many=True, read_only=True)
     customer_verification = serializers.SerializerMethodField()
     routes = serializers.SerializerMethodField()
+    telemetry_lifts = serializers.SerializerMethodField()
 
     def get_routes(self, case):
         """The actions the answer routed to (ADR-086). Detail only, like customer_verification."""
@@ -55,6 +56,14 @@ class CaseSerializer(serializers.ModelSerializer):
             return None
         from . import routes
         return [routes.as_json(action) for action in case.routes.all()]
+
+    def get_telemetry_lifts(self, case):
+        """Quiet-mode lifts for the case's services (ADR-088). Detail only."""
+        view = self.context.get("view")
+        if view is not None and getattr(view, "action", None) == "list":
+            return None
+        from . import quiet
+        return [quiet.as_json(row) for row in case.telemetry_lifts.select_related("quiet_flag", "case")]
 
     def get_customer_verification(self, case):
         """What each customer's feed says about impact and recovery (ADR-079). Detail only: a list
@@ -75,7 +84,7 @@ class CaseSerializer(serializers.ModelSerializer):
             "automation_state", "automation_policy",
             "current_tier", "acknowledged_at", "assignee", "sla_deadline_at", "escalation_execution_arn",
             "needs_review", "signal_at", "promoted_at", "resolved_at", "closed_at",
-            "created_at", "updated_at", "transitions", "customer_verification", "routes",
+            "created_at", "updated_at", "transitions", "customer_verification", "routes", "telemetry_lifts",
         ]
         read_only_fields = fields  # state changes go through the action endpoints only
 

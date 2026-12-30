@@ -123,6 +123,18 @@ test("the answer: recorded on the case, measured on the reports page (ADR-085)",
   await routes.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("region", { name: "Routes" }).getByText("Open a bug · cancelled")).toBeVisible();
 
+  // ADR-088: lift Watch's own telemetry quiet mode for this case (seeded flag), then restore it.
+  const quiet = page.getByRole("region", { name: "Telemetry quiet mode" });
+  await quiet.getByLabel("Service").selectOption("watch");
+  await quiet.getByRole("button", { name: "Lift quiet mode" }).click();
+  const lifted = page.getByRole("region", { name: "Telemetry quiet mode" });
+  await expect(lifted.getByText("watch · Active")).toBeVisible();
+  await expect(lifted.getByText(/telemetry-quiet-mode-watch: .* → debug, until the case closes/)).toBeVisible();
+  await lifted.screenshot({ path: "test-results/quiet-panel.png" });
+  expect((await new AxeBuilder({ page }).include('[aria-labelledby="quiet-heading"]').analyze()).violations).toEqual([]);
+  await lifted.getByRole("button", { name: "Restore quiet mode" }).click();
+  await expect(page.getByRole("region", { name: "Telemetry quiet mode" }).getByText("watch · Restored")).toBeVisible();
+
   await page.goto(`${BASE}/ui/reports/`);
   const section = page.getByRole("region", { name: "The answer" });
   await expect(section.getByRole("heading", { name: "The answer" })).toBeVisible();

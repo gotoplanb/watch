@@ -1533,3 +1533,51 @@ class RouteAction(models.Model):
         ordering = ["created_at"]
         indexes = [models.Index(fields=["state", "deadline"], name="route_due_idx")]
 
+
+
+class QuietFlag(models.Model):
+    """A service's telemetry quiet-mode flag (ADR-088): where it lives, and the values for quiet and
+    lifted. The flag holds the lowest log level the service emits (debug, info, warn, error, fatal).
+    Watch only ever changes these per-service flags, never the master `telemetry-quiet-mode`."""
+    PROVIDERS = [("appconfig", "AWS AppConfig"), ("launchdarkly", "LaunchDarkly")]
+    service = models.CharField(max_length=128, unique=True)
+    provider = models.CharField(max_length=16, choices=PROVIDERS)
+    flag_key = models.CharField(max_length=128)  # e.g. telemetry-quiet-mode-acme
+    environment = models.CharField(max_length=64, blank=True)  # LaunchDarkly environment key
+    lifted_value = models.CharField(max_length=32, default="debug")
+    active = models.BooleanField(default=True)
+    note = models.CharField(max_length=512, blank=True)
+
+    def __str__(self):
+        return f"{self.service}: {self.flag_key} ({self.get_provider_display()})"
+
+
+class TelemetryLift(models.Model):
+    """One lift of a service's quiet mode for a case (ADR-088): it lasts while the case is open, up to a
+    hard limit, and the operations sweep restores the earlier value when either ends. If the flag was
+    changed by hand meanwhile, Watch leaves it as it is and says so."""
+    STATES = [("active", "Active"), ("restored", "Restored"), ("released", "Released"),
+              ("left", "Left as changed"), ("failed", "Failed")]
+    REASONS = [("case", "the case's service"), ("evidence", "named by the evidence"), ("person", "added by hand")]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    case = models.ForeignKey(Case, related_name="telemetry_lifts", on_delete=models.CASCADE)
+    quiet_flag = models.ForeignKey(QuietFlag, related_name="lifts", on_delete=models.PROTECT)
+    why = models.CharField(max_length=16, choices=REASONS)
+    state = models.CharField(max_length=16, choices=STATES, default="active")
+    previous_value = models.CharField(max_length=64, blank=True)
+    lifted_value = models.CharField(max_length=64, blank=True)
+    lifted_by = models.CharField(max_length=128)
+    lifted_at = models.DateTimeField(default=timezone.now)
+    hard_limit_at = models.DateTimeField()
+    ended_by = models.CharField(max_length=128, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    note = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["lifted_at"]
+        indexes = [models.Index(fields=["state", "hard_limit_at"], name="lift_due_idx")]
+        constraints = [models.UniqueConstraint(fields=["case", "quiet_flag"], condition=models.Q(state="active"),
+                                               name="one_active_lift_per_case_flag")]
+
+    def __str__(self):
+        return f"{self.quiet_flag.service} lifted for {self.case.number} [{self.state}]"

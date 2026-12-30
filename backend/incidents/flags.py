@@ -77,6 +77,11 @@ def is_enabled(name: str, default: bool = False) -> bool:
     return _truthy(_provider().get(name, default))
 
 
+def value(name: str, default=None):
+    """The control's raw value (a string such as a log level), for controls that aren't on/off."""
+    return _provider().get(name, default)
+
+
 def active(name: str, key=None, default="off") -> bool:
     """Resolve a rollout mode to a boolean (ADR-014). `on`→True, `off`→False, `sample:R`→ a
     deterministic `hash(key) < R` (stable per entity) or random when key is None."""

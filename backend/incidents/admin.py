@@ -5,7 +5,9 @@ from django.contrib.auth.models import User
 from . import irm_schedule, session_index
 
 from .models import (
+    QuietFlag,
     RouteAction,
+    TelemetryLift,
     RouteContact,
     EmailRoute, EvidenceCapture, MaintenanceWindow, MonitoredSource, StatusPage,
     Annotation,
@@ -261,3 +263,22 @@ class RouteActionAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
+
+
+@admin.register(QuietFlag)
+class QuietFlagAdmin(admin.ModelAdmin):
+    """Each service's telemetry quiet-mode flag (ADR-088): which provider holds it, and its lifted value."""
+    list_display = ["service", "provider", "flag_key", "environment", "lifted_value", "active"]
+    list_filter = ["provider", "active"]
+    search_fields = ["service", "flag_key"]
+
+
+@admin.register(TelemetryLift)
+class TelemetryLiftAdmin(admin.ModelAdmin):
+    """Quiet-mode lifts (ADR-088). Read-only here: lift and restore on the case, over MCP or with wt."""
+    list_display = ["case", "quiet_flag", "state", "lifted_at", "hard_limit_at", "ended_at"]
+    list_filter = ["state"]
+    readonly_fields = [f.name for f in TelemetryLift._meta.fields]
+
+    def has_add_permission(self, request):
+        return False

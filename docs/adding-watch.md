@@ -56,7 +56,10 @@ evidence, decide what's wrong and tell the right people. Watch is that pairing m
 autonomous: it orchestrates on its own, around the clock, and whoever is on shift can step in at
 any point to edit or steer it. When nobody steps in, it carries on within limits you set: the clock
 escalates unanswered pages, a drafted update can go out when its review window ends (a setting, off
-by default), and triage acts alone only where its graded record has earned it.
+by default), and triage acts alone only where its graded record has earned it. What it may do
+without asking is set by class: it may make its own view more detailed (for example, turning a
+service's debug logs on while a case is open), it drafts anything that reaches other people, and it
+never changes production; restarts and rollbacks stay with a person (ADR-087).
 
 This is also the test of whether you're ready for it. Watch grew out of running incidents exactly
 that way, a person and an agent with connectors, and seeing the benefit. If your team already
@@ -96,7 +99,8 @@ The answer decides the action:
 | The client's | Tell the client, with the evidence; it may be a defect in a release of their app. How, and at which impact levels, is set per client: email for some, a phone call for others, for example under a support plan |
 
 *Built: the three parts, the impact scale, grading each part, the three measures in reports
-(ADR-085), and the routes, each a draft with a timer (ADR-086). Not yet: phone calls for clients.*
+(ADR-085), the routes, each a draft with a timer (ADR-086), and telemetry quiet mode lifted while a
+case is open (ADR-088). Not yet: phone calls for clients.*
 
 - **Assess before paging.** A signal opens an assessment, not an incident. Watch gathers evidence
   (your own traces, the supplier's status, matching signals from other sources) and promotes it only
